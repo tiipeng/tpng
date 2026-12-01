@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, join, sep } from "node:path";
-import { addHours, isoLocal, log, readJson, strftime, today, writeJson } from "@avs/core";
+import { addHours, instance, isoLocal, log, readJson, strftime, today, writeJson } from "@avs/core";
 import { inbox, outreach } from "@avs/mail";
 import { agentSetup, mask } from "@avs/runtimes";
 import type { CeoAnswer, CeoState } from "@avs/shared";
@@ -141,6 +141,10 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
   for (const m of a.metrics ?? []) {
     if (!named.has(m.metric)) {
       note.push(`Metric ${m.metric} not taken over: GOAL.md names no such metric.`);
+      continue;
+    }
+    if (m.metric in (instance.values.postiz_metrics ?? {})) {
+      note.push(`Metric ${m.metric} not taken over: the shell reads it from Postiz every day.`);
       continue;
     }
     const old = metrics[m.metric]?.value ?? 0;

@@ -85,6 +85,12 @@ npm run check        # typecheck, lint, tests (no language model needed: the tes
 
 The code names no person, domain, account, date or decision of an installation; a test checks it.
 
+`avs publish` brings the checked state into a public repository under the publisher's name: only committed code, only
+after `npm run check`, as one commit without the private history, and not at all if gitleaks or a list of private words
+finds something. Its settings are in `publish.local.json` next to the code (not checked in):
+`{"repo": "https://github.com/<account>/<name>.git", "author": "Name <address>", "private_words": [...]}`; `--dry-run`
+shows the commit without pushing it.
+
 ## License
 
 [Functional Source License 1.1, Apache 2.0 future license](LICENSE.md) (FSL-1.1-ALv2): you may use, change and share

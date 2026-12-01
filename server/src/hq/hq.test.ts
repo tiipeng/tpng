@@ -1,5 +1,5 @@
 import { createDecipheriv, createECDH, createVerify, hkdfSync, createPublicKey } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addDays, instance, isoLocal, localDate, strftime, today } from "@avs/core";
@@ -175,6 +175,20 @@ describe("the Zentrale over HTTP", () => {
     expect(n).toMatchObject({ days: 3, revenue: "0 €", sales: 0, reached: 1, posts: 1, replies: 0 });
     expect(JSON.stringify(n)).not.toContain("buyer@shop.example");
     expect((await hqApp({ tailnet: true }).request("/public/numbers")).status).toBe(401); // only behind the tunnel
+  });
+
+  it("a paused company's public days stop on the day it was paused, its counts do not", async () => {
+    hqPublic.numbersOrigin = () => "https://site.example";
+    forgetPublicNumbers();
+    appendFileSync(updatesFile(), JSON.stringify({ time: isoLocal(addDays(new Date(), -4)), kind: "info", text: "started" }) + "\n");
+    appendFileSync(outsidePath(), JSON.stringify({ time: isoLocal(new Date()), who: "Lena (Sales)", text: "Mail to buyer@shop.example sent" }) + "\n");
+    const numbers = async () => ((await (await app().request("/public/numbers")).json()) as Record<string, unknown>);
+    expect(await numbers()).toMatchObject({ days: 5, reached: 1 });
+    writeFileSync(join(t.tmp, "PAUSE"), "Founder in the terminal\n");
+    const paused = addDays(new Date(), -2);
+    utimesSync(join(t.tmp, "PAUSE"), paused, paused);
+    forgetPublicNumbers();
+    expect(await numbers()).toMatchObject({ days: 3, reached: 1 });
   });
 
   it("home screen files are public, everything else is not", async () => {

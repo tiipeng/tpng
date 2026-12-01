@@ -17,6 +17,7 @@
     }
   },
   "dependencies": {
+    "@avs/backup": "*",
     "@avs/core": "*",
     "@avs/runtimes": "*",
     "@avs/server": "*",

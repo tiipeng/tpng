@@ -346,8 +346,11 @@ export function publicNumbers(): PublicNumbers {
   const since = companyStart();
   const start = since ? parseIso(since) : unitNow();
   // calendar days, the first one counted: started yesterday is day 2
-  const days = Math.max(1, Math.round((parseIso(localDate(unitNow())).getTime() - parseIso(localDate(start)).getTime()) / 86_400_000) + 1);
-  const history = humansHistory(days);
+  const daysUntil = (end: Date) => Math.max(1, Math.round((parseIso(localDate(end)).getTime() - parseIso(localDate(start)).getTime()) / 86_400_000) + 1);
+  const history = humansHistory(daysUntil(unitNow()));
+  // a paused company stops counting its days on the day it was paused; its counts still cover every day
+  const pause = join(paths.state, "PAUSE");
+  const days = existsSync(pause) ? Math.min(daysUntil(unitNow()), daysUntil(statSync(pause).mtime)) : daysUntil(unitNow());
   const total = (k: string) => Object.values(history).reduce((s, d) => s + (d[k] ?? 0), 0);
   const sum: Record<string, number> = {};
   const all = Object.values(sales());

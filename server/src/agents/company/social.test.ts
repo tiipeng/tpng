@@ -7,7 +7,8 @@ import { setUpCompany, type TestCompany } from "../../testing/company.js";
 import { setSwitch } from "../../hq/edits.js";
 import { readInbox } from "../units/messages.js";
 import { weekReport } from "./weekly-report.js";
-import { numbersLines, socialNumbersRound, socialView } from "./social.js";
+import { ceoFiles } from "../ceo/settings.js";
+import { numbersLines, socialNumbersRound, socialView, takeMetrics } from "./social.js";
 
 // Postiz is the company's way to social media: on this Mac or Postiz Cloud, within an hourly budget of calls, and only
 // to the channels the founder made the company's own.
@@ -109,5 +110,23 @@ describe("what Postiz measured", () => {
     expect(numbersLines()).toEqual(["Instagram, whole account: impressions 100, likes 7"]);
     expect(weekReport()).toContain("Instagram, whole account: impressions 100, likes 7 (Postiz, seven days)");
     expect(calls.filter((c) => c.startsWith("GET /analytics"))).toEqual(["GET /analytics/ig1"]);
+  });
+
+  it("fills in the metrics instance.json takes from Postiz, added up over the company accounts", async () => {
+    useInstance({ postiz_accounts: { instagram: "shop" }, postiz_metrics: { views: { labels: ["impressions", "Views"] },
+      likes_now: { labels: ["Likes"], take: "last" }, followers: { labels: ["Followers"], take: "last" } } });
+    const morning = new Date();
+    morning.setHours(9, 0, 0, 0);
+    expect(await socialNumbersRound(morning)).toBe(true);
+    const metrics = () => JSON.parse(readFileSync(ceoFiles.metrics, "utf8"));
+    expect(metrics().views).toMatchObject({ value: 100, evidence: "Postiz, last seven days: Instagram, whole account impressions 100" });
+    expect(metrics().likes_now.value).toBe(7);
+    expect(metrics()).not.toHaveProperty("followers"); // no account measures it
+    const since = metrics().views.since;
+    takeMetrics([["Instagram, whole account", [["Impressions", { d1: 40, d2: 60 }]]], ["Tiktok, whole account", [["Views", { d1: 5, d2: 15 }]]]],
+      new Date(morning.getTime() + 86_400_000));
+    expect(metrics().views.value).toBe(120);
+    expect(metrics().views.since).not.toBe(since);
+    expect(metrics().views.evidence).toContain("Tiktok, whole account views 20");
   });
 });

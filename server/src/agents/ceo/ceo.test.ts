@@ -324,6 +324,18 @@ describe("the CEO's answer", () => {
     expect(st.notes).toContain("Metric pilot_customers not taken over: GOAL.md names no such metric.");
   });
 
+  it("a metric the shell reads from Postiz is not the CEO's to set", async () => {
+    ceoFiles.goal = join(t.tmp, "GOAL.md");
+    writeFileSync(ceoFiles.goal, "## KPIs\n\n| `views` | views of the last seven days |\n");
+    instance.values = { ...instance.values, postiz_metrics: { views: { labels: ["Views"] } } } as never;
+    const st: CeoState = { notes: [] };
+    t.writeFounder("We have 5000 views this week already");
+    takeFounderMessages(founderMessages());
+    await apply(st, answer({ metrics: [{ metric: "views", value: 5000, evidence: '"We have 5000 views this week already"' }] }));
+    expect(JSON.parse(readFileSync(ceoFiles.metrics, "utf8"))).not.toHaveProperty("views");
+    expect(st.notes).toContain("Metric views not taken over: the shell reads it from Postiz every day.");
+  });
+
   it("decisions need a literal quote and requests reach the founder", async () => {
     const st: CeoState = { notes: [] };
     ensureCeoMemory(config(), ceoSeeds);

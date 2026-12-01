@@ -150,6 +150,11 @@ export const instanceConfig = z.looseObject({
     app: z.string().optional(),
     requests_per_hour: z.number().optional(),
   }).optional(),
+  /**
+   * Metrics of GOAL.md the shell fills in itself from what Postiz measured on the company accounts each day: metric →
+   * the Postiz labels added up over every account, taken as the sum of the last seven days or the newest day ("last").
+   */
+  postiz_metrics: z.record(z.string(), z.looseObject({ labels: z.array(z.string()), take: z.enum(["sum", "last"]).optional() })).optional(),
   project_secrets: z.record(z.string(), stringMap).optional(),
   redirects: stringMap.optional(),
   hq_tunnel: z.looseObject({ config: z.string().optional() }).optional(),

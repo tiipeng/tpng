@@ -8,6 +8,7 @@ import { checkRuntimes } from "./runtimes.js";
 import { differences, installService, loaded, oldServices, stopOldServices } from "./services.js";
 import { setup } from "./setup.js";
 import { setupPostiz } from "./postiz.js";
+import { publishPublic, publishSettings } from "./publish.js";
 import { runDemo } from "./demo.js";
 import { init } from "./init.js";
 import { askStart, startCompany, type StartAnswers } from "./start.js";
@@ -84,6 +85,16 @@ export async function main(args: string[], print: (line: string) => void = conso
       return 1;
     }
     return browserHandoff(print);
+  }
+  if (cmd === "publish") {
+    // for whoever publishes this code under their own name; settings in publish.local.json next to the code
+    const settings = publishSettings(paths.code);
+    if (typeof settings === "string") {
+      print(settings);
+      return 1;
+    }
+    const m = rest.indexOf("-m");
+    return publishPublic(paths.code, settings, { dryRun: rest.includes("--dry-run"), message: m >= 0 ? rest[m + 1] : undefined, print });
   }
   if (cmd === "setup") {
     if (rest[0] === "postiz") return macOnly() ? 1 : setupPostiz(print);

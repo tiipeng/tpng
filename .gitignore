@@ -11,5 +11,6 @@ dist/
 .claude/
 .wrangler/
 CLAUDE.local.md
+publish.local.json
 # installation-specific setup of this machine, not part of AVS
 ops/

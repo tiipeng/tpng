@@ -1,7 +1,8 @@
 import { join } from "node:path";
-import { credentials, instance, log, paths, readJson, writeJson } from "@avs/core";
+import { credentials, instance, isoLocal, log, paths, readJson, writeJson } from "@avs/core";
 import type { Series } from "@avs/social";
 import { social } from "../../integrations.js";
+import { ceoFiles } from "../ceo/settings.js";
 import { keepConfigHistory } from "./history.js";
 import { deliver } from "../units/messages.js";
 import { unitNow, unitSettings, unitToday } from "../units/settings.js";
@@ -30,6 +31,7 @@ export async function socialNumbersRound(now: Date = unitNow()): Promise<boolean
   try {
     const sources = await social.numbers({}, 7);
     writeJson(numbersFile(), { day: unitToday(), time: now.toISOString(), sources });
+    takeMetrics(sources, now);
     return true;
   } catch (e) {
     if (!(e instanceof social.PostizError)) throw e;
@@ -37,6 +39,34 @@ export async function socialNumbersRound(now: Date = unitNow()): Promise<boolean
     writeJson(numbersFile(), { ...readJson<object>(numbersFile(), {}), day: unitToday() }); // tomorrow again, not every round
     return false;
   }
+}
+
+/**
+ * Fills in the metrics postiz_metrics in instance.json names, from the numbers just read: per metric its labels added up
+ * over every company account. A metric no account measures stays as it is.
+ */
+export function takeMetrics(sources: [string, Series][], now: Date = unitNow()): void {
+  const wanted = Object.entries(instance.values.postiz_metrics ?? {}).filter(([metric]) => !metric.startsWith("_"));
+  if (!wanted.length) return;
+  const metrics = readJson<Record<string, { value: number; evidence: string; since: string }>>(ceoFiles.metrics, {});
+  for (const [metric, rule] of wanted) {
+    const labels = new Set(rule.labels.map((l) => l.toLowerCase()));
+    const parts: string[] = [];
+    let value = 0;
+    for (const [name, series] of sources) {
+      for (const [label, days] of series.filter(([l]) => labels.has(l.toLowerCase()))) {
+        const newest = Object.keys(days).sort().at(-1);
+        const v = rule.take === "last" ? (newest ? days[newest] : 0) : Object.values(days).reduce((s, x) => s + x, 0);
+        value += v;
+        parts.push(`${name} ${label.toLowerCase()} ${v}`);
+      }
+    }
+    if (!parts.length) continue;
+    const old = metrics[metric];
+    metrics[metric] = { value, evidence: `Postiz, ${rule.take === "last" ? "newest day" : "last seven days"}: ${parts.join("; ")}`,
+      since: old?.value === value ? old.since : isoLocal(now, "minutes") };
+  }
+  writeJson(ceoFiles.metrics, metrics);
 }
 
 /** One line per company account with the sums of the last seven days Postiz measured, for example "Instagram, whole account: impressions 1.240, likes 85". */

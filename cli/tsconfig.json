@@ -23,6 +23,9 @@
     },
     {
       "path": "../packages/social"
+    },
+    {
+      "path": "../packages/backup"
     }
   ]
 }
