@@ -1,0 +1,66 @@
+import { join } from "node:path";
+import { isoLocal, log, paths, readJson, writeJson } from "@avs/core";
+import { RUNTIMES, type Runtime } from "@avs/runtimes";
+import type { CeoConfig } from "@avs/shared";
+import { inform, notify } from "../ceo/settings.js";
+import { quota } from "../units/quota.js";
+import { unitNow } from "../units/settings.js";
+
+/**
+ * The fallback runtime: when the preferred runtime cannot work (Codex' weekly quota is used up, or it is not signed in,
+ * or its blocks keep failing), the other runtime takes over, if the founder signed it in for the agents; otherwise
+ * nothing changes. Off with "runtime_fallback": false in ceo.json. Each runtime keeps its own conversation, so going
+ * back continues where it was.
+ */
+
+type Name = keyof typeof RUNTIMES;
+
+export const fallbackOn = (c: Partial<CeoConfig>): boolean => (c as { runtime_fallback?: boolean }).runtime_fallback !== false;
+
+/** Can this runtime work right now? For Codex also: is the weekly quota below the threshold? */
+export function usable(c: Partial<CeoConfig>, name: Name, quotaStop = 100, failing = false): boolean {
+  if (failing || !RUNTIMES[name].ready(c)[0]) return false;
+  return name !== "codex" || quota().percent < quotaStop;
+}
+
+/** The runtime to use now: the preferred one if it can work, otherwise another one that can; null if none can. */
+export function usableRuntime(c: Partial<CeoConfig>, preferred: string, quotaStop = 100, failing = false): Runtime | null {
+  const first = (preferred in RUNTIMES ? preferred : "codex") as Name;
+  if (usable(c, first, quotaStop, failing)) return RUNTIMES[first];
+  if (!fallbackOn(c)) return null;
+  const other = (Object.keys(RUNTIMES) as Name[]).find((n) => n !== first && usable(c, n));
+  return other ? RUNTIMES[other] : null;
+}
+
+/** Swaps the conversation when the runtime changes: every runtime keeps its own thread. */
+export function switchThread(st: { thread?: string | null; threads?: Record<string, string | null>; runtime_used?: string },
+  preferred: string, runtime: string): void {
+  const before = st.runtime_used ?? preferred;
+  if (before === runtime) {
+    st.runtime_used = runtime;
+    return;
+  }
+  st.threads = { ...(st.threads ?? {}), [before]: st.thread ?? null };
+  st.thread = st.threads[runtime] ?? null;
+  st.runtime_used = runtime;
+}
+
+const file = () => join(paths.state, "fallback.json");
+
+/** Tells the founder once when the company switches to the fallback and once when it is back. */
+export function noteFallback(active: boolean, preferred: string, runtime: string): void {
+  const st = readJson<{ active?: boolean; since?: string }>(file(), {});
+  if (Boolean(st.active) === active) return;
+  writeJson(file(), active ? { active, since: isoLocal(unitNow()) } : {});
+  const text = active ? `${RUNTIMES[preferred as Name]?.title ?? preferred} cannot work right now (quota or sign-in); the company continues with `
+    + `${RUNTIMES[runtime as Name]?.title ?? runtime}.` : `${RUNTIMES[preferred as Name]?.title ?? preferred} works again; the company is back on it.`;
+  log("Fallback: " + text);
+  if (active) notify(text, "problem");
+  else inform(text);
+}
+
+/** For the Zentrale and the console: is the fallback on, and which runtime could take over. */
+export function fallbackView(c: Partial<CeoConfig>): { on: boolean; active: boolean; ready: string[] } {
+  return { on: fallbackOn(c), active: Boolean(readJson<{ active?: boolean }>(file(), {}).active),
+    ready: (Object.keys(RUNTIMES) as Name[]).filter((n) => RUNTIMES[n].ready(c)[0]).map((n) => RUNTIMES[n].title) };
+}

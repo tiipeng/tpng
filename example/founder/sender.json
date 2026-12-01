@@ -1,0 +1,27 @@
+{
+  "from": "Robin Example | Example Studio <robin@team.studio.example>",
+  "reply_to": "robin@team.studio.example",
+  "signature": "Robin Example\nExample Studio · 1 Example Street · 12345 Sampletown\nhello@studio.example · https://studio.example/imprint.html",
+  "signature_first_contact": "Robin Example\n\nExample Studio · 1 Example Street, 12345 Sampletown · https://studio.example\n\nWhy you are getting this: {grund}\nNot interested? Just reply \"no\" (to robin@team.studio.example) and we will not email you again.\nPrivacy: https://studio.example/privacy",
+  "receiving_checked": true,
+  "allowed_domains": [
+    "team.studio.example"
+  ],
+  "copy_to": "robin@private.example",
+  "own_senders": [
+    "robin@private.example"
+  ],
+  "gmail": {
+    "address": "robin@mail.example",
+    "from": "Robin Example | Example Studio <robin@mail.example>"
+  },
+  "first_contacts_per_day": 10,
+  "first_contact_countries": [
+    "US",
+    "CA",
+    "AU",
+    "NZ",
+    "SG",
+    "JP"
+  ]
+}

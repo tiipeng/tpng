@@ -1,0 +1,14 @@
+// Build settings of the iPhone app. Your signing team and, for the App Store, your own bundle id go into
+// Config/Local.xcconfig next to this file (not checked in), for example:
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   APP_BUNDLE_ID = com.example.tpng
+
+APP_BUNDLE_ID = dev.avs.zentrale
+APP_DISPLAY_NAME = tpng
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(APP_BUNDLE_ID)
+INFOPLIST_KEY_CFBundleDisplayName = $(APP_DISPLAY_NAME)
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.business

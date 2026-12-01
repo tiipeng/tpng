@@ -1,0 +1,12 @@
+{
+  "name": "@avs/runtimes",
+  "version": "0.0.0",
+  "private": true,
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "exports": {
+    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./*": { "source": "./src/*.ts", "types": "./dist/*.d.ts", "default": "./dist/*.js" }
+  },
+  "dependencies": { "@avs/core": "*", "@avs/shared": "*", "@modelcontextprotocol/sdk": "1.32.2", "chrome-devtools-mcp": "1.13.0" }
+}

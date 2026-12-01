@@ -1,0 +1,357 @@
+// What the hq server sends (GET /situation, GET /files/:who, GET /file); see server/src/hq/views.ts.
+
+export interface Build {
+  project: string;
+  exists: boolean;
+  done: number;
+  stories: number;
+  milestones: number;
+  reviewed: number;
+  finished: boolean;
+  to_review: string[];
+  file: string | null;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  title: string;
+  image: string | null;
+  active: boolean;
+  working: boolean;
+  last_result: string | null;
+  build?: Build | null;
+}
+
+export interface Task {
+  id: string;
+  name: string;
+  title: string;
+  image: string | null;
+  active: boolean;
+  order: { text: string; done_when: string | null; since: string | null; open: boolean } | null;
+  now: { kind: string; text: string };
+  next: { points: string[]; more: number; items?: NextItem[] };
+  delivered?: { t: string; what: string; evidence: string }[];
+}
+
+export interface NextItem {
+  kind: "story" | "review" | "message" | "due" | "goal";
+  label: string;
+  text: string;
+  detail?: string;
+}
+
+export interface ChannelLine {
+  t: string;
+  source: string;
+  to: string;
+  toAll: string[];
+  fromName: string;
+  toName: string;
+  text: string;
+}
+
+export interface ForYou {
+  title: string;
+  short: string;
+  since: string;
+  parts: [string, string][];
+  task?: string;
+  from?: string;
+  approval?: string;
+}
+
+export interface Board {
+  day: string;
+  date: string;
+  sentence: string;
+  proposals: { text: string; continue: boolean }[];
+  open: boolean;
+  text: string;
+}
+
+export interface Deadline {
+  i: number;
+  what: string;
+  until: string;
+  iso: string;
+  days: number;
+}
+
+/** The CEO's plan for a product: its steps and the one up now. */
+export interface CeoPlan {
+  done: number;
+  total: number;
+  up_now: string | null;
+}
+
+export interface Reply {
+  id: string;
+  source: string;
+  address: string;
+  subject: string;
+  t: string;
+  text: string | null;
+}
+
+export interface Day {
+  day: string;
+  reached: number;
+  replies: number;
+  outside: number;
+}
+
+export interface Track {
+  goal: string;
+  since: string;
+  state?: string;
+  short?: string;
+}
+
+export interface Post {
+  nr: string;
+  platform: string;
+  text: string;
+  t: string;
+  link: string | null;
+  image: string | null;
+  /** The unit that wrote it. */
+  by?: string | null;
+}
+
+export interface ChatLine {
+  source: "ceo" | "you";
+  t: string;
+  day: string;
+  text: string;
+}
+
+export interface Runtime {
+  id: string;
+  title: string;
+  ready: boolean;
+  hint: string;
+  models: string[];
+}
+
+export interface RuntimeChoice {
+  runtime: string;
+  model: string | null;
+  runtimes: Runtime[];
+}
+
+export interface Settings extends RuntimeChoice {
+  reasoning: string;
+  block_minutes: number;
+  board_active: boolean;
+  activity: string;
+  night_rest: boolean;
+  night_rest_from: number;
+  night_rest_until: number;
+  first_contacts_per_day: number;
+  freedom: Record<string, string>;
+  /** The preset the freedom and activity match, or null when set one by one. */
+  preset: string | null;
+  weekly_report: boolean;
+  /** 0 Sunday … 6 Saturday. */
+  weekly_report_day: number;
+  weekly_report_hour: number;
+  /** Millions of tokens in seven days; 0 means no cap. */
+  token_cap_week: number;
+  week_tokens: number;
+  countries: { code: string; name: string; to: boolean }[];
+}
+
+export interface PostizView {
+  key: boolean;
+  host: string | null;
+  cloud: boolean;
+  /** Where the founder connects channels, or null. */
+  app: string | null;
+  per_hour: number | null;
+  numbers: string[];
+  channels: { id: string; platform: string; supported: boolean; name: string; profile: string; disabled: boolean; company: boolean }[] | null;
+  error: string | null;
+}
+
+export interface Budget {
+  month: number | null;
+  spent: number;
+  items: { t: string; who: string; euro: number; what: string }[];
+}
+
+export interface Idea {
+  id: string;
+  title: string;
+  idea: string;
+  who_pays: string;
+  why_now: string;
+  smallest_test: string;
+  expected_revenue: string;
+  risks: string;
+  evidence_links: string;
+  ceo_note: string;
+  status: string;
+  t: string;
+  project: string | null;
+  existing: boolean;
+}
+
+export type Money = Record<string, number>;
+
+export interface Finance {
+  months: { month: string; income: Money; expenses: Money }[];
+  running_costs: { what: string; amount: number; currency: string; how: string }[];
+}
+
+export interface Limit {
+  what: string;
+  short: string;
+  text: string;
+  raw: string;
+}
+
+export interface Service {
+  name: string;
+  ok: boolean;
+  text: string;
+}
+
+export interface Situation {
+  now: string;
+  studio: string;
+  paused: boolean;
+  numbers: { reached: number; replies: number; payments: number; turnover: string };
+  /** The Zentrale's words in the installation's language, if it has them. */
+  texts?: { locale?: string; texts?: Record<string, string> } | null;
+  /** This month's sales through Stripe. */
+  sales: { turnover: string; count: number; items: { t: string; product: string; amount: string; delivery: string }[] };
+  /** Per channel in the last 7 days: actions that reached people, how often the founder was needed, expired live links. */
+  channels: { channel: string; actions: number; needed: number; expired: number }[];
+  history: Day[];
+  for_you: ForYou[];
+  replies: Reply[];
+  board: Board | null;
+  ceo: { t: string; sentence: string } | null;
+  deadlines: Deadline[];
+  tracks: Partial<Record<"customers" | "product", Track | null>>;
+  team: Person[];
+  tasks: Task[];
+  channel: ChannelLine[];
+  posts: Post[];
+  chat: ChatLine[];
+  quota: { percent: number; reset: string };
+  budget: Budget;
+  ideas: Idea[];
+  /** What the founder was told; kind "info" stayed in the Zentrale, the others also went to Telegram. */
+  updates?: { t: string; kind: string; text: string }[];
+  /** Folders on the company's computer an existing project can come from. */
+  project_folders?: string[];
+  finance: Finance;
+  limits: Limit[];
+  settings: Settings;
+  shell: Service[];
+  requests: { id: string; from: string; to: string; fromName: string; toName: string; text: string; t: string }[];
+  config_history: { t: string; message: string; files: string[] }[];
+  projects: ProjectView[];
+  skills: { name: string; kind: "company" | "learned"; description: string; uses: number | null; last: string | null }[];
+  routines: { id: string; unit: string; name: string; when: string; text: string; last: string | null }[];
+  fallback: { on: boolean; active: boolean; ready: string[] };
+  knowledge: KnowledgeFile[];
+}
+
+export interface ProjectView {
+  name: string;
+  folder: string;
+  page: string | null;
+  phase: "building" | "selling";
+  step: string;
+  done: number;
+  stories: number;
+  milestones: number;
+  reviewed: number;
+  accepted: boolean;
+  for_sale: string | null;
+  plan: string | null;
+  visits: number | null;
+  sales: number;
+  recent: number;
+  turnover: string;
+  posts: number;
+  online: number;
+  homepage: boolean | null;
+  payable: boolean | null;
+  delivery: string;
+  still_days: number | null;
+  no_plan: boolean;
+  outside: { t: string; text: string } | null;
+  quiet: boolean;
+  ceo_plan: CeoPlan | null;
+}
+
+export interface Run {
+  id: string;
+  t: string;
+  trigger: string;
+  minutes: number | null;
+  end: string;
+  ok: boolean;
+}
+
+export interface Thread {
+  id: string;
+  name: string;
+  open: boolean;
+  items: { t: string; kind: "order" | "sent" | "received" | "result"; who: string; text: string }[];
+}
+
+export interface UnitFile {
+  id: string;
+  name: string;
+  title: string;
+  active: boolean;
+  role: string | null;
+  role_raw: string | null;
+  settings: RuntimeChoice & { reasoning: string; block_minutes: number; quota_stop: number; minutes_per_day: number; wake: string };
+  results: { t: string; what: string }[];
+  accesses: { name: string; to: boolean; fixed: boolean }[];
+  /** Only for self-directed people; goal null when none is set. */
+  weekly_goal: { goal: string | null; measured_by: string | null; since: string | null; by: "ceo" | "founder" | null; old: boolean } | null;
+}
+
+export interface CeoFile {
+  documents: { id: string; title: string; text: string | null; raw: string | null }[];
+}
+
+export interface OpenedFile {
+  name: string;
+  text: string;
+}
+
+export interface KnowledgeFile {
+  name: string;
+  path: string;
+  line: string;
+  t: string;
+  lines: number;
+  title?: string;
+  entries?: number;
+  /** Names of the people who wrote entries. */
+  authors?: string[];
+  excerpt?: string;
+}
+
+/** Token use over the last days (server: hq/usage.ts); tokens = input incl. re-read + output, fresh = without re-read. */
+export interface Usage {
+  days: number;
+  tokens: number;
+  fresh: number;
+  blocks: number;
+  people: { id: string; name: string; tokens: number; fresh: number; blocks: number; share: number }[];
+  projects: { project: string | null; name: string | null; tokens: number; fresh: number; blocks: number; share: number;
+    by: { name: string; tokens: number }[] }[];
+  per_day: { day: string; tokens: number }[];
+  biggest: { who: string; name: string; id: string; t: string; tokens: number; fresh: number; steps: number; project: string | null;
+    trigger: string }[];
+}

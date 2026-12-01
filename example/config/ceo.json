@@ -1,0 +1,272 @@
+{
+ "_note": "Means and place of work of the CEO. Only the founder adds connections. active=false: the CEO does not work, even if the service runs.",
+ "active": true,
+ "product": "Invoice helper",
+ "studio": "Example Studio",
+ "founder": "Robin",
+ "work_folder": "~/Projects/invoice-helper",
+ "more_folders": [
+  "~/Projects/studio-website"
+ ],
+ "memory": "ceo",
+ "model": null,
+ "reasoning": "high",
+ "block_minutes": 90,
+ "wake_up_hours": 24,
+ "connections": {
+  "_note": "all=true: the same connections as in the founder's Codex; the lists below then only mean approval without asking (apps). all=false: only what is listed here, everything else off.",
+  "all": true,
+  "apps": {
+   "Stripe": "asdk_app_example1",
+   "Outlook (founder's mail)": "connector_example2"
+  },
+  "mcp": [
+   "upwork",
+   "node_repl"
+  ],
+  "plugins": [
+   "outlook-email@openai-curated",
+   "stripe@openai-curated",
+   "documents@openai-primary-runtime",
+   "pdf@openai-primary-runtime",
+   "spreadsheets@openai-primary-runtime",
+   "presentations@openai-primary-runtime",
+   "visualize@openai-bundled"
+  ]
+ },
+ "test_keys": {
+  "_note": "The product's environment variable -> keychain entry (service, account). The shell reads it before every block and passes it to the runtime; never Stripe live keys. The Gemini key costs money from the budget in GOAL.md.",
+  "GEMINI_API_KEY": {
+   "service": "Example-Gemini",
+   "account": "Example App"
+  },
+  "WEB_STRIPE_KEY": {
+   "service": "Example-Stripe-Sandbox",
+   "account": "Example Sandbox App"
+  }
+ },
+ "docker": false,
+ "_docker_note": "true gives the CEO Docker (Colima). Careful: a container can mount any folder, including those blocked for the CEO (SSH, Codex sign-in); the block no longer applies then.",
+ "deadlines": [
+  {
+   "what": "First real buyer contact",
+   "until": "2026-11-20",
+   "metric": "qualified_conversations"
+  },
+  {
+   "what": "First paying customer",
+   "until": "2026-11-30",
+   "metric": "paying_customers"
+  }
+ ],
+ "ceo_does_not_build": true,
+ "_ceo_does_not_build_note": "true: the CEO leads, the units work; it only reads product and website. false would mean: it is responsible for everything and may build itself.",
+ "product_url": "https://studio.example/invoice-helper/",
+ "founder_run_minutes": 120,
+ "_founder_run_note": "the CEO's daily long run at a single goal (the value is no longer read).",
+ "night_rest": true,
+ "night_rest_from": 22,
+ "night_rest_until": 7,
+ "_night_rest_note": "during night rest (local time of the founder) only urgent things: the founder's messages, incoming mail, the CEO's orders and calls to units, mail to units with the mailbox. With status night the company keeps working until morning anyway. Switch in the Zentrale.",
+ "conversation_reset": "1",
+ "_conversation_reset_note": "A new value starts all conversations fresh at the next block, because running conversations do not re-read their role.",
+ "distributable": {
+  "_note": "What the CEO may pass on to units itself. Not included: the founder's mail accounts, calendar, notes, files, Mac control. mailbox: read the studio address only. Given in the field accesses.",
+  "apps": {
+   "GitHub": "connector_example3",
+   "Notion": "asdk_app_example4",
+   "Slack": "asdk_app_example5",
+   "Figma": "connector_example6",
+   "Supabase": "asdk_app_example7",
+   "Vercel": "connector_example8",
+   "Stripe": "asdk_app_example1",
+   "Higgsfield": "asdk_app_example9"
+  },
+  "mcp": [
+   "upwork",
+   "jira",
+   "confluence"
+  ],
+  "browser": {
+   "Browser with sign-ins": "browser/google"
+  },
+  "mailbox": true
+ },
+ "units": {
+  "_note": "Units. active=false: the unit does not work. quota_stop: from this level of the weekly quota it pauses. wake: regular, order or on_call (no wake-up calls of its own; orders and messages from colleagues wake it). priority: lower goes first. self_directed: also works without an order toward the CEO's weekly goal. fields: what it may give to the outside through the shell. strand: its strand.",
+  "sales": {
+   "active": true,
+   "person": "Lena",
+   "self_directed": true,
+   "outside_actions": true,
+   "title": "Sales",
+   "memory": "units/sales",
+   "wake": "regular",
+   "priority": 1,
+   "block_minutes": 45,
+   "quota_stop": 100,
+   "reasoning": "high",
+   "pipeline": true,
+   "fields": [
+    "mails"
+   ],
+   "connections": {
+    "apps": {
+     "Outlook (founder's mail)": "connector_example2"
+    },
+    "mcp": [
+     "upwork",
+     "node_repl"
+    ],
+    "plugins": [
+     "outlook-email@openai-curated",
+     "documents@openai-primary-runtime",
+     "pdf@openai-primary-runtime",
+     "spreadsheets@openai-primary-runtime"
+    ]
+   }
+  },
+  "marketing": {
+   "active": true,
+   "person": "Jonas",
+   "self_directed": true,
+   "outside_actions": true,
+   "title": "Marketing",
+   "memory": "units/marketing",
+   "work_folder": "~/Projects/studio-website",
+   "wake": "regular",
+   "exchange_ceo_hours": 2,
+   "priority": 2,
+   "block_minutes": 45,
+   "quota_stop": 100,
+   "reasoning": "high",
+   "fields": [
+    "website",
+    "posts"
+   ],
+   "connections": {
+    "mcp": [
+     "node_repl"
+    ],
+    "plugins": [
+     "documents@openai-primary-runtime",
+     "pdf@openai-primary-runtime",
+     "spreadsheets@openai-primary-runtime"
+    ]
+   }
+  },
+  "product": {
+   "active": true,
+   "person": "Ben",
+   "projects": true,
+   "title": "Product",
+   "memory": "units/product",
+   "work_folder": "~/Projects/invoice-helper",
+   "wake": "order",
+   "priority": 3,
+   "block_minutes": 60,
+   "quota_stop": 100,
+   "reasoning": "high",
+   "test_keys": true,
+   "connections": {
+    "mcp": [
+     "node_repl"
+    ],
+    "plugins": [
+     "documents@openai-primary-runtime",
+     "pdf@openai-primary-runtime",
+     "spreadsheets@openai-primary-runtime"
+    ]
+   }
+  },
+  "review": {
+   "active": true,
+   "person": "Greta",
+   "title": "Review",
+   "memory": "units/review",
+   "wake": "on_call",
+   "priority": 4,
+   "block_minutes": 30,
+   "quota_stop": 100,
+   "reasoning": "high",
+   "connections": {
+    "mcp": [
+     "node_repl"
+    ],
+    "plugins": [
+     "documents@openai-primary-runtime",
+     "pdf@openai-primary-runtime",
+     "spreadsheets@openai-primary-runtime"
+    ]
+   }
+  },
+  "finance": {
+   "active": true,
+   "person": "Clara",
+   "title": "Finance",
+   "memory": "units/finance",
+   "wake": "on_call",
+   "priority": 5,
+   "block_minutes": 30,
+   "quota_stop": 100,
+   "reasoning": "high",
+   "connections": {
+    "apps": {
+     "Stripe": "asdk_app_example1"
+    },
+    "mcp": [
+     "node_repl"
+    ],
+    "plugins": [
+     "stripe@openai-curated",
+     "documents@openai-primary-runtime",
+     "pdf@openai-primary-runtime",
+     "spreadsheets@openai-primary-runtime"
+    ]
+   }
+  },
+  "ventures": {
+   "active": true,
+   "person": "Milo",
+   "self_directed": true,
+   "title": "Ventures",
+   "memory": "units/ventures",
+   "wake": "regular",
+   "priority": 6,
+   "block_minutes": 30,
+   "quota_stop": 100,
+   "reasoning": "high",
+   "connections": {
+    "mcp": [
+     "node_repl"
+    ],
+    "plugins": [
+     "documents@openai-primary-runtime",
+     "pdf@openai-primary-runtime",
+     "spreadsheets@openai-primary-runtime"
+    ]
+   }
+  },
+  "research": {
+   "active": true,
+   "person": "Nora",
+   "title": "Market watch",
+   "memory": "units/research",
+   "wake": "on_call",
+   "priority": 3,
+   "block_minutes": 30,
+   "quota_stop": 100,
+   "reasoning": "high",
+   "connections": {
+    "mcp": [
+     "node_repl"
+    ],
+    "plugins": [
+     "documents@openai-primary-runtime",
+     "pdf@openai-primary-runtime",
+     "spreadsheets@openai-primary-runtime"
+    ]
+   }
+  }
+ }
+}

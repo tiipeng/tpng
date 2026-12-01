@@ -1,0 +1,19 @@
+{
+  "_note": "Everything that binds this installation to a person, a machine and accounts. The code stays generic. The founder's name, studio, product and the CEO's memory are in ceo.json, sender and own addresses in sender.json, prohibitions in oversight.json. Only the founder changes this file.",
+  "folders": {},
+  "domain": "studio.example",
+  "github_account": "example-studio",
+  "backup_repos": [
+    "ai-venture-studio",
+    "invoice-helper",
+    "studio-website"
+  ],
+  "service_prefix": "studio.avs",
+  "telegram_chat": "123456789",
+  "hq_url": "https://hq.studio.example",
+  "postiz_accounts": {
+    "threads": "examplestudio",
+    "instagram": "examplestudio",
+    "facebook": "Example Studio"
+  }
+}

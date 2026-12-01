@@ -1,0 +1,181 @@
+#!/usr/bin/env node
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { folder, instance, paths, SERVICES, serviceLabel } from "@avs/core";
+import { checkMachine, createFolders } from "./machine.js";
+import { Conflict, folderNow, loadOldInstance, migrate, oldPublicMentions, where } from "./migrate.js";
+import { checkRuntimes } from "./runtimes.js";
+import { differences, installService, loaded, oldServices, stopOldServices } from "./services.js";
+import { setup } from "./setup.js";
+import { setupPostiz } from "./postiz.js";
+import { runDemo } from "./demo.js";
+import { init } from "./init.js";
+import { askStart, startCompany, type StartAnswers } from "./start.js";
+import { requestRestart } from "@avs/server/restart";
+import { passwordCommand } from "./password.js";
+import { browserHandoff } from "@avs/runtimes";
+import "./console/commands.js";
+import { runConsole } from "./console/console.js";
+import { findCommand, helpText } from "./console/registry.js";
+import { wire } from "@avs/server/wiring";
+
+const HELP = `avs: work with your company and set up its installation (the company in AVS_HOME, default ~/AVS/company)
+
+  avs start                  a new company in AVS_HOME from a few questions (or --answers file.json)
+  avs init                   a new company in AVS_HOME, from the invented example
+  avs demo [port]            the Zentrale with the invented Example Studio, to show AVS (nothing real is touched)
+  avs password               the Zentrale's password for this Mac (other devices come in through Tailscale)
+  avs browser-handoff        open the shared browser profile for a manual step, then close it
+  avs setup                  log in the agents' runtimes and choose a runtime and model per role
+  avs setup postiz           connect Postiz (Cloud or on this Mac) for social media and choose the company's accounts
+  avs check [--no-run]       tools, folders, credentials, services and logins; a short real run per runtime in use
+  avs services               what differs between this code's services and the installed ones
+  avs services --install [name ...]
+                             writes the services to ~/Library/LaunchAgents and (re)loads them
+  avs services --stop-old    stops the services of the Python shell and archives their launchd files
+  avs restart                the service restarts with the built code as soon as no block runs
+  avs folders                creates missing folders
+  avs migrate [--apply]      moves an installation of the Python shell to the new names (without --apply: dry run)
+
+avs without anything else opens the console: type to the CEO, /help lists the commands.
+`;
+
+/** Runs a command; returns the exit code. */
+export async function main(args: string[], print: (line: string) => void = console.log): Promise<number> {
+  const [cmd, ...rest] = args;
+  loadOldInstance();
+  const macOnly = () => {
+    if (process.platform === "darwin") return false;
+    print(`This setup only knows macOS so far (launchd for the services, keychain for credentials); not ${process.platform}.`);
+    return true;
+  };
+  if (cmd === "init") {
+    const lines = init(paths.home);
+    print(lines ? lines.join("\n") : `${paths.home} already holds a company (config/); nothing changed.`);
+    return lines ? 0 : 1;
+  }
+  if (cmd === "start") {
+    let answers: StartAnswers;
+    const file = rest[rest.indexOf("--answers") + 1];
+    if (rest.includes("--answers") && file) {
+      answers = JSON.parse(readFileSync(file, "utf8")) as StartAnswers;
+    } else if (process.stdin.isTTY) {
+      const { createInterface } = await import("node:readline/promises");
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        answers = await askStart(async (q, fallback = "") => (await rl.question(fallback ? `${q} [${fallback}] ` : `${q} `)).trim() || fallback, print);
+      } finally {
+        rl.close();
+      }
+    } else {
+      print("Run avs start in a terminal, or pass the answers: avs start --answers answers.json");
+      return 1;
+    }
+    const lines = startCompany(paths.home, answers);
+    print(lines ? lines.join("\n") : `${paths.home} already holds a company (config/); nothing changed.`);
+    return lines ? 0 : 1;
+  }
+  if (cmd === "demo") return runDemo(print, Number(rest[0]) || 8799);
+  if (cmd === "password") return passwordCommand(print);
+  if (cmd === "browser-handoff") {
+    if (macOnly()) return 1;
+    if (!process.stdin.isTTY || rest.length) {
+      print("Run avs browser-handoff without arguments in an interactive terminal on this Mac.");
+      return 1;
+    }
+    return browserHandoff(print);
+  }
+  if (cmd === "setup") {
+    if (rest[0] === "postiz") return macOnly() ? 1 : setupPostiz(print);
+    return setup();
+  }
+  if (cmd === "check") {
+    if (macOnly()) return 1;
+    const [missing, text] = checkMachine();
+    print(text + "\n");
+    const ok = await checkRuntimes(!rest.includes("--no-run"), print);
+    return missing || !ok ? 1 : 0;
+  }
+  if (cmd === "services") {
+    if (macOnly()) return 1;
+    if (rest.includes("--stop-old")) {
+      const out = stopOldServices(join(folderNow("archive"), "services"));
+      print(out.length ? out.join("\n") : "No old service is installed.");
+      return 0;
+    }
+    const names = rest.filter((a) => !a.startsWith("--"));
+    const unknown = names.filter((n) => !(n in SERVICES));
+    if (unknown.length) {
+      print(`Unknown service: ${unknown.join(", ")}. Known: ${Object.keys(SERVICES).join(", ")}`);
+      return 2;
+    }
+    for (const name of names.length ? names : Object.keys(SERVICES)) {
+      if (rest.includes("--install")) print(installService(name));
+      else {
+        const d = differences(name);
+        print(`${serviceLabel(name)}:${d.length ? "\n  " + d.join("\n  ") : loaded(serviceLabel(name)) ? " as installed, running" : " as installed"}`);
+      }
+    }
+    return 0;
+  }
+  if (cmd === "restart") {
+    requestRestart("avs restart");
+    print("Restart requested: the service starts no new block and restarts as soon as none runs.");
+    return 0;
+  }
+  if (cmd === "folders") {
+    const out = createFolders();
+    print(out.length ? out.join("\n") : "Every folder exists.");
+    return 0;
+  }
+  if (cmd === "migrate") {
+    const apply = rest.includes("--apply");
+    if (apply) {
+      const running = [...oldServices().filter((n) => loaded(`${instance.servicePrefix}.${n}`)),
+        ...Object.keys(SERVICES).filter((n) => loaded(serviceLabel(n)))];
+      if (running.length) {
+        print(`Stop the services first (avs services --stop-old): ${running.join(", ")} still run.`);
+        return 1;
+      }
+    }
+    where.projects = () => {
+      try {
+        return folder("company_projects");
+      } catch {
+        return null;
+      }
+    };
+    let steps;
+    try {
+      steps = migrate(apply);
+    } catch (e) {
+      if (e instanceof Conflict) {
+        print(e.message);
+        return 1;
+      }
+      throw e;
+    }
+    print(steps.length ? steps.map((s) => `${s.kind.padEnd(8)} ${s.detail}\n         ${s.path}`).join("\n")
+      : `Nothing to move: ${paths.home} already has the new names.`);
+    const mentions = oldPublicMentions();
+    if (mentions.length) print("\nThese project files still name the old public folder:\n  " + mentions.join("\n  "));
+    if (steps.length) print(apply ? `\nDone: ${steps.length} steps. Copies of changed files and the list are in the backups folder (migration-…).`
+      : `\nDry run: ${steps.length} steps. Nothing changed; avs migrate --apply carries them out.`);
+    return 0;
+  }
+  if (!cmd && process.stdin.isTTY && print === console.log) return runConsole();
+  const c = cmd && cmd !== "help" ? findCommand(cmd) : undefined;
+  if (c) {
+    wire();
+    return c.run(rest, { print, interactive: false, edit: async () => null });
+  }
+  print(HELP + "\nWorking with the company (also inside the console as /command):\n" + helpText());
+  return cmd && cmd !== "help" && cmd !== "--help" ? 2 : 0;
+}
+
+if (process.argv[1] && import.meta.url === new URL(process.argv[1], "file://").href) {
+  main(process.argv.slice(2)).then((code) => process.exit(code), (e: Error) => {
+    console.error(e.message);
+    process.exit(1);
+  });
+}

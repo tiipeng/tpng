@@ -1,0 +1,16 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/shared" },
+    { "path": "packages/core" },
+    { "path": "packages/runtimes" },
+    { "path": "packages/telegram" },
+    { "path": "packages/mail" },
+    { "path": "packages/hosting" },
+    { "path": "packages/social" },
+    { "path": "packages/backup" },
+    { "path": "packages/tools" },
+    { "path": "server" },
+    { "path": "cli" }
+  ]
+}

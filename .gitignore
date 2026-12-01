@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.state/
+.state/abnahmen/
+.DS_Store
+runs/
+queue/
+node_modules/
+dist/
+*.tsbuildinfo
+.claude/
+.wrangler/
+CLAUDE.local.md
+# installation-specific setup of this machine, not part of AVS
+ops/

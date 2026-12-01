@@ -1,0 +1,90 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isoLocal, paths } from "@avs/core";
+
+/**
+ * avs demo: the Zentrale with the invented Example Studio, for showing AVS without an installation. It runs from a
+ * temporary folder with a little invented life in it (a team at work, a conversation with the CEO, a project, requests,
+ * knowledge, a routine), on 127.0.0.1 only, with its own sign-in key; nothing of a real company is read or written.
+ */
+
+const ago = (minutes: number) => isoLocal(new Date(Date.now() - minutes * 60_000));
+const jsonl = (path: string, rows: object[]) => {
+  mkdirSync(join(path, ".."), { recursive: true });
+  for (const r of rows) appendFileSync(path, JSON.stringify(r) + "\n");
+};
+const json = (path: string, value: unknown) => {
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, JSON.stringify(value, null, 2));
+};
+
+/** Writes the example company with invented activity into root/company; returns AVS_HOME. */
+export function makeDemoCompany(root: string): string {
+  const home = join(root, "company");
+  cpSync(join(paths.code, "example", "config"), join(home, "config"), { recursive: true });
+  cpSync(join(paths.code, "example", "founder"), join(root, "founder"), { recursive: true });
+  const state = join(home, "state");
+  mkdirSync(join(home, "logs"), { recursive: true });
+  mkdirSync(join(home, "history"), { recursive: true });
+  const project = join(root, "projects", "invoice-helper");
+  mkdirSync(join(project, "docs"), { recursive: true });
+  writeFileSync(join(project, "docs", "STORIES.md"), "# Build plan: Invoice helper\nAccepted: no\n\n## M1 Upload and check\nReviewed: yes\n"
+    + "### S-001 Upload a PDF invoice\nStatus: done\n### S-002 Show what is missing\nStatus: done\n\n## M2 Send reminders\nReviewed: no\n"
+    + "### S-003 Remind by mail\nStatus: doing\n### S-004 Monthly overview\nStatus: todo\n");
+  json(join(state, "projects.json"), { "Invoice helper": project });
+  jsonl(join(state, "channel.jsonl"), [
+    { time: ago(180), source: "ceo", to: "product", text: "Order: Finish the reminders of the invoice helper.", wake: true },
+    { time: ago(95), source: "marketing", to: "ventures", text: "Three people asked under our post for a tool that reads receipts.", wake: false },
+    { time: ago(40), source: "product", to: "review", text: "M2 is nearly done; I will hand it over tonight.", wake: false },
+    { time: ago(12), source: "sales", to: "ceo", text: "Two bakeries want a demo of the invoice helper next week.", wake: true },
+  ]);
+  jsonl(join(state, "founder_archive.jsonl"), [
+    { time: ago(300), source: "founder", text: "How far is the invoice helper?" },
+    { time: ago(290), source: "ceo", text: "Milestone 1 is reviewed, the reminders follow this week. Lena has two demos lined up." },
+  ]);
+  json(join(state, "requests.json"), { r1: { from: "sales", to: "product", text: "Can the demo show a reminder mail?", time: ago(30), status: "open" } });
+  json(join(state, "routines.json"), { t1: { unit: "marketing", text: "Compare the reach of this week's posts.", when: "weekly fri 16:00", since: ago(10_000) } });
+  json(join(state, "ideas.json"), { "receipt-reader": { title: "Receipt reader", idea: "Small shops photograph receipts; the tool books them.",
+    who_pays: "Shops without an accountant, 9 € a month", smallest_test: "A landing page with a waiting list", source: "ventures", time: ago(60),
+    status: "new", ceo_note: "Fits what we build; test the waiting list first." } });
+  json(join(state, "units", "product.json"), { block: { id: "demo", pid: 0, start: ago(20) }, order_open: true });
+  json(join(state, "units", "product_order.json"), { text: "Finish the reminders of the invoice helper.\n\nDone when: a reminder mail goes out.",
+    since: ago(180), source: "ceo" });
+  jsonl(join(state, "units", "sales_results.jsonl"), [{ time: ago(15), what: "Two demos booked with bakeries", evidence: "mail ids 41, 42" }]);
+  json(join(state, "heartbeat.json"), { time: isoLocal(new Date()), pid: 0 });
+  mkdirSync(join(root, "knowledge"), { recursive: true });
+  writeFileSync(join(root, "knowledge", "customers.md"), "# Customers\n\n- Bakeries ask for reminders before anything else (Lena, demo calls)\n");
+  return home;
+}
+
+/** Starts the demo Zentrale and waits until Ctrl+C. */
+export async function runDemo(print: (line: string) => void, port = 8799): Promise<number> {
+  const root = mkdtempSync(join(tmpdir(), "avs-demo-"));
+  const home = makeDemoCompany(root);
+  const key = randomBytes(16).toString("hex");
+  const child = spawn(process.execPath, [join(paths.code, "server", "dist", "bin", "hq.js")], {
+    env: { ...process.env, AVS_HOME: home, AVS_FOUNDER: join(root, "founder"), AVS_HQ_PORT: String(port), AVS_HQ_KEY: key, AVS_DEMO: "1" },
+    stdio: "inherit",
+  });
+  print(`The demo Zentrale with the invented Example Studio runs on http://127.0.0.1:${port}`);
+  print(`Open: http://127.0.0.1:${port}/signin?t=${key}`);
+  print("Ctrl+C ends it; the demo folder is removed.");
+  const stop = () => {
+    child.kill();
+    rmSync(root, { recursive: true, force: true });
+  };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.on(signal, () => {
+      stop();
+      process.exit(0);
+    });
+  }
+  process.on("exit", () => child.kill());
+  return new Promise<number>((resolve) => child.on("exit", (code) => {
+    rmSync(root, { recursive: true, force: true });
+    resolve(code ?? 0);
+  }));
+}

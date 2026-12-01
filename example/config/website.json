@@ -1,0 +1,43 @@
+{
+  "repo": "~/Projects/studio-website",
+  "project": "studio-website",
+  "account_id": "00000000000000000000000000000000",
+  "domain": "studio.example",
+  "do_not_publish": [
+    ".git",
+    ".gitignore",
+    "tools",
+    "README.md",
+    "_avs",
+    "evidence",
+    "belege",
+    "tests",
+    "node_modules"
+  ],
+  "allowed_endings": [
+    ".html",
+    ".css",
+    ".js",
+    ".json",
+    ".svg",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".ico",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".otf",
+    ".txt",
+    ".xml",
+    ".csv",
+    ".md",
+    ".pdf"
+  ],
+  "allowed_files_without_ending": [
+    "_headers",
+    "_redirects"
+  ]
+}

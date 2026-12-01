@@ -1,0 +1,32 @@
+{
+  "name": "@avs/server",
+  "version": "0.0.0",
+  "private": true,
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "dependencies": {
+    "@avs/backup": "*",
+    "@avs/core": "*",
+    "@avs/hosting": "*",
+    "@avs/mail": "*",
+    "@avs/runtimes": "*",
+    "@avs/shared": "*",
+    "@avs/social": "*",
+    "@avs/telegram": "*",
+    "@hono/node-server": "^2.1.9",
+    "hono": "^4.13.19",
+    "zod": "^4.6.7"
+  }
+}

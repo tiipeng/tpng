@@ -1,0 +1,148 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { strftime } from "@avs/core";
+import { machine, neighbours, placement, type Neighbour } from "./neighbours.js";
+import { toPlist } from "./plist.js";
+import { launchd } from "./services.js";
+import { askStart, goalOf, startCompany, type StartAnswers } from "./start.js";
+
+// A newcomer answers a few questions and gets a working company, without editing a single file.
+
+let root: string;
+const saved = { agents: launchd.agents, ...machine };
+let busy: number[];
+let keychain: string[];
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "avs-start-"));
+  // never this Mac's own launchd files, ports or keychain
+  launchd.agents = join(root, "LaunchAgents");
+  busy = [];
+  keychain = [];
+  machine.portBusy = (p) => busy.includes(p);
+  machine.keychainUsed = (prefix) => keychain.includes(prefix);
+});
+afterEach(() => {
+  launchd.agents = saved.agents;
+  Object.assign(machine, { portBusy: saved.portBusy, keychainUsed: saved.keychainUsed });
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** Another installation on this Mac, as its launchd file and instance.json show it. */
+function installation(prefix: string, instance: Record<string, unknown>): void {
+  const home = join(root, prefix, "company");
+  mkdirSync(join(home, "config"), { recursive: true });
+  writeFileSync(join(home, "config", "instance.json"), JSON.stringify(instance));
+  mkdirSync(launchd.agents, { recursive: true });
+  writeFileSync(join(launchd.agents, `${prefix}.service.plist`), toPlist({ Label: `${prefix}.service`, EnvironmentVariables: { AVS_HOME: home } }));
+}
+
+const answers: StartAnswers = { company: "Sample Bakery", founder: "Kim", template: "shop", what: "sourdough starter kits",
+  who: "home bakers", language: "English", budget: 60, activity: "active", rules: ["Never promise delivery dates", "No discounts"],
+  runtime: "claude", style: "Small bets, fast decisions." };
+const json = (p: string) => JSON.parse(readFileSync(p, "utf8"));
+
+describe("avs start", () => {
+  it("writes the company from the answers and keeps nothing of the invented example", () => {
+    const home = join(root, "company");
+    const lines = startCompany(home, answers, new Date(2031, 0, 1))!;
+    expect(lines.join("\n")).toContain("Sample Bakery is set up");
+    expect(lines.join("\n")).toContain("avs setup");
+
+    const ceo = json(join(home, "config", "ceo.json"));
+    expect(ceo).toMatchObject({ studio: "Sample Bakery", founder: "Kim", activity: "active", runtime: "claude", language: "English", product: "" });
+    // none of the founder's own connections, and a work folder of its own inside the installation
+    expect(ceo.connections).toMatchObject({ all: false, apps: {}, plugins: [] });
+    expect(ceo.work_folder).toBe("projects/sample-bakery");
+    expect(existsSync(join(root, "projects", "sample-bakery"))).toBe(true);
+    expect(ceo.test_keys).toEqual({});
+    const units = ceo.units as Record<string, { active?: boolean; connections?: unknown }>;
+    expect(units.sales.active).toBe(true);
+    expect(units.research.active).toBe(false); // a shop starts without a market watch
+    expect(lines.join("\n")).toContain("Lena (Sales)");
+    expect(Object.values(units).some((u) => typeof u === "object" && u.connections)).toBe(false);
+
+    const goal = readFileSync(join(home, "config", "GOAL.md"), "utf8");
+    expect(goal).toContain("**Sell sourdough starter kits online to home bakers.**");
+    expect(goal).toContain("60 € a month");
+    expect(goal).toContain("- Never promise delivery dates");
+    expect(goal).toContain(`By ${strftime(new Date(2031, 0, 15), "%d.%m.%Y")}: first real buyer contact`);
+    expect(ceo.deadlines).toEqual([
+      { what: "first real buyer contact (`qualified_conversations` at least 1)", until: "2031-01-15", metric: "qualified_conversations" },
+      { what: "first paying customer (`paying_customers` at least 1)", until: "2031-01-31", metric: "paying_customers" }]);
+    expect(ceo.public_language).toBe("English");
+    expect(goal).not.toContain("invoice helper");
+
+    const instance = json(join(home, "config", "instance.json"));
+    expect(instance).toMatchObject({ domain: "", service_prefix: "samplebakery.avs", telegram_chat: "" });
+    expect(instance.keychain_prefix).toBeUndefined(); // alone on this Mac: the defaults
+    expect(instance.ports).toBeUndefined();
+    expect(readFileSync(join(root, "founder", "FOUNDER.md"), "utf8")).toContain("How I decide: Small bets, fast decisions.");
+    expect(JSON.stringify(json(join(root, "founder", "sender.json")))).not.toContain("example2");
+
+    expect(startCompany(home, answers)).toBeNull(); // an existing company stays as it is
+  });
+
+  it("asks plain questions, takes the suggestions on Enter and reads an own goal", async () => {
+    const replies = ["My Lab", "Sam", "5", "Help three local cafés sell gift cards online", "1", "Deutsch", "English", "", "calm", "No ads", "",
+      "claude", ""];
+    const asked: string[] = [];
+    const a = await askStart(async (q, fallback = "") => {
+      asked.push(q);
+      return replies.shift() || fallback;
+    }, () => {});
+    expect(a).toMatchObject({ company: "My Lab", founder: "Sam", template: "own", stage: "idea", language: "Deutsch", public_language: "English",
+      budget: 100, activity: "calm", rules: ["No ads"], runtime: "claude" });
+    expect(goalOf(a)).toBe("Help three local cafés sell gift cards online. First show it to the people it is for and collect sign-ups before the launch.");
+    expect(asked.some((q) => q.includes("What should the company achieve"))).toBe(true);
+    const home = join(root, "lab");
+    startCompany(home, a);
+    expect(existsSync(join(home, "config", "units", "sales.md"))).toBe(true);
+    const goal = readFileSync(join(home, "config", "GOAL.md"), "utf8");
+    expect(goal).toContain("| `waitlist_signups` |"); // before the launch it counts sign-ups, not sales
+    expect(goal).not.toContain("paying_customers");
+    expect(goal).toContain("write to customers and the public in English");
+    expect(json(join(home, "config", "ceo.json"))).toMatchObject({ language: "Deutsch", public_language: "English" });
+  });
+
+  it("a business that already sells measures new customers", () => {
+    const home = join(root, "company");
+    startCompany(home, { ...answers, stage: "selling" }, new Date(2031, 0, 1));
+    const goal = readFileSync(join(home, "config", "GOAL.md"), "utf8");
+    expect(goal).toContain("It already sells: reach more of the right people and win new customers.");
+    expect(goal).toContain("`new_customers`");
+  });
+});
+
+describe("beside another installation", () => {
+  it("finds the other installations on this Mac and what they use", () => {
+    installation("studio.avs", { keychain_prefix: undefined, ports: undefined });
+    installation("shop.avs", { keychain_prefix: "shop-", ports: { hq: 8820, hq_tailnet: 8822, project_pages: 8821, project_servers_from: 9200 } });
+    const found = neighbours().sort((x, y) => x.prefix.localeCompare(y.prefix));
+    expect(found.map((n) => [n.prefix, n.keychain, n.ports.hq])).toEqual([["shop.avs", "shop-", 8820], ["studio.avs", "avs-", 8790]]);
+  });
+
+  it("a new company gets free service names, keychain entries and ports, and the others stay as they are", () => {
+    installation("studio.avs", {});
+    installation("shop.avs", { keychain_prefix: "shop-", ports: { hq: 8800, hq_tailnet: 8802, project_pages: 8801, project_servers_from: 9100 } });
+    busy = [8900];
+    const home = join(root, "company");
+    const lines = startCompany(home, { ...answers, company: "Shop" }, new Date(2031, 0, 1))!;
+    const instance = json(join(home, "config", "instance.json"));
+    expect(instance.service_prefix).toBe("shop2.avs");
+    expect(instance.keychain_prefix).toBe("shop2-");
+    // 8800-8899: the first installation's project servers; 8900 is busy; 9100-9199 the second one's
+    expect(instance.ports).toEqual({ hq: 8910, project_pages: 8911, hq_tailnet: 8912, project_servers_from: 9200 });
+    expect(lines.join("\n")).toContain("Beside 2 other installations on this Mac: services shop2.avs.*, Zentrale on port 8910, keychain entries shop2-…");
+  });
+
+  it("the defaults stay while nobody uses them, also when only the keychain is taken", () => {
+    const alone = placement("bakery", [], machine);
+    expect(alone).toEqual({ service_prefix: "bakery.avs" });
+    keychain = ["avs-"];
+    expect(placement("2fast", [], machine)).toEqual({ service_prefix: "c2fast.avs", keychain_prefix: "c2fast-" });
+    const other: Neighbour = { home: "/x", prefix: "a.avs", keychain: "a-", ports: { hq: 8790, hq_tailnet: 8790, project_pages: 8793, project_servers_from: 8800 } };
+    expect(placement("bakery", [other], machine).ports?.hq).toBe(8900);
+  });
+});

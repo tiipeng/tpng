@@ -1,0 +1,28 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../packages/shared"
+    },
+    {
+      "path": "../packages/core"
+    },
+    {
+      "path": "../packages/runtimes"
+    },
+    {
+      "path": "../server"
+    },
+    {
+      "path": "../packages/social"
+    }
+  ]
+}

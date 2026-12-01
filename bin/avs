@@ -1,0 +1,11 @@
+#!/bin/sh
+# avs: set up, check and move this installation. The company lives in AVS_HOME; default ~/AVS/company.
+: "${AVS_HOME:=$HOME/AVS/company}"
+export AVS_HOME
+SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
+CODE="$(cd "$(dirname "$SELF")/.." && pwd)"
+if [ ! -f "$CODE/cli/dist/main.js" ]; then
+  echo "avs is not built yet: cd $CODE && npm install && npm run build" >&2
+  exit 1
+fi
+exec node "$CODE/cli/dist/main.js" "$@"

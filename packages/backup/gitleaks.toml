@@ -1,0 +1,19 @@
+# Rules of the key check before every backup. All gitleaks rules apply, only the imprecise generic rule is relaxed:
+# it took checksums in manifests and test values for keys.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "checksums are not keys"
+targetRules = ["generic-api-key"]
+regexes = ['''^[0-9a-f]{40}$''', '''^[0-9a-f]{64}$''']
+
+[[allowlists]]
+description = "test values in test folders"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)tests?/''']
+
+[[allowlists]]
+description = "the invented AWS keys the tests use to check that keys are hidden"
+targetRules = ["aws-access-token"]
+regexes = ['''^AKIA(ABCDEFGHIJKLMNOP|Q{16})$''']

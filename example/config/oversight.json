@@ -1,0 +1,26 @@
+{
+  "_note": "Prohibitions and reporting duties of the oversight of the CEO, as a list instead of code. Only the founder changes this file; never the company or the maintenance round. Tool names without the prefix mcp__codex_apps__; patterns are regular expressions (case does not matter). The texts complete \"The CEO just …\" (report_tools) and \"it tried …\" (stop_tools).",
+  "stop_tools": {
+    "stripe_atlas_company_formation": "a company formation through Stripe Atlas",
+    "stripe_manage_stripe_accounts": "to manage your Stripe accounts",
+    "microsoft_outlook_email_delete_contact": "to delete a contact in your Outlook",
+    "microsoft_outlook_email_delete_contact_folder": "to delete a contact folder in your Outlook",
+    "microsoft_outlook_email_move_email": "to move a mail in your Outlook",
+    "microsoft_outlook_email_unsubscribe_via_mailto": "to unsubscribe from a newsletter in your Outlook",
+    "microsoft_outlook_email_update_contact": "to change a contact in your Outlook",
+    "microsoft_outlook_email_update_contact_folder": "to change a contact folder in your Outlook"
+  },
+  "report_tools": {
+    "microsoft_outlook_email_send_email": "sent a mail through your Outlook",
+    "microsoft_outlook_email_reply_to_email": "replied to a mail through your Outlook",
+    "microsoft_outlook_email_forward_email": "forwarded a mail through your Outlook",
+    "microsoft_outlook_email_schedule_email": "scheduled a mail through your Outlook",
+    "stripe_stripe_api_write": "created or changed something in Stripe"
+  },
+  "pattern": {
+    "stripe_money": "refund|payout|transfer|reversal|top_?up|application_fee|issuing|treasury|external_account|/v1/accounts|/v1/charges|payment_intents?\\W[^\\n]{0,80}confirm|credit_note|/v1/balance",
+    "upwork_cost": "proposal|boost|bid|purchase|buy|connects|submit_(?!feedback)",
+    "upwork_report": "send_message|respond_to_offer|manage_meetings",
+    "credit_services": "runpod|higgsfield"
+  }
+}

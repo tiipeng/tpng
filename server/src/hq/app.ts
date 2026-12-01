@@ -1,0 +1,298 @@
+import { existsSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
+import { decideApproval, openApprovals } from "../agents/company/freedom.js";
+import { extname, join, normalize, sep } from "node:path";
+import { Hono, type Context } from "hono";
+import { getCookie } from "hono/cookie";
+import { getConnInfo } from "@hono/node-server/conninfo";
+import { fromSelf, hqAccess, inLocalNetwork, tailnet, tailnetAllowed } from "./tailnet.js";
+import { LOGIN, lockedMinutes, passwordSettings, sessionValid, signIn } from "./password.js";
+import { instance, paths } from "@avs/core";
+import { website } from "@avs/hosting";
+import { b64, pushKey, pushSender, subscribe } from "./push.js";
+import { hqKey, MANIFEST, same, SERVICE_WORKER, SIGN_IN, tokenMark } from "./auth.js";
+import { done, newProject, newRole, renamePerson, retireRole, setDeadline, setLimit, setSwitch, setText, setWeeklyGoalByFounder, toCeo } from "./edits.js";
+import { keyLines, keyProjects, storeKey } from "./keys.js";
+import { usageView } from "./usage.js";
+import { confirmWaitlist, joinWaitlist, waitlistConfig } from "./waitlist.js";
+import { hqFiles, IMAGE, postImage, publicNumbers, publicTeam, readFile, roleFile, situation, runsView, thread } from "./views.js";
+import { socialView } from "../agents/company/social.js";
+
+/** The Zentrale's HTTP interface: the built web app and its API, only for the signed-in founder. */
+
+const IMAGE_BYTES = 6_000_000;
+
+/** What the routes read; tests replace the situation. */
+export const hqViews = { situation, publicTeam, publicNumbers };
+
+/** The website allowed to read the public team line (public_team) and numbers (public_numbers in website.json), or null; tests replace it. */
+export const hqPublic = {
+  origin(): string | null {
+    try {
+      const c = website.config();
+      return c.public_team ? `https://${c.domain}` : null;
+    } catch {
+      return null;
+    }
+  },
+  numbersOrigin(): string | null {
+    try {
+      const c = website.config();
+      return c.public_numbers ? `https://${c.domain}` : null;
+    } catch {
+      return null;
+    }
+  },
+};
+
+/** The built web app (ui/dist); without a build a plain page says so. */
+export const hqPage = {
+  folder: join(paths.code, "ui", "dist"),
+};
+
+const FALLBACK = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Zentrale</title></head><body>'
+  + "<p>The Zentrale's web app is not built yet: npm run build.</p></body></html>";
+
+const MIME: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+
+const BASE_HEADERS = { "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" };
+
+function reply(c: Context, code: number, body: string | Uint8Array = "", mime = "text/plain; charset=utf-8", extra: Record<string, string> = {}) {
+  const empty = code === 204 || code === 304;
+  return c.body((empty ? null : body) as never, code as never, { ...(empty ? {} : { "Content-Type": mime }), ...BASE_HEADERS, ...extra });
+}
+
+const cookieSignedIn = (c: Context) => {
+  const z = getCookie(c, "z");
+  return Boolean(z) && same(z as string, tokenMark(hqKey.key()));
+};
+
+/** The address the request came from (the connection, not a header); tests replace it. */
+export const hqRemote = {
+  of(c: Context): string {
+    try {
+      return getConnInfo(c).remote.address ?? "";
+    } catch {
+      return "";
+    }
+  },
+};
+const remote = (c: Context) => hqRemote.of(c);
+
+/**
+ * The Zentrale. With { tailnet: true } it is the app on the Tailscale address: Tailscale says who asks. With { lan: true }
+ * it is the app on this Mac's address in the local network, where every device signs in with the password. Otherwise it is
+ * the app on 127.0.0.1 behind the Cloudflare tunnel with the sign-in link; when the installation chose Tailscale
+ * (hq_access), that one only points to the Tailscale address.
+ */
+export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono {
+  const app = new Hono();
+  const self = options.tailnet ? tailnet.self() : null; // the service restarts daily, so this stays current
+  // with the password: this Mac itself (its programs, the agents among them, are no proof of the founder) and, on the
+  // app in the local network, every device there
+  const byPassword = (c: Context) => (options.lan ? inLocalNetwork(remote(c)) : Boolean(options.tailnet && fromSelf(remote(c), self)));
+  const passwordSession = (c: Context) => byPassword(c) && sessionValid(getCookie(c, "s"));
+  const signedIn = (c: Context) => (options.lan ? passwordSession(c)
+    : options.tailnet ? tailnetAllowed(remote(c), self) || passwordSession(c) : cookieSignedIn(c));
+
+  if (options.tailnet || options.lan) {
+    app.post("/login", async (c) => {
+      if (!byPassword(c) || c.req.header("X-Zentrale") !== "1") return reply(c, 403);
+      let password: string;
+      try {
+        password = String(((await c.req.json()) as { password?: unknown }).password ?? "");
+      } catch {
+        return reply(c, 400);
+      }
+      const r = signIn(password);
+      if (r === "locked") return reply(c, 429, `Too many wrong tries; wait ${lockedMinutes()} minutes.`);
+      if (r === "unset") return reply(c, 403, "No password set yet. In the terminal on this Mac: avs password");
+      if (r === "wrong") return reply(c, 401, "Wrong password.");
+      return reply(c, 204, "", "text/plain", {
+        "Set-Cookie": `s=${r}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${passwordSettings.sessionDays * 86_400}` });
+    });
+  }
+
+  if (!options.tailnet && !options.lan) {
+    // the website's live team line: who works right now and nothing else, without sign-in and also when the Zentrale
+    // itself is only in Tailscale, but only when the installation switched it on
+    app.get("/public/team", (c) => {
+      const origin = hqPublic.origin();
+      if (!origin) return reply(c, 404);
+      return reply(c, 200, JSON.stringify(hqViews.publicTeam()), "application/json",
+        { "Access-Control-Allow-Origin": origin, Vary: "Origin", "Cache-Control": "public, max-age=30" });
+    });
+    // the website's live numbers: counts and sums since the company started, nothing about a person
+    app.get("/public/numbers", (c) => {
+      const origin = hqPublic.numbersOrigin();
+      if (!origin) return reply(c, 404);
+      return reply(c, 200, JSON.stringify(hqViews.publicNumbers()), "application/json",
+        { "Access-Control-Allow-Origin": origin, Vary: "Origin", "Cache-Control": "public, max-age=300" });
+    });
+    // the website's waiting list: a form post without preflight, then the link from the confirmation mail
+    app.post("/public/waitlist", async (c) => {
+      const config = waitlistConfig();
+      if (!config) return reply(c, 404);
+      const domain = website.config().domain;
+      const cors = { "Access-Control-Allow-Origin": `https://${domain}`, Vary: "Origin" };
+      const origin = c.req.header("Origin");
+      if (origin && origin !== `https://${domain}`) return reply(c, 403, "", "text/plain", cors);
+      const length = Number(c.req.header("Content-Length") ?? 0);
+      if (length > 4000) return reply(c, 413, "", "text/plain", cors);
+      let fields: Record<string, string>;
+      try {
+        fields = Object.fromEntries(Object.entries(await c.req.parseBody()).map(([k, v]) => [k, typeof v === "string" ? v : ""]));
+      } catch {
+        return reply(c, 400, "", "text/plain", cors);
+      }
+      const visitor = c.req.header("CF-Connecting-IP") || remote(c);
+      const [status, message] = await joinWaitlist(fields, visitor, `https://${c.req.header("Host") ?? "localhost"}`);
+      return reply(c, status, JSON.stringify({ ok: status === 200, message }), "application/json", cors);
+    });
+    app.get("/public/waitlist/confirm", (c) => {
+      const goal = confirmWaitlist(c.req.query("t") ?? "");
+      if (!goal) return reply(c, 404, "This link is not valid (any more). Please sign up again on the website.");
+      return c.redirect(goal, 303);
+    });
+  }
+
+  if (!options.tailnet && !options.lan && hqAccess() === "tailscale") {
+    app.all("*", (c) => {
+      const self = tailnet.self();
+      return reply(c, 403, `The Zentrale is only in your Tailscale network${self ? `: https://${self.dns}:${tailnet.port}` : ""}.`);
+    });
+    return app;
+  }
+
+  app.get("/signin", (c) => {
+    const t = c.req.query("t") ?? "";
+    if (!same(t, hqKey.key())) return reply(c, 403, "The link is not valid. Send /zentrale to the bot.");
+    const secure = c.req.header("X-Forwarded-Proto") === "https" ? "; Secure" : "";
+    return reply(c, 303, "", "text/plain; charset=utf-8", { Location: "/",
+      "Set-Cookie": `z=${tokenMark(hqKey.key())}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7776000${secure}` });
+  });
+  // public, because iOS fetches them without sign-in; nothing about the company is in them
+  app.get("/sw.js", (c) => reply(c, 200, SERVICE_WORKER, "text/javascript; charset=utf-8"));
+  app.get("/manifest.json", (c) => reply(c, 200, JSON.stringify(MANIFEST), "application/manifest+json"));
+  app.get("/icon.jpg", (c) => {
+    const icon = join(hqFiles.images, "ceo.jpg");
+    return existsSync(icon) ? reply(c, 200, readFileSync(icon), "image/jpeg") : reply(c, 404);
+  });
+
+  app.get("*", async (c, next) => {
+    if (signedIn(c)) return next();
+    if (byPassword(c) && c.req.path === "/") return reply(c, 401, LOGIN, "text/html; charset=utf-8");
+    if (options.lan) return reply(c, 401, "Not signed in: in the local network with the password.");
+    if (options.tailnet) return reply(c, 401, "Not signed in: on this Mac with the password, otherwise only on your own devices in Tailscale.");
+    // the app from the home screen has its own cookies: the founder pastes the link there
+    if (c.req.path === "/") return reply(c, 401, SIGN_IN, "text/html; charset=utf-8");
+    return reply(c, 401, "Not signed in. Send /zentrale to the bot.");
+  });
+  app.get("/", (c) => {
+    const page = join(hqPage.folder, "index.html");
+    return reply(c, 200, existsSync(page) ? readFileSync(page, "utf8") : FALLBACK, "text/html; charset=utf-8");
+  });
+  app.get("/situation", (c) => reply(c, 200, JSON.stringify(hqViews.situation()), "application/json"));
+  app.get("/postiz", async (c) => reply(c, 200, JSON.stringify(await socialView(c.req.query("fresh") === "1")), "application/json"));
+  app.get("/keys", (c) => reply(c, 200, JSON.stringify({ lines: keyLines(), projects: keyProjects(), prefix: instance.keychainPrefix }), "application/json"));
+  app.get("/usage", (c) => reply(c, 200, JSON.stringify(usageView(Number(c.req.query("days")) || 7)), "application/json"));
+  app.get("/files/:who", (c) => {
+    const a = roleFile(c.req.param("who"));
+    return a ? reply(c, 200, JSON.stringify(a), "application/json") : reply(c, 404);
+  });
+  app.get("/runs/:who", (c) => {
+    const r = runsView(c.req.param("who"));
+    return r ? reply(c, 200, JSON.stringify(r), "application/json") : reply(c, 404);
+  });
+  app.get("/thread/:who", (c) => {
+    const a = thread(c.req.param("who"));
+    return a ? reply(c, 200, JSON.stringify(a), "application/json") : reply(c, 404);
+  });
+  app.get("/file", (c) => {
+    const d = readFile(c.req.query("p") ?? "");
+    return d ? reply(c, 200, JSON.stringify(d), "application/json") : reply(c, 404);
+  });
+  app.get("/push/key", (c) => reply(c, 200, JSON.stringify({ key: b64(pushKey().publicRaw) }), "application/json"));
+  app.get("/postimage/:nr", (c) => {
+    const p = postImage(c.req.param("nr"));
+    return p ? reply(c, 200, readFileSync(p), extname(p).toLowerCase() === ".png" ? "image/png" : "image/jpeg") : reply(c, 404);
+  });
+  app.get("/images/:name", (c) => {
+    const name = c.req.param("name");
+    const path = join(hqFiles.images, name);
+    return IMAGE.test(name) && existsSync(path) ? reply(c, 200, readFileSync(path), "image/jpeg") : reply(c, 404);
+  });
+  app.get("/assets/*", (c) => {
+    const rel = normalize(c.req.path.slice(1));
+    const path = join(hqPage.folder, rel);
+    if (!path.startsWith(hqPage.folder + sep) || !existsSync(path) || !statSync(path).isFile()) return reply(c, 404);
+    return reply(c, 200, readFileSync(path), MIME[extname(path)] ?? "application/octet-stream");
+  });
+  app.get("*", (c) => reply(c, 404));
+
+  app.post("*", async (c) => {
+    // a foreign form cannot set this header without asking first (protection against requests from foreign pages)
+    if (!signedIn(c) || c.req.header("X-Zentrale") !== "1") return reply(c, 401);
+    const path = c.req.path;
+    const limit = path === "/done" ? Math.floor((IMAGE_BYTES * 4) / 3) + 20000 : path === "/text" ? 80000 : 20000;
+    const body = await c.req.text();
+    if (Buffer.byteLength(body) > limit) return reply(c, 413);
+    let data: unknown;
+    try {
+      data = JSON.parse(body || "{}");
+    } catch {
+      return reply(c, 400);
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) return reply(c, 400);
+    const d = data as Record<string, unknown>;
+    let ok: unknown;
+    try {
+      if (path === "/pause") {
+        writeFileSync(join(paths.state, "PAUSE"), "Founder via the Zentrale\n");
+        ok = true;
+      } else if (path === "/resume") {
+        rmSync(join(paths.state, "PAUSE"), { force: true });
+        ok = true;
+      } else if (path === "/message" && String(d.text ?? "").trim()) {
+        toCeo(String(d.text).trim().slice(0, 4000));
+        ok = true;
+      } else if (path === "/done") ok = done(d);
+      else if (path === "/approval" && typeof d.id === "string" && typeof d.ok === "boolean") {
+        if (!openApprovals().some((a) => a.id === d.id)) return reply(c, 400);
+        await decideApproval(d.id, d.ok);
+        ok = true;
+      }
+      else if (path === "/setting") ok = await setSwitch(d);
+      else if (path === "/limit") ok = setLimit(d);
+      else if (path === "/deadline") ok = setDeadline(d);
+      else if (path === "/text") ok = setText(d);
+      else if (path === "/weekly_goal") ok = setWeeklyGoalByFounder(d);
+      else if (path === "/rename") ok = renamePerson(d, hqFiles.images);
+      else if (path === "/key") {
+        const r = storeKey(d);
+        if (r !== true) return reply(c, 400, r);
+        ok = true;
+      }
+      else if (path === "/role") {
+        if (typeof d.remove === "string") ok = retireRole(d.remove);
+        else {
+          const r = newRole(d as Parameters<typeof newRole>[0]);
+          if (typeof r !== "string") return reply(c, 400, r.error);
+          return reply(c, 200, JSON.stringify({ id: r }), "application/json");
+        }
+      }
+      else if (path === "/project") {
+        const r = newProject(d);
+        if (r !== true) return reply(c, 400, r);
+        ok = true;
+      }
+      else if (path === "/push/subscribe") ok = subscribe(d);
+      else if (path === "/push/probe") return reply(c, 200, JSON.stringify({ devices: await pushSender.sendOut("Zentrale", "Notifications are on.") }), "application/json");
+      else ok = false;
+    } catch {
+      ok = false;
+    }
+    return ok ? reply(c, 204) : reply(c, 400);
+  });
+  return app;
+}
