@@ -23,16 +23,17 @@ import { HOMES } from "./runtimes.js";
  */
 export const TEMPLATES = {
   shop: { label: "An online shop", goal: "Sell {what} online to {who}.", team: ["sales", "marketing", "product", "review", "finance", "ventures"],
-    contact: 14, sale: 30, ask: [["What does the shop sell?", "handmade candles"], ["Who buys it?", "people who decorate their home"]] },
+    contact: 14, sale: 30, ask: [["What does the shop sell?", "handmade candles"], ["Who buys it?", "people who decorate their home"]], price: "from 18 € a candle" },
   newsletter: { label: "A newsletter or content brand", goal: "Grow a newsletter about {what} for {who} and earn from it.",
     team: ["marketing", "sales", "review", "finance", "research"], contact: 14, sale: 45,
-    ask: [["What is it about?", "personal finance"], ["Who reads it?", "young professionals"]] },
+    ask: [["What is it about?", "personal finance"], ["Who reads it?", "young professionals"]], price: "free, 8 € a month for the full issue" },
   saas: { label: "Software: an app, a program or an online service", goal: "Build and sell {what} for {who}.",
     team: ["product", "review", "sales", "marketing", "finance", "ventures", "research"], contact: 14, sale: 45,
-    ask: [["What is the software, in a few words?", "an invoicing app"], ["Who uses it?", "freelance designers"]] },
+    ask: [["What is the software, in a few words?", "an invoicing app"], ["Who uses it?", "freelance designers"]], price: "12 € a month per user" },
   agency: { label: "A service or agency", goal: "Win clients for {what} among {who} and deliver the work.", team: ["sales", "marketing", "product", "review", "finance"],
-    contact: 7, sale: 21, ask: [["What service do you offer?", "websites"], ["For which clients?", "small restaurants"]] },
-  own: { label: "My own goal", goal: "", team: ["product", "review", "sales", "marketing", "finance", "ventures", "research"], contact: 14, sale: 30 },
+    contact: 7, sale: 21, ask: [["What service do you offer?", "websites"], ["For which clients?", "small restaurants"]], price: "from 1,500 € a website" },
+  own: { label: "My own goal", goal: "", team: ["product", "review", "sales", "marketing", "finance", "ventures", "research"], contact: 14, sale: 30,
+    price: "" },
 } as const;
 export type TemplateName = keyof typeof TEMPLATES;
 
@@ -68,6 +69,10 @@ export interface StartAnswers {
   company: string;
   founder: string;
   template: TemplateName;
+  /** Where the business can be seen (a website, an app store page, a shop), its price and what was tried so far. */
+  link?: string;
+  price?: string;
+  tried?: string;
   /** For a template: what is sold or made, and for whom. For "own": the goal itself. */
   what: string;
   who: string;
@@ -140,6 +145,9 @@ export async function askStart(p: Prompter, print: (line: string) => void, guess
     what = await p.text(q1, { example: e1 });
     who = await p.text(q2, { example: e2, optional: true });
   }
+  const link = await p.text("Where can people see it? A website, an app store page or a shop", { optional: true });
+  const price = await p.text("What does it cost?", { optional: true });
+  const tried = await p.text("What have you tried so far to find customers?", { optional: true });
   const stage = await p.select("Where does it stand?", (Object.keys(STAGES) as StageName[]).map((n) => ({ value: n, label: STAGES[n].label })), "launched");
 
   const pickLanguage = async (question: string, first: { value: string; label: string }[], initial: string): Promise<string> => {
@@ -173,7 +181,17 @@ export async function askStart(p: Prompter, print: (line: string) => void, guess
   const runtime = runtimeChoices.length === 1 ? runtimeChoices[0].value
     : await p.select("Which AI plan should the team use?", runtimeChoices, runtimeChoices[0].value);
   if (runtimeChoices.length === 1) print(`AI plan: ${runtimeChoices[0].label}, the one installed on this Mac.`);
-  return { company, founder: founder || "Founder", template, what, who, goal, stage, language, public_language, budget, activity, preset, rules, runtime };
+  return { company, founder: founder || "Founder", template, what, who, goal, link, price, tried, stage, language, public_language, budget, activity, preset, rules, runtime };
+}
+
+/** A link as typed ("myapp.com") as a web address. */
+export const webAddress = (link: string): string => (/^https?:\/\//i.test(link.trim()) ? link.trim() : `https://${link.trim()}`);
+
+/** The business in the founder's own words, for GOAL.md; empty when nothing beyond the goal was said. */
+function businessOf(a: StartAnswers): string {
+  const lines = [["What it is", a.what], ["For", a.who], ["Where to see it", a.link ? webAddress(a.link) : ""], ["Price", a.price],
+    ["Tried so far", a.tried]].filter(([, v]) => v?.trim()).map(([k, v]) => `- ${k}: ${v?.trim()}`);
+  return lines.length ? `\n## The business, in ${a.founder}'s words\n\n${lines.join("\n")}\n` : "";
 }
 
 /** The goal sentence from the answers. */
@@ -202,7 +220,7 @@ function goalFile(a: StartAnswers, start: Date): string {
 Set by the founder. Only the founder changes this file.
 
 **${goalOf(a)}**
-
+${businessOf(a)}
 If you conclude that an idea does not hold, stop it and tell the founder briefly why. Every experiment is a small bet: at the start you set when it ends and how you measure success, and at the end you decide to go on or stop.
 
 ## Metrics
@@ -258,7 +276,7 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
     if (typeof v.work_folder === "string") v.work_folder = work;
   }
   Object.assign(ceo, {
-    studio: a.company, founder: a.founder, product: "", language: a.language, public_language: a.public_language || a.language,
+    studio: a.company, founder: a.founder, product: a.company, ...(a.link ? { product_url: webAddress(a.link) } : {}), language: a.language, public_language: a.public_language || a.language,
     activity: a.activity, runtime: a.runtime, ...(a.preset ? { freedom: { ...PRESETS[a.preset].freedom } } : {}),
     // each runtime signs in inside the company (tpng setup); without a home Codex would use the founder's own ~/.codex
     runtimes: Object.fromEntries(Object.entries(HOMES).map(([n, home]) => [n, { home, login: "subscription" }])),
@@ -267,7 +285,7 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
     connections: { _note: "all=true: the same connections as in the founder's own Codex or Claude Code.", all: false, apps: {}, mcp: [], plugins: [] },
     deadlines: deadlinesOf(a, now),
   });
-  delete ceo.product_url;
+  if (!a.link) delete ceo.product_url;
   write(join(config, "ceo.json"), ceo);
 
   // beside another installation on this Mac it gets its own service names, keychain entries and ports

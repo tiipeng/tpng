@@ -12,6 +12,8 @@ export interface SetupSteps {
   state(): unknown;
   /** Makes the company from the answers; an Error's message goes back to the page. */
   company(answers: unknown): unknown;
+  /** Reads the page the founder named for the product. */
+  read(body: unknown): unknown;
   /** Starts the sign-in of the AI the company uses. */
   signIn(): unknown;
   /** Starts the company's services; answers where its Zentrale is. */
@@ -56,6 +58,10 @@ export function setupApp(key: string, steps: SetupSteps): Hono {
   app.post("/setup/company", async (c) => {
     const body = await c.req.json().catch(() => null);
     return answer(c, () => steps.company(body));
+  });
+  app.post("/setup/read", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    return answer(c, () => steps.read(body));
   });
   app.post("/setup/signin", (c) => answer(c, () => steps.signIn()));
   app.post("/setup/launch", (c) => answer(c, () => steps.launch()));

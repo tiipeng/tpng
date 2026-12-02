@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { paths, resolvePath, wantedServices } from "@avs/core";
 import { RUNTIMES, which } from "@avs/runtimes";
@@ -12,7 +12,7 @@ import { shippedTexts } from "@avs/server/hq/views";
 import { HOMES, saveRuntime } from "./runtimes.js";
 import { differences, installService } from "./services.js";
 import {
-  BUDGETS, CUSTOMERS_OWN, goalOf, guessStart, LANGUAGES, PRESET_CHOICES, RUNTIME_LABELS, STAGES, startCompany, TEMPLATES,
+  BUDGETS, CUSTOMERS_OWN, goalOf, guessStart, LANGUAGES, PRESET_CHOICES, RUNTIME_LABELS, STAGES, startCompany, TEMPLATES, webAddress,
   type StageName, type StartAnswers, type StartGuesses, type TemplateName,
 } from "./start.js";
 
@@ -23,9 +23,32 @@ import {
 
 type Runtime = keyof typeof RUNTIME_LABELS;
 
+/** What each role does, in one line for the team the setup shows. */
+const DOES: Record<string, string> = {
+  sales: "finds people who need it and writes to them", marketing: "posts and measures what carries", product: "builds pages and small tools",
+  review: "checks every piece of work before a stranger sees it", finance: "books every expense and watches the budget",
+  ventures: "looks for the next small bet", research: "watches the market and the competition", requirements: "writes down what to build",
+};
+/** The measured numbers in plain words. */
+const METRICS: Record<string, string> = {
+  waitlist_signups: "people on the waiting list", qualified_conversations: "real conversations with customers",
+  paying_customers: "paying customers", revenue_eur: "revenue", new_customers: "new customers the team won",
+};
+
+/** The team as the example company has it: who is called what. */
+function people(): Record<string, { person: string; title: string }> {
+  const file = companyExists() ? join(paths.config, "ceo.json") : join(paths.code, "example", "config", "ceo.json");
+  const units = (JSON.parse(readFileSync(file, "utf8")) as { units?: Record<string, { person?: string; title?: string } | string> }).units ?? {};
+  return Object.fromEntries(Object.entries(units).filter(([k, v]) => !k.startsWith("_") && typeof v === "object")
+    .map(([k, v]) => [k, { person: (v as { person?: string }).person ?? k, title: (v as { title?: string }).title ?? k }]));
+}
+
 /** One setup run: what it made and the sign-in running right now. */
 const run: { guess: StartGuesses; made: { goal: string } | null; login: ChildProcess | null; url: string | null;
-  error: string | null; started: boolean } = { guess: {}, made: null, login: null, url: null, error: null, started: false };
+  error: string | null; started: boolean; page: Page | null } = { guess: {}, made: null, login: null, url: null, error: null, started: false, page: null };
+
+/** What the product's own page says about it. */
+export interface Page { url: string; title: string; description: string; site: string }
 
 const companyExists = () => existsSync(join(paths.config, "ceo.json"));
 
@@ -54,9 +77,16 @@ export function setupState(): Record<string, unknown> {
     guess: { founder: run.guess.founder ?? "", language: run.guess.language && LANGUAGES.includes(run.guess.language) ? run.guess.language : "English" },
     kinds: (Object.keys(TEMPLATES) as TemplateName[]).map((value) => {
       const t = TEMPLATES[value];
-      return { value, label: t.label, ask: "ask" in t ? t.ask : null };
+      const who = people();
+      return { value, label: t.label, ask: "ask" in t ? t.ask : null, goal: t.goal, price: t.price, contact: t.contact, sale: t.sale,
+        team: t.team.filter((u) => who[u]).map((u) => ({ unit: u, ...who[u], does: DOES[u] ?? "" })) };
     }),
-    stages: (Object.keys(STAGES) as StageName[]).map((value) => ({ value, label: STAGES[value].label })),
+    stages: (Object.keys(STAGES) as StageName[]).map((value) => {
+      const st = STAGES[value];
+      return { value, label: st.label, next: st.next.trim(), metrics: st.metrics.map(([m]) => METRICS[m] ?? m),
+        deadlines: st.deadlines.map(([after, what]) => ({ after, what: what.replace(/ \(`.*$/, "") })) };
+    }),
+    page: run.page,
     languages: LANGUAGES, customers_own: CUSTOMERS_OWN, budgets: BUDGETS, presets: PRESET_CHOICES,
     runtimes: installed.map((value) => ({ value, label: RUNTIME_LABELS[value] })),
     company: c ? { name: c.studio, goal: run.made?.goal ?? null, team } : null,
@@ -79,6 +109,7 @@ export function makeCompany(body: unknown): void {
   const language = text(a.language) || "English";
   const answers: StartAnswers = {
     company, founder: text(a.founder) || run.guess.founder || "Founder", template, what: text(a.what), who: text(a.who),
+    link: text(a.link) || undefined, price: text(a.price) || undefined, tried: text(a.tried) || undefined,
     goal: template === "own" ? text(a.goal) : undefined, stage: pick(a.stage, Object.keys(STAGES) as StageName[], "launched"),
     language, public_language: text(a.public_language) || language, budget: Math.max(0, Number(a.budget) || 0),
     activity: PRESETS[preset].activity as StartAnswers["activity"], preset, rules: text(a.never) ? [text(a.never)] : [],
@@ -87,6 +118,40 @@ export function makeCompany(body: unknown): void {
   const lines = startCompany(paths.home, answers);
   if (!lines) throw new Error("There is a company here already.");
   run.made = { goal: goalOf(answers) };
+}
+
+const tag = (html: string, re: RegExp) => decode(re.exec(html)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+const decode = (s: string) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+  .replace(/&nbsp;/g, " ");
+const meta = (name: string) => new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]*content=["']([^"']*)["']`, "i");
+const metaFirst = (name: string) => new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:name|property)=["']${name}["']`, "i");
+
+/**
+ * Reads the product's page the founder named: its title and description, so the setup can show what the team will
+ * find there. Only http(s), a few seconds, the first megabyte.
+ */
+export async function readPage(link: string, get: typeof fetch = fetch): Promise<Page> {
+  const url = webAddress(link);
+  let host: string;
+  try {
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol) || !u.hostname.includes(".")) throw new Error();
+    host = u.hostname.replace(/^www\./, "");
+  } catch {
+    throw new Error("That does not look like a web address.");
+  }
+  let r: Response;
+  try {
+    r = await get(url, { redirect: "follow", signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Mozilla/5.0 (Macintosh) tpng-setup" } });
+  } catch {
+    throw new Error("The page did not answer. Check the address, or go on without it.");
+  }
+  if (!r.ok) throw new Error(`The page answered with ${r.status}. Check the address, or go on without it.`);
+  const html = (await r.text()).slice(0, 1_000_000);
+  const pick = (name: string) => tag(html, meta(name)) || tag(html, metaFirst(name));
+  run.page = { url: r.url || url, site: pick("og:site_name") || host, title: pick("og:title") || tag(html, /<title[^>]*>([^<]*)<\/title>/i) || host,
+    description: pick("og:description") || pick("description") };
+  return run.page;
 }
 
 /** Starts the AI's own sign-in in the company's agent home; Codex opens the browser for it itself. */
@@ -131,7 +196,7 @@ export async function launch(wait = (ms: number) => new Promise((r) => setTimeou
 
 /** Runs the setup in the browser until the company's Zentrale has taken over or Ctrl+C stops it. */
 export function runSetup(print: (line: string) => void): Promise<number> {
-  Object.assign(run, { guess: guessStart(), made: null, login: null, url: null, error: null, started: false });
+  Object.assign(run, { guess: guessStart(), made: null, login: null, url: null, error: null, started: false, page: null });
   const key = randomBytes(24).toString("base64url");
   return new Promise((resolve) => {
     let finished = false;
@@ -148,6 +213,7 @@ export function runSetup(print: (line: string) => void): Promise<number> {
         makeCompany(body);
         return setupState();
       },
+      read: (body) => readPage(text((body as { link?: unknown } | null)?.link)),
       signIn: () => {
         startSignIn();
         return setupState();

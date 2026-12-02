@@ -8,7 +8,7 @@ import { toPlist } from "./plist.js";
 import { launchd } from "./services.js";
 import { askStart, goalOf, startCompany, type StartAnswers } from "./start.js";
 import { scriptedPrompter } from "./prompt.js";
-import { launch, makeCompany } from "./wizard.js";
+import { launch, makeCompany, readPage } from "./wizard.js";
 import { ceoFiles } from "@avs/server/agents/ceo/settings";
 
 // A newcomer answers a few questions and gets a working company, without editing a single file.
@@ -54,7 +54,7 @@ describe("avs start", () => {
     expect(lines.join("\n")).toContain("tpng setup");
 
     const ceo = json(join(home, "config", "ceo.json"));
-    expect(ceo).toMatchObject({ studio: "Sample Bakery", founder: "Kim", activity: "active", runtime: "claude", language: "English", product: "" });
+    expect(ceo).toMatchObject({ studio: "Sample Bakery", founder: "Kim", activity: "active", runtime: "claude", language: "English", product: "Sample Bakery" });
     // none of the founder's own connections, and a work folder of its own inside the installation
     expect(ceo.connections).toMatchObject({ all: false, apps: {}, plugins: [] });
     expect(ceo.work_folder).toBe("projects/sample-bakery");
@@ -88,7 +88,7 @@ describe("avs start", () => {
   });
 
   it("asks with choices, takes the marked one on Enter and reads an own goal", async () => {
-    const p = scriptedPrompter(["My Lab", "Sam", "own", "Help three local cafés sell gift cards online", "idea", "Deutsch", "English", "",
+    const p = scriptedPrompter(["My Lab", "Sam", "own", "Help three local cafés sell gift cards online", "", "", "", "idea", "Deutsch", "English", "",
       "careful", "No ads", "claude"]);
     const a = await askStart(p, () => {});
     expect(a).toMatchObject({ company: "My Lab", founder: "Sam", template: "own", stage: "idea", language: "Deutsch", public_language: "English",
@@ -144,6 +144,28 @@ describe("avs start", () => {
     expect(readFileSync(join(home, "config", "GOAL.md"), "utf8")).toContain("Sell sourdough bread online");
     expect(() => makeCompany({ company: "Again" })).toThrow("There is a company here already.");
     await expect(launch(async () => undefined)).rejects.toThrow("Sign in first.");
+  });
+
+  it("the team learns where the business can be seen, its price and what was tried, in the founder's words", () => {
+    const home = join(root, "company");
+    startCompany(home, { ...answers, template: "saas", what: "an invoicing app", who: "freelance designers", link: "sample-invoices.example",
+      price: "12 € a month", tried: "two posts, no sale yet" }, new Date(2031, 0, 1));
+    const goal = readFileSync(join(home, "config", "GOAL.md"), "utf8");
+    expect(goal).toContain("- Where to see it: https://sample-invoices.example");
+    expect(goal).toContain("- Price: 12 € a month");
+    expect(goal).toContain("- Tried so far: two posts, no sale yet");
+    expect(json(join(home, "config", "ceo.json"))).toMatchObject({ product: answers.company, product_url: "https://sample-invoices.example" });
+  });
+
+  it("the setup reads the product's page for what the team will find there", async () => {
+    const html = '<html><head><title>Sample Invoices</title><meta property="og:site_name" content="Sample Invoices">'
+      + '<meta name="description" content="Invoices that write themselves &amp; get paid."></head></html>';
+    const get = (async (url: string) => ({ ok: true, status: 200, url, text: async () => html })) as unknown as typeof fetch;
+    expect(await readPage("sample-invoices.example", get)).toEqual({ url: "https://sample-invoices.example", site: "Sample Invoices",
+      title: "Sample Invoices", description: "Invoices that write themselves & get paid." });
+    await expect(readPage("not an address", get)).rejects.toThrow("That does not look like a web address.");
+    const down = (async () => ({ ok: false, status: 404 })) as unknown as typeof fetch;
+    await expect(readPage("sample-invoices.example", down)).rejects.toThrow("The page answered with 404");
   });
 
   it("a business that already sells measures new customers", () => {
