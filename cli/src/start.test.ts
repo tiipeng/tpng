@@ -106,6 +106,19 @@ describe("avs start", () => {
     expect(json(join(home, "config", "ceo.json"))).toMatchObject({ language: "Deutsch", public_language: "English" });
   });
 
+  it("software asks about the software, with an example that is never taken as the answer", async () => {
+    const asked: string[] = [];
+    const replies = ["My Lab", "Sam", "3"];
+    const a = await askStart(async (q, fallback = "") => {
+      asked.push(q);
+      return replies.shift() || fallback;
+    }, () => {});
+    expect(a.template).toBe("saas");
+    expect(asked).toContain("What is the software, in a few words? (for example: an invoicing app)");
+    expect([a.what, a.who]).toEqual(["", ""]);
+    expect(goalOf(a)).toBe("Build and sell a product for the people who need it.");
+  });
+
   it("a business that already sells measures new customers", () => {
     const home = join(root, "company");
     startCompany(home, { ...answers, stage: "selling" }, new Date(2031, 0, 1));

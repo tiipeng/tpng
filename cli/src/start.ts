@@ -12,16 +12,21 @@ import { neighbours, placement, type Placement } from "./neighbours.js";
  * still be changed later in the Zentrale or in the files.
  */
 
-/** Starting points for a company: a goal to adapt, the team it needs and how many days to the first buyer and sale. */
+/**
+ * Starting points for a company: a goal to adapt, the team it needs, how many days to the first buyer and sale, and
+ * the two questions that fill the goal, each with an example in its own words (shown, never taken as the answer).
+ */
 export const TEMPLATES = {
   shop: { label: "An online shop", goal: "Sell {what} online to {who}.", team: ["sales", "marketing", "product", "review", "finance", "ventures"],
-    contact: 14, sale: 30 },
+    contact: 14, sale: 30, ask: ["What does the shop sell? (for example: handmade candles)", "Who buys it? (for example: people who decorate their home)"] },
   newsletter: { label: "A newsletter or content brand", goal: "Grow a newsletter about {what} for {who} and earn from it.",
-    team: ["marketing", "sales", "review", "finance", "research"], contact: 14, sale: 45 },
-  saas: { label: "A software product (SaaS)", goal: "Build and sell {what} for {who}.", team: ["product", "review", "sales", "marketing", "finance", "ventures", "research"],
-    contact: 14, sale: 45 },
+    team: ["marketing", "sales", "review", "finance", "research"], contact: 14, sale: 45,
+    ask: ["What is it about? (for example: personal finance)", "Who reads it? (for example: young professionals)"] },
+  saas: { label: "Software: an app, a program or an online service", goal: "Build and sell {what} for {who}.",
+    team: ["product", "review", "sales", "marketing", "finance", "ventures", "research"], contact: 14, sale: 45,
+    ask: ["What is the software, in a few words? (for example: an invoicing app)", "Who uses it? (for example: freelance designers)"] },
   agency: { label: "A service or agency", goal: "Win clients for {what} among {who} and deliver the work.", team: ["sales", "marketing", "product", "review", "finance"],
-    contact: 7, sale: 21 },
+    contact: 7, sale: 21, ask: ["What service do you offer? (for example: websites)", "For which clients? (for example: small restaurants)"] },
   own: { label: "My own goal", goal: "", team: ["product", "review", "sales", "marketing", "finance", "ventures", "research"], contact: 14, sale: 30 },
 } as const;
 export type TemplateName = keyof typeof TEMPLATES;
@@ -86,7 +91,7 @@ export async function askStart(ask: Ask, print: (line: string) => void): Promise
   print("Let's set up your company. Press Enter to take the suggestion in brackets.\n");
   const company = (await ask("What is your company called?", "My Studio")).trim();
   const founder = (await ask("And your first name?", "Founder")).trim();
-  print("\nWhat kind of company is it?");
+  print("\nWhat kind of business is it?");
   const names = Object.keys(TEMPLATES) as TemplateName[];
   names.forEach((n, i) => print(`  ${i + 1}. ${TEMPLATES[n].label}`));
   const pick = (await ask("Choose a number", "1")).trim();
@@ -96,8 +101,8 @@ export async function askStart(ask: Ask, print: (line: string) => void): Promise
   let goal: string | undefined;
   if (template === "own") goal = (await ask("What should the company achieve? One sentence", "Find the first paying customers for my idea")).trim();
   else {
-    what = (await ask("What does it sell or make?", "printable planners")).trim();
-    who = (await ask("For whom?", "busy nurses")).trim();
+    what = (await ask(TEMPLATES[template].ask[0])).trim();
+    who = (await ask(TEMPLATES[template].ask[1])).trim();
   }
   print("\nWhere does it stand?");
   const stages = Object.keys(STAGES) as StageName[];
