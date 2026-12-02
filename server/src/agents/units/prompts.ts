@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { toneSection } from "../company/tone.js";
 import { plannedModel } from "../company/model-plan.js";
-import { KEEP_FILES } from "../company/conversation.js";
+import { conversationLimit, KEEP_FILES } from "../company/conversation.js";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { addDays, isoLocal, strftime, writeJson } from "@avs/core";
@@ -89,6 +89,7 @@ export function agentConfig(c: CeoConfig, v: Unit): AgentConfig {
     ...c, work_folder: work, memory: v.memory, more_folders: [], memory_only: false,
     test_keys: v.test_keys ? (c.test_keys ?? {}) : {}, docker: false, block_minutes: v.block_minutes, reasoning: v.reasoning,
     no_subagents: true, runtime: v.runtime || DEFAULT_RUNTIME, model: plannedModel(c, v.name, v.runtime || DEFAULT_RUNTIME, v.model),
+    compact_tokens: conversationLimit(c, v),
     connections: withAccesses(v),
     write_dirs: [...browserProfile(v), ...(v.projects ? companyProjects.projectFolders() : []), ensureKnowledge(), ensureSkillLibrary()],
   } as AgentConfig;

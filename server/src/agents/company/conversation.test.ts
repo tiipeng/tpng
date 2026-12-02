@@ -67,6 +67,8 @@ describe("a conversation that grew too large", () => {
     expect(lastPrompt()).toContain("This conversation starts fresh");
     expect(lastPrompt()).toContain("previous conversation grew to about 300k tokens per step");
     expect(lastPrompt()).toContain("keep in your files what you need to carry on");
+    // Codex sums the conversation up at the company's limit, so no call grows beyond it
+    expect(t.calls().at(-1)!.join(" ")).toContain(`model_auto_compact_token_limit=${DEFAULT_CONVERSATION_TOKENS}`);
   });
 
   it("keeps a conversation within the limit, and a role may set its own", async () => {

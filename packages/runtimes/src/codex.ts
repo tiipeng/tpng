@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { credentials, log } from "@avs/core";
 import type { CeoConfig } from "@avs/shared";
-import { runtimeHome, runtimeSettings, type AgentConfig } from "./agent-config.js";
+import { MIN_COMPACT_TOKENS, runtimeHome, runtimeSettings, TOOL_OUTPUT_TOKENS, type AgentConfig } from "./agent-config.js";
 import { CHROME_BLOCK_TOKEN, chromeSessionArgs } from "./chrome-session.js";
 import { codexChromeArgs, codexChromeFolders, ensureBrowserApprovals } from "./codex-chrome.js";
 import { agentHomes, agentSetup, closedPaths, companyTools, readEvents, tools, which } from "./environment.js";
@@ -238,6 +238,10 @@ export function codexCommand(c: AgentConfig, thread: string | null, runDir: stri
     "--output-schema", schema, "-o", join(runDir, "answer.json"), ...meansArgs(c)];
   if (c.model) args.push("-m", c.model);
   if (c.no_subagents) args.push("-c", "features.multi_agent=false");
+  // every call sends the whole context again: summing up at the company's limit keeps each call small, and a tool's
+  // output (a page, a file) goes in only as far as it is needed
+  if (c.compact_tokens) args.push("-c", `model_auto_compact_token_limit=${Math.max(MIN_COMPACT_TOKENS, c.compact_tokens)}`);
+  args.push("-c", `tool_output_token_limit=${TOOL_OUTPUT_TOKENS}`);
   if (signedIn) {
     // Codex' own Chrome control where the Codex app is set up: no consent dialog, and sites take it as the owner's Chrome
     const agentHome = runtimeHome(c, "codex");

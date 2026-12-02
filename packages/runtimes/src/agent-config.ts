@@ -15,7 +15,17 @@ export type AgentConfig = CeoConfig & {
   chromeSessionUrl?: string;
   write_dirs?: string[];
   docker_host?: string;
+  /**
+   * The size of a call's context at which the runtime sums the conversation up and goes on from the summary: the
+   * company's conversation limit, so every call stays small; 0 or absent leaves the runtime's own point (near its window).
+   */
+  compact_tokens?: number;
 };
+
+/** The least a context may be summed up at: below it, the instructions alone would make it sum up again and again. */
+export const MIN_COMPACT_TOKENS = 40_000;
+/** The most of one tool's output (a page, a file) that goes into the context; the agent reads on in parts when it needs more. */
+export const TOOL_OUTPUT_TOKENS = 6_000;
 
 export interface RuntimeSettings {
   home?: string | null;

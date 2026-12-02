@@ -3,7 +3,7 @@ import { plannedModel } from "../company/model-plan.js";
 import { basename, join } from "node:path";
 import { addMinutes, gitLines, isoLocal, log, outage, outageOver, parseIso, paths, secondsBetween, sleep, strftime, writeJson, writeJsonLines } from "@avs/core";
 import { inbox, mailFiles } from "@avs/mail";
-import { BROWSER_MCP, cleanBrowserUsage, codexChromeUsage, DEFAULT_RUNTIME, interrupt, killGroup, readEvents, rules, runtimeError, runtimeOf, startAgent, type OversightEvent } from "@avs/runtimes";
+import { BROWSER_MCP, cleanBrowserUsage, codexChromeUsage, DEFAULT_RUNTIME, interrupt, killGroup, readEvents, rules, runtimeError, runtimeOf, startAgent, type AgentConfig, type OversightEvent } from "@avs/runtimes";
 import { ceoAnswerSchema, type CeoAnswer, type CeoState, type FounderMessage } from "@avs/shared";
 import { CEO, due as scheduledDue } from "../../scheduler/rules.js";
 import { restoreInbox } from "../units/messages.js";
@@ -58,6 +58,7 @@ export async function runCeoBlock(kind: string, trigger: string): Promise<void> 
   const usableNow = usableRuntime(c, preferred, unitSettings.ceoStop, (st.errors ?? 0) >= 3);
   if (usableNow && usableNow.name !== preferred) Object.assign(c, { runtime: usableNow.name, model: null });
   c.model = plannedModel(c, "ceo", c.runtime || DEFAULT_RUNTIME, c.model);
+  (c as AgentConfig).compact_tokens = conversationLimit(c);
   switchThread(st, preferred, c.runtime || DEFAULT_RUNTIME);
   if (preferred === DEFAULT_RUNTIME) noteFallback(c.runtime !== preferred, preferred, c.runtime as string);
   const thread = st.thread ?? null;
