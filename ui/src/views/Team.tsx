@@ -152,11 +152,13 @@ function Name({ a }: { a: UnitFile }) {
 }
 
 function PersonnelFile({ p }: { p: Person }) {
-  const { files, loadFile, post, go, open, sheet, setSheet, openFile } = useUi();
+  const { situation: L, files, loadFile, post, go, open, sheet, setSheet, openFile } = useUi();
   if (p.id === "ceo") {
+    const s = L.settings;
     return (
       <section className="card">
         <div className="who"><Avatar p={p} small /><div><b>CEO</b><p className="lbl">{t("Strategy, handbook, lessons and your profile")}</p></div></div>
+        <LookAndVoice who="CEO" picture={s.ceo_picture} tone={s.ceo_tone} put={(data) => post("/setting", { unit: "ceo", ...data })} />
         <button className="textbtn" onClick={() => go("ceo")}>{t("To the CEO's files")}</button>
       </section>
     );
@@ -176,6 +178,7 @@ function PersonnelFile({ p }: { p: Person }) {
         <span className="lbl">{a.active ? t("on duty") : t("off")}</span>
         <Toggle on={a.active} label={t("{name} on duty", { name: a.name })} onClick={() => put({ what: "active", value: !a.active })} />
       </div>
+      <LookAndVoice who={a.name} picture={s.picture} tone={s.tone} put={put} />
       <div className="list" style={inner}>
         <RuntimeRows e={s} apply={put} />
         <Row label={t("Reasoning effort")}><Segmented options={LEVELS} value={s.reasoning} put={(w) => put({ what: "reasoning", value: w })} /></Row>
@@ -248,6 +251,44 @@ function PersonnelFile({ p }: { p: Person }) {
 }
 
 const WAKE: [string, string][] = [["regular", "Own rhythm"], ["order", "On orders"], ["on_call", "On call"]];
+const ANIMALS: Record<string, string> = { penguin: "Penguin", fox: "Fox", otter: "Otter", beaver: "Beaver", owl: "Owl", cat: "Cat",
+  "red-panda": "Red panda", meerkat: "Meerkat", hedgehog: "Hedgehog", rabbit: "Rabbit", bear: "Bear", raccoon: "Raccoon", crow: "Crow",
+  capybara: "Capybara", turtle: "Turtle" };
+const TONE_NAMES: [string, string][] = [["", "Natural"], ["warm", "Warm"], ["clear", "Clear"], ["bold", "Bold"], ["playful", "Playful"]];
+
+/** How a person looks and writes: a picture from the team gallery and a tone, or the founder's own words for it. */
+function LookAndVoice({ who, picture, tone, put }: { who: string; picture: string | null; tone: string; put: (data: Record<string, unknown>) => Promise<unknown> }) {
+  const { situation: L } = useUi();
+  const e = L.settings;
+  const [choosing, setChoosing] = useState(false);
+  const preset = tone in e.tones || tone === "";
+  const [own, setOwn] = useState(preset ? "" : tone);
+  return (
+    <div className="look">
+      <div className="look-row">
+        <span className="lbl">{t("Picture")}</span>
+        <button className="textbtn" onClick={() => setChoosing(!choosing)}>{choosing ? t("Done") : t("Choose another")}</button>
+      </div>
+      {choosing && (
+        <div className="gallery" role="radiogroup" aria-label={t("Picture of {name}", { name: who })}>
+          {e.pictures.map((p) => (
+            <button key={p} role="radio" aria-checked={p === picture} className={p === picture ? "on" : ""} onClick={() => void put({ what: "picture", value: p })}>
+              <img src={`/assets/team/${p}.jpg`} alt={t(ANIMALS[p] ?? p)} title={t(ANIMALS[p] ?? p)} loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="look-row"><span className="lbl">{t("How {name} writes", { name: who })}</span></div>
+      <Segmented options={TONE_NAMES} value={preset ? tone : ""} put={(w) => { setOwn(""); void put({ what: "tone", value: w }); }} />
+      <p className="lbl" style={{ whiteSpace: "normal" }}>{preset ? (tone ? t(e.tones[tone]) : t("Writes the way it would anyway.")) : t("In your own words.")}</p>
+      <form className="look-own" onSubmit={(ev) => { ev.preventDefault(); void put({ what: "tone", value: own }); }}>
+        <input value={own} maxLength={300} placeholder={t("Or in your own words, for example: like a friendly shop owner, short and warm")}
+          onChange={(ev) => setOwn(ev.target.value)} aria-label={t("Tone in your own words")} />
+        {own.trim() && own !== tone && <button type="submit" className="pillbtn">{t("Save")}</button>}
+      </form>
+    </div>
+  );
+}
 
 /** Removes a role from the team after a second tap; its memory and history stay. */
 function RemoveRole({ a }: { a: UnitFile }) {

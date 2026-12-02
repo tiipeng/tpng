@@ -13,7 +13,7 @@ import { HOMES, saveRuntime } from "./runtimes.js";
 import { writeWelcome } from "./welcome.js";
 import { differences, installService } from "./services.js";
 import {
-  BUDGETS, CUSTOMERS_OWN, DOES, goalOf, guessStart, LANGUAGES, PRESET_CHOICES, RUNTIME_LABELS, STAGES, startCompany, TEMPLATES, webAddress,
+  BUDGETS, CUSTOMERS_OWN, DOES, goalOf, PICTURES, guessStart, LANGUAGES, PRESET_CHOICES, RUNTIME_LABELS, STAGES, startCompany, TEMPLATES, webAddress,
   type StageName, type StartAnswers, type StartGuesses, type TemplateName,
 } from "./start.js";
 
@@ -85,7 +85,7 @@ export function setupState(): Record<string, unknown> {
       const t = TEMPLATES[value];
       const who = people();
       return { value, label: t.label, ask: "ask" in t ? t.ask : null, goal: t.goal, price: t.price, contact: t.contact, sale: t.sale,
-        team: t.team.filter((u) => who[u]).map((u) => ({ unit: u, ...who[u], does: DOES[u] ?? "" })) };
+        team: t.team.filter((u) => who[u]).map((u) => ({ unit: u, ...who[u], does: DOES[u] ?? "", picture: PICTURES[u] ?? null })) };
     }),
     stages: (Object.keys(STAGES) as StageName[]).map((value) => {
       const st = STAGES[value];

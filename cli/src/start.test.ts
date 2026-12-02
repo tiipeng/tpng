@@ -164,6 +164,10 @@ describe("avs start", () => {
     expect(handbook).toContain("an invoicing app for freelance designers. To see: https://sample-invoices.example. Price: 12 € a month.");
     expect(handbook).toContain("## How we work together");
     expect(handbook).not.toMatch(/Example Studio|invoice helper|studio\.example|Robin/);
+    // every person starts with a face from the gallery; the CEO is the penguin
+    const ceo = json(join(home, "config", "ceo.json")) as { picture: string; units: Record<string, { picture?: string; active?: boolean }> };
+    expect(ceo.picture).toBe("penguin");
+    expect(ceo.units.sales.picture).toBe("fox");
   });
 
   it("the setup reads the product's page for what the team will find there", async () => {

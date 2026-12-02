@@ -1,4 +1,5 @@
 import { strftime } from "@avs/core";
+import { toneSection } from "../company/tone.js";
 import { inbox, mailFiles, sender } from "@avs/mail";
 import type { CeoState, FounderMessage } from "@avs/shared";
 import { nightRest } from "../../scheduler/rules.js";
@@ -102,7 +103,7 @@ export function firstPrompt(c: CeoConfig): string {
     studio_mail: s?.reply_to ?? "none set up", mail_files: mailFiles.files, night_rest: nightRestText(c), language: c.language ?? "English",
     public_language: publicLanguage(c) });
   const talk = dialog().slice(-15).map((m) => `- ${m.time.slice(0, 16)} ${m.source === "ceo" ? "CEO" : c.founder}: ${m.text.slice(0, 600)}`);
-  return role + "\n# Takeover\nThis conversation starts fresh. First read GOAL.md, FOUNDER.md, DECISIONS.md and "
+  return role + toneSection(c.tone) + "\n# Takeover\nThis conversation starts fresh. First read GOAL.md, FOUNDER.md, DECISIONS.md and "
     + "HANDBOOK.md in your memory folder and look at what really runs today. STRATEGY.md, LESSONS.md, "
     + "JOURNAL.md, the folder archiv and the planning documents in the work folder are reference: they show what your "
     + "predecessor thought necessary, and they do not bind you. Decide anew.\n\nLast messages between "

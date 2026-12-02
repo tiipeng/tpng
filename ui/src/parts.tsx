@@ -28,13 +28,16 @@ export function Icon({ d, className = "ic" }: { d: string; className?: string })
 }
 
 /** A person's picture, or their initials, with a dot for working, idle or paused. */
+/** Where a person's picture is: one of the team gallery ("team/fox"), or one of the company's own images. */
+export const pictureSrc = (image: string): string => (image.startsWith("team/") ? `/assets/${image}.jpg` : `/images/${image}.jpg`);
+
 export function Avatar({ p, small }: { p: { name?: string; image?: string | null; working?: boolean }; small?: boolean }) {
   const { situation } = useUi();
   const [missing, setMissing] = useState(false);
   const st = situation.paused ? "off" : p.working ? "go" : "";
   return (
     <span className={"av " + (small ? "s" : "")}>
-      {p.image && !missing ? <img src={`/images/${p.image}.jpg`} alt="" onError={() => setMissing(true)} /> : (p.name || "?").slice(0, 2)}
+      {p.image && !missing ? <img src={pictureSrc(p.image)} alt="" onError={() => setMissing(true)} /> : (p.name || "?").slice(0, 2)}
       <span className={"st " + st} />
     </span>
   );

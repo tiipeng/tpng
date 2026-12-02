@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { TONES } from "../agents/company/tone.js";
 import { ACTION_NAMES, ACTIONS, freedom, openApprovals, presetOf } from "../agents/company/freedom.js";
 import { de } from "./locales/de.js";
 import { tokenCap, weekTokens } from "../agents/company/token-cap.js";
@@ -259,6 +260,17 @@ export function salesView(n = 12): Record<string, unknown> {
 }
 
 /** The image of a person is named like them (alex.jpg); whoever has none gets their initials. */
+/** The pictures of the team gallery that come with the Zentrale (ui/public/assets/team, served from the build), by name. */
+export function pictures(): string[] {
+  const dir = join(paths.code, "ui", "public", "assets", "team");
+  return existsSync(dir) ? readdirSync(dir).filter((f) => /^[a-z-]+\.jpg$/.test(f)).map((f) => f.slice(0, -4)).sort() : [];
+}
+
+/** A person's picture: the one picked from the gallery ("team/fox"), else the company's own image of the name, else none. */
+export function pictureOf(name: string | undefined, picture: unknown): string | null {
+  return typeof picture === "string" && pictures().includes(picture) ? `team/${picture}` : imageOf(name);
+}
+
 export function imageOf(name: string | undefined): string | null {
   const n = (name ?? "").toLowerCase();
   return IMAGE.test(n + ".jpg") && existsSync(join(hqFiles.images, n + ".jpg")) ? n : null;
@@ -276,11 +288,11 @@ function build(name: string, v: Unit): Record<string, unknown> | null {
 export function team(): Record<string, unknown>[] {
   const [, bs] = unitSettingsOf();
   const st = ceoState();
-  const people: Record<string, unknown>[] = [{ id: "ceo", name: "CEO", title: "Leads the company", image: "ceo", active: true,
+  const people: Record<string, unknown>[] = [{ id: "ceo", name: "CEO", title: "Leads the company", image: pictureOf("ceo", config().picture), active: true,
     working: Boolean(st.block), last_result: null }];
   for (const [name, v] of Object.entries(bs)) {
     const res = jsonlTail<{ what: string }>(join(home(), name + "_results.jsonl"), 1);
-    people.push({ id: name, name: v.person || v.title, title: v.title, image: imageOf(v.person), active: Boolean(v.active),
+    people.push({ id: name, name: v.person || v.title, title: v.title, image: pictureOf(v.person, v.picture), active: Boolean(v.active),
       working: Boolean(unitState(name).block), last_result: res.length ? brief(res.at(-1)!.what, 80) : null, build: build(name, v) });
   }
   return people;
@@ -505,7 +517,7 @@ export function tasks(): Record<string, unknown>[] {
   } else if (c.ceo_on_call) [kind, sentence] = ["wait", "on call only: when you write or someone is stuck"];
   else [kind, sentence] = ["wait", st.next_due ? `next wake-up call ${dayTime(st.next_due)}` : "waiting"];
   const arrival = readInbox("ceo");
-  const people: Record<string, unknown>[] = [{ id: "ceo", name: "CEO", title: "Leads the company", image: "ceo", active: true, order: null,
+  const people: Record<string, unknown>[] = [{ id: "ceo", name: "CEO", title: "Leads the company", image: pictureOf("ceo", config().picture), active: true, order: null,
     now: { kind, text: sentence }, next: { points: arrival.slice(-NEXT_COUNT).map((m) => `Message from ${who(m.source)}: ${brief(m.text, 90)}`),
       more: Math.max(0, arrival.length - NEXT_COUNT),
       items: arrival.slice(-12).map((m) => ({ kind: "message", label: "From " + who(m.source), text: long(m.text.replace(LINK, "(link)")) })) } }];
@@ -514,7 +526,7 @@ export function tasks(): Record<string, unknown>[] {
     const b = v.work_folder && job.buildplan ? planState(v.work_folder) : null;
     const [k, s] = nowDoing(name, v, unitState(name), job, b);
     const text = (job.text ?? "").split(/\n\nDone when:/);
-    people.push({ id: name, name: v.person || v.title, title: v.title, image: imageOf(v.person), active: Boolean(v.active),
+    people.push({ id: name, name: v.person || v.title, title: v.title, image: pictureOf(v.person, v.picture), active: Boolean(v.active),
       order: job.text ? { text: long(text[0]), done_when: text.length > 1 ? long(text.slice(1).join("\n\nDone when:")) : null,
         since: job.since ? dayTime(job.since) : null, open: Boolean(unitState(name).order_open || job.new) } : null,
       now: { kind: k, text: s }, next: v.active ? upNext(name, v, b) : { points: [], more: 0, items: [] },
@@ -687,6 +699,8 @@ export function settingsView(): Record<string, unknown> {
     weekly_report: c.weekly_report !== false, weekly_report_day: c.weekly_report_day ?? 1, weekly_report_hour: c.weekly_report_hour ?? 8,
     zentrale_language: ZENTRALE_LANGUAGES.find((l) => shippedTexts(l)?.locale === zentraleTexts()?.locale) ?? "English",
     zentrale_languages: ZENTRALE_LANGUAGES,
+    ceo_picture: typeof c.picture === "string" ? c.picture : null, ceo_tone: typeof c.tone === "string" ? c.tone : "",
+    pictures: pictures(), tones: TONES,
     token_cap_week: Math.round((tokenCap(c) ?? 0) / 1_000_000), week_tokens: Math.round(weekTokens() / 100_000) / 10,
     runtimes: runtimeList(c), countries: Object.entries(outreach.FIRST_CONTACT_COUNTRIES).map(([code, v]) => ({ code, name: v.split(" (")[0],
       to: code in to })) };
@@ -757,7 +771,8 @@ export function roleFile(whoId: string): Record<string, unknown> | null {
     role: existsSync(role) ? long(readFileSync(role, "utf8"), 12000) : null, role_raw: raw(role),
     settings: { reasoning: v.reasoning, block_minutes: v.block_minutes, quota_stop: v.quota_stop, model: v.model ?? null,
       minutes_per_day: v.minutes_per_day ?? 0, wake: v.wake, conversation_k: v.conversation_tokens ? Math.round(v.conversation_tokens / 1000) : 0,
-      runtime: v.runtime || DEFAULT_RUNTIME, runtimes: runtimeList(c) },
+      runtime: v.runtime || DEFAULT_RUNTIME, runtimes: runtimeList(c), picture: typeof v.picture === "string" ? v.picture : null,
+      tone: typeof v.tone === "string" ? v.tone : "" },
     results: jsonlTail<{ time: string; what: string }>(join(home(), whoId + "_results.jsonl"), 5).reverse()
       .map((e) => ({ t: dayTime(e.time), what: short(e.what, 200) })),
     accesses: Object.entries(distributable(c)).sort(([a], [b]) => a.localeCompare(b))

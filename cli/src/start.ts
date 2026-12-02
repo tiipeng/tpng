@@ -192,6 +192,10 @@ export const DOES: Record<string, string> = {
   review: "checks every piece of work before a stranger sees it", finance: "books every expense and watches the budget",
   ventures: "looks for the next small bet", research: "watches the market and the competition", requirements: "writes down what to build",
 };
+/** Each role's picture from the team gallery when a company starts; the CEO is the penguin. Any can be swapped later. */
+export const PICTURES: Record<string, string> = { sales: "fox", marketing: "otter", product: "beaver", review: "owl", finance: "cat",
+  ventures: "red-panda", research: "meerkat", requirements: "hedgehog" };
+
 /** A link as typed ("myapp.com") as a web address. */
 export const webAddress = (link: string): string => (/^https?:\/\//i.test(link.trim()) ? link.trim() : `https://${link.trim()}`);
 
@@ -322,11 +326,12 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
   for (const [unit, v] of Object.entries(units)) {
     if (unit.startsWith("_") || typeof v !== "object") continue;
     v.active = team.has(unit);
+    if (PICTURES[unit] && !v.picture) v.picture = PICTURES[unit];
     delete v.connections;
     if (typeof v.work_folder === "string") v.work_folder = work;
   }
   Object.assign(ceo, {
-    studio: a.company, founder: a.founder, product: a.company, ...(a.link ? { product_url: webAddress(a.link) } : {}), language: a.language, public_language: a.public_language || a.language,
+    studio: a.company, founder: a.founder, product: a.company, picture: "penguin", ...(a.link ? { product_url: webAddress(a.link) } : {}), language: a.language, public_language: a.public_language || a.language,
     activity: a.activity, runtime: a.runtime, ...(a.preset ? { freedom: { ...PRESETS[a.preset].freedom } } : {}),
     ...(a.zentrale_language ? { zentrale_language: a.zentrale_language } : {}),
     // each runtime signs in inside the company (tpng setup); without a home Codex would use the founder's own ~/.codex

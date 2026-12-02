@@ -21,7 +21,8 @@ import { home, label, resolveUnit, saveUnit, settings as unitSettingsOf, unitNow
 import { allowedFolder } from "./intake.js";
 import { short } from "./text.js";
 import { ACTIVITY, isActivity } from "../agents/company/activity.js";
-import { BUDGET, goalText, LIMIT_LINE, limitsSection, raw, ZENTRALE_LANGUAGES } from "./views.js";
+import { BUDGET, goalText, LIMIT_LINE, limitsSection, pictures, raw, ZENTRALE_LANGUAGES } from "./views.js";
+import { TONES } from "../agents/company/tone.js";
 
 /**
  * The founder's switches and texts from the Zentrale: always one field or one passage, the rest of a file stays
@@ -183,6 +184,13 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
       forInformation(`The founder chose the preset "${value}". Activity ${p.activity}; `
         + ACTIONS.map((k) => `${ACTION_NAMES[k].toLowerCase()}: ${levels[p.freedom[k]]}`).join("; ") + ".");
     }
+  } else if (what === "picture" && typeof value === "string" && pictures().includes(value) && (unit || data.unit === "ceo")) {
+    if (addField(cfg, unit ? ["units", unit, "picture"] : ["picture"], value)) keepConfigHistory(`Founder in the Zentrale: picture of ${unit ?? "the CEO"}: ${value}`);
+  } else if (what === "tone" && typeof value === "string" && value.length <= 300 && (unit || data.unit === "ceo")) {
+    const who = unit ? label(bs[unit]) : "The CEO";
+    if (addField(cfg, unit ? ["units", unit, "tone"] : ["tone"], value.trim())) {
+      forInformation(`${who} ${value.trim() ? `writes in this voice from now on: ${TONES[value.trim()] ?? value.trim()}` : "writes in its own voice again"}.`);
+    }
   } else if (what === "zentrale_language" && typeof value === "string" && ZENTRALE_LANGUAGES.includes(value)) {
     // only the founder's view changes; the team keeps writing in its own language
     if (addField(cfg, ["zentrale_language"], value)) keepConfigHistory(`Founder in the Zentrale: Zentrale in ${value}`);
@@ -293,6 +301,10 @@ export function newRole(data: Record<string, Json>): string | { error: string } 
     outside_actions: true, priority: 5, fields: ROLE_FIELDS.filter((f) => wanted.includes(f)) };
   mkdirSync(unitSettings.roles, { recursive: true });
   replaceFile(join(unitSettings.roles, id + ".md"), text + "\n");
+  // a picture from the gallery nobody in the team has yet, so the new person has a face from the first moment
+  const taken = new Set(Object.values(file.units ?? {}).map((u) => (u && typeof u === "object" ? (u as { picture?: Json }).picture : null)));
+  const picture = pictures().find((p) => !taken.has(p) && p !== "penguin");
+  if (picture) (unit as Record<string, Json>).picture = picture;
   if (file.units) addField(ceoFiles.config, ["units", id], unit);
   else addField(ceoFiles.config, ["units"], { [id]: unit });
   forInformation(`The founder added ${person} (${title}) to the team. The role:\n${short(text, 1500)}\nGive ${person} a weekly goal.`);

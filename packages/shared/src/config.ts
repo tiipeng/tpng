@@ -30,6 +30,10 @@ export const unitConfig = z.looseObject({
   /** Names the person had before; messages and signatures with them still find the person. */
   former_names: z.array(z.string()).optional(),
   title: z.string().optional(),
+  /** A picture from the team gallery (for example "fox"); a picture of the company's own wins only without it. */
+  picture: z.string().optional(),
+  /** How this person writes: a tone of the shell (warm, clear, bold, playful) or the founder's own words. */
+  tone: z.string().optional(),
   strand: z.string().optional(),
   memory: z.string().optional(),
   work_folder: z.string().optional(),
@@ -64,6 +68,9 @@ export const ceoConfig = z.looseObject({
   founder: z.string(),
   /** The language the team writes to the founder and among itself in. */
   language: z.string().optional(),
+  /** The CEO's picture from the team gallery and how the CEO writes, like a unit's picture and tone. */
+  picture: z.string().optional(),
+  tone: z.string().optional(),
   /** The Zentrale's own language, chosen by the founder; without it the Zentrale follows language. */
   zentrale_language: z.string().optional(),
   /** The language of what the public reads (website, posts, mails to people outside); default the same as language. */

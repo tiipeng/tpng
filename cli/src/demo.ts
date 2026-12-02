@@ -4,6 +4,7 @@ import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isoLocal, paths } from "@avs/core";
+import { PICTURES } from "./start.js";
 
 /**
  * tpng demo: the Zentrale with the invented Example Studio, for showing AVS without an installation. It runs from a
@@ -28,8 +29,12 @@ export function makeDemoCompany(root: string): string {
   cpSync(join(paths.code, "example", "founder"), join(root, "founder"), { recursive: true });
   // the example's deadlines are fixed dates; in the demo they lie ahead, as in a company that just started
   const ceoFile = join(home, "config", "ceo.json");
-  const ceo = JSON.parse(readFileSync(ceoFile, "utf8")) as { deadlines?: { until: string }[] };
+  const ceo = JSON.parse(readFileSync(ceoFile, "utf8")) as { deadlines?: { until: string }[]; picture?: string;
+    units?: Record<string, { picture?: string } | string> };
   (ceo.deadlines ?? []).forEach((d, i) => { d.until = isoLocal(new Date(Date.now() + (6 + 10 * i) * 86_400_000)).slice(0, 10); });
+  // the demo shows the team with its faces from the gallery, as a new company has them
+  ceo.picture = "penguin";
+  for (const [unit, v] of Object.entries(ceo.units ?? {})) if (typeof v === "object" && PICTURES[unit]) v.picture = PICTURES[unit];
   writeFileSync(ceoFile, JSON.stringify(ceo, null, 1) + "\n");
   const state = join(home, "state");
   mkdirSync(join(home, "logs"), { recursive: true });

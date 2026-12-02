@@ -1,4 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { toneSection } from "../company/tone.js";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { addDays, isoLocal, strftime, writeJson } from "@avs/core";
@@ -202,13 +203,14 @@ export function firstPrompt(c: CeoConfig, v: Unit, bs: Record<string, Unit>): st
     work_folder: a.work_folder, block_mins: v.minutes_per_day ?? "" };
   if (hasFrame(v)) {
     const colleagues = Object.keys(bs).filter((n) => n !== v.name && bs[n].active).map((n) => `${n} (${label(bs[n])})`);
-    return frameFirstPrompt(c, v, a, colleagues, roleFile(v.name, values), tools(), companyTools(), companyProjects.root(), extraMeans(v));
+    return frameFirstPrompt(c, v, a, colleagues, roleFile(v.name, values), tools(), companyTools(), companyProjects.root(), extraMeans(v))
+      + toneSection(v.tone);
   }
   const role = fill(ROLE, { person: label(v), product: c.product, studio: c.studio, founder: c.founder, folder: v.memory,
     ceo_folder: c.memory, role_file: roleFile(v.name, values), credentials: unitMeansText(a, v),
     name_list: Object.keys(bs).filter((n) => n !== v.name && bs[n].active).join(", "), language: c.language ?? "English",
     public_language: publicLanguage(c) });
-  return role + "\n# Start\nThis conversation starts fresh. First read ORDER.md and FOUNDER.md in your folder, then "
+  return role + toneSection(v.tone) + "\n# Start\nThis conversation starts fresh. First read ORDER.md and FOUNDER.md in your folder, then "
     + "HANDBOOK.md and DECISIONS.md in the CEO's folder. Older notes are reference and do not bind you.\n\n";
 }
 
@@ -217,7 +219,7 @@ export function currentRole(c: CeoConfig, v: Unit): string {
   const a = agentConfig(c, v);
   const values = { founder: c.founder, product: c.product, studio: c.studio, folder: v.memory, ceo_folder: c.memory,
     work_folder: a.work_folder, block_mins: v.minutes_per_day ?? "" };
-  return "# Current role (replaces earlier versions)\n" + (roleFile(v.name, values) || "No role file is available.") + "\n\n";
+  return "# Current role (replaces earlier versions)\n" + (roleFile(v.name, values) || "No role file is available.") + "\n" + toneSection(v.tone) + "\n";
 }
 
 export function blockPrompt(v: Unit, st: UnitState, kind: string, trigger: string, blockId: string, messages: ChannelMessage[]): string {

@@ -162,6 +162,11 @@ export interface Settings extends RuntimeChoice {
   /** Millions of tokens in seven days; 0 means no cap. */
   zentrale_language: string;
   zentrale_languages: string[];
+  ceo_picture: string | null;
+  ceo_tone: string;
+  /** The team gallery's pictures and the tones with what each means. */
+  pictures: string[];
+  tones: Record<string, string>;
   token_cap_week: number;
   week_tokens: number;
   countries: { code: string; name: string; to: boolean }[];
@@ -323,7 +328,7 @@ export interface UnitFile {
   role_raw: string | null;
   settings: RuntimeChoice & { reasoning: string; block_minutes: number; quota_stop: number; minutes_per_day: number; wake: string;
     /** This role's own limit in thousands of tokens per step; 0: the company's. */
-    conversation_k: number };
+    conversation_k: number; picture: string | null; tone: string };
   results: { t: string; what: string }[];
   accesses: { name: string; to: boolean; fixed: boolean }[];
   /** Only for self-directed people; goal null when none is set. */

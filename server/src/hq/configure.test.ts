@@ -11,7 +11,8 @@ import { weeklyReportRound } from "../agents/company/weekly-report.js";
 import { readInbox } from "../agents/units/messages.js";
 import { settings, unitSettings } from "../agents/units/settings.js";
 import { newRole, retireRole, setSwitch } from "./edits.js";
-import { roleFile, settingsView, welcomeSeen, welcomeView, zentraleTexts } from "./views.js";
+import { pictures, roleFile, settingsView, team, welcomeSeen, welcomeView, zentraleTexts } from "./views.js";
+import { toneSection } from "../agents/company/tone.js";
 
 // The founder configures means, limits and rhythm, never single steps: first contacts, presets, the weekly report and
 // the roles of the team.
@@ -124,6 +125,24 @@ describe("the Zentrale's language", () => {
     expect(await setSwitch({ what: "zentrale_language", value: "Deutsch" })).toBe(true);
     expect(zentraleTexts()?.texts?.Add).toBe("Hinzufügen");
     expect(await setSwitch({ what: "zentrale_language", value: "Klingon" })).toBeNull();
+  });
+});
+
+describe("pictures and voices", () => {
+  it("a person takes a picture from the gallery and a tone, the CEO too; the voice reaches the instructions", async () => {
+    expect(pictures()).toEqual(expect.arrayContaining(["penguin", "fox", "owl"]));
+    expect(await setSwitch({ unit: "sales", what: "picture", value: "owl" })).toBe(true);
+    expect(await setSwitch({ unit: "sales", what: "picture", value: "unicorn" })).toBeNull();
+    expect(await setSwitch({ unit: "ceo", what: "picture", value: "penguin" })).toBe(true);
+    expect(await setSwitch({ unit: "sales", what: "tone", value: "warm" })).toBe(true);
+    expect(await setSwitch({ unit: "ceo", what: "tone", value: "like a calm old shopkeeper" })).toBe(true);
+    const c = config();
+    expect(c).toMatchObject({ picture: "penguin", tone: "like a calm old shopkeeper", units: { sales: { picture: "owl", tone: "warm" } } });
+    expect(team().find((p) => p.id === "sales")?.image).toBe("team/owl");
+    expect(toneSection("warm")).toContain("Warm and personal");
+    expect(toneSection("like a calm old shopkeeper")).toContain("like a calm old shopkeeper");
+    expect(toneSection("")).toBe("");
+    expect(readInbox("ceo").map((m) => m.text).join("\n")).toContain("writes in this voice from now on");
   });
 });
 

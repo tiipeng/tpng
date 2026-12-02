@@ -6,7 +6,7 @@ import type { Texts } from "../i18n.js";
 // it as the founder answers, then the AI's sign-in and the start; at the end the browser goes on to the Zentrale.
 
 interface Choice { value: string; label: string; hint?: string }
-interface Member { unit: string; person: string; title: string; does: string }
+interface Member { unit: string; person: string; title: string; does: string; picture: string | null }
 interface Kind { value: string; label: string; ask: [[string, string], [string, string]] | null; goal: string; price: string; contact: number;
   sale: number; team: Member[] }
 interface Stage { value: string; label: string; next: string; metrics: string[]; deadlines: { after: number | "contact" | "sale"; what: string }[] }
@@ -104,10 +104,11 @@ function Preview({ s, a, kind, stage, full, means }: { s: SetupState; a: Answers
       )}
       {goal && <p className="sx-goal">{goal}{stage?.next ? " " + t(stage.next) : ""}</p>}
       <div className="sx-team">
-        <div className="sx-member"><span className="av s">CEO</span><span><b>CEO</b><small>{t("leads the team and talks to you")}</small></span></div>
+        <div className="sx-member"><span className="av s"><img src="/assets/team/penguin.jpg" alt="" /></span>
+          <span><b>CEO</b><small>{t("leads the team and talks to you")}</small></span></div>
         {(kind?.team ?? []).map((m, i) => (
           <div key={m.unit} className="sx-member" style={{ animationDelay: `${i * 70}ms` }}>
-            <span className="av s">{initials(m.person)}</span>
+            <span className="av s">{m.picture ? <img src={`/assets/team/${m.picture}.jpg`} alt="" /> : initials(m.person)}</span>
             <span><b>{m.person} <i>{t(m.title)}</i></b><small>{t(m.does)}</small></span>
           </div>
         ))}
