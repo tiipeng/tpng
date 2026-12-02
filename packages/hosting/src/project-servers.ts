@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { DEFAULT_PORTS, folder, instance, log, paths, readJson, TOOL_FOLDERS, writeJson } from "@avs/core";
+import { credentials, DEFAULT_PORTS, folder, instance, log, paths, readJson, TOOL_FOLDERS, writeJson } from "@avs/core";
 import { projectAddress } from "./projects.js";
 
 /**
@@ -134,7 +134,7 @@ export type SecretSource = (name: string, key: string) => string;
 export const projectSecret: SecretSource = (name, key) => {
   const service = instance.values.project_secrets?.[name]?.[key];
   if (!service) return "";
-  return spawnSync("security", ["find-generic-password", "-s", service, "-w"], { encoding: "utf8" }).stdout.trim();
+  return credentials.read(service) ?? "";
 };
 
 export function environment(name: string, m: Manifest, secret: SecretSource = projectSecret): Record<string, string> {

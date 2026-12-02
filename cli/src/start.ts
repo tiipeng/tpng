@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { addDays, localDate, strftime } from "@avs/core";
+import { addDays, localDate, strftime, supervised } from "@avs/core";
 import { configFiles, founderFiles } from "@avs/shared";
 import { init } from "./init.js";
 import { which } from "@avs/runtimes";
@@ -383,5 +383,7 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
     "Next:",
     "  1. tpng setup                   sign in your AI plan",
     "  2. tpng check                   see what is still missing (mail, Telegram, website are optional)",
-    "  3. tpng services --install      start the company; then tpng to talk to your CEO, tpng zentrale to see it"];
+    supervised()
+      ? "  3. tpng serve starts the company by itself as soon as an AI is signed in; tpng zentrale to see it"
+      : "  3. tpng services --install      start the company; then tpng to talk to your CEO, tpng zentrale to see it"];
 }

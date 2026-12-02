@@ -1,7 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_FOLDERS, folder, KNOWN, LEGACY_NAMES, credentials, paths, serviceLabel, SERVICES, wantedServices } from "@avs/core";
+import { DEFAULT_FOLDERS, folder, KNOWN, credentials, paths, serviceLabel, SERVICES, wantedServices } from "@avs/core";
 import { RUNTIMES, which } from "@avs/runtimes";
 import { config } from "@avs/server";
 import type { RuntimeName } from "@avs/shared";
@@ -31,8 +30,7 @@ const PRIVATE = new Set(["signed_in_browser", "mail_files"]);
 export const machine = {
   /** Does the keychain entry avs-<name> exist? Without -w: the value itself is never read. */
   hasCredential(name: string): boolean {
-    const exists = (n: string) => spawnSync("security", ["find-generic-password", "-a", "avs", "-s", credentials.entry(n)]).status === 0;
-    return exists(name) || (name in LEGACY_NAMES && exists(LEGACY_NAMES[name]));
+    return credentials.has(name);
   },
   /** Is the company's own sign-in there (its agent home or key), never the founder's personal one. [ready, why] */
   signedIn(runtime: RuntimeName): [boolean, string] {

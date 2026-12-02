@@ -33,7 +33,7 @@ export type CloudflareApi = (method: string, path: string, data?: unknown) => Pr
 
 /** The Cloudflare API with the zone token from the keychain (it may change DNS of the company's domain). */
 export const cloudflare: CloudflareApi = async (method, path, data) => {
-  const token = spawnSync("security", ["find-generic-password", "-s", credentials.entry("cloudflare-zone"), "-w"], { encoding: "utf8" }).stdout.trim();
+  const token = credentials.get("cloudflare-zone") ?? "";
   const r = await fetch("https://api.cloudflare.com/client/v4" + path, { method, body: data ? JSON.stringify(data) : undefined,
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, signal: AbortSignal.timeout(30_000) });
   return (await r.json()) as Record<string, unknown>;

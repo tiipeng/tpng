@@ -1,13 +1,13 @@
-import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { credentials, instance, paths } from "@avs/core";
 import { channelLines, CLOUD_APP, CLOUD_URL, forgetChannels, LOCAL_URL, PostizError, safeAddress } from "@avs/social";
+import { storeSecret } from "./setup.js";
 
 /**
  * tpng setup postiz: connects the company's Postiz for social media. Where it is (Postiz Cloud, Postiz on this Mac or
- * another address), its key straight into the keychain through macOS' own prompt (this command never sees it), and
+ * another address), its key into the installation's secret store, typed hidden (never printed), and
  * which connected channel is the company's account per platform. Other accounts connected in Postiz are never used.
  */
 
@@ -23,7 +23,7 @@ function editInstance(change: Edit): void {
 }
 
 export async function setupPostiz(print: (s: string) => void = console.log): Promise<number> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  let rl = createInterface({ input: process.stdin, output: process.stdout });
   const ask = async (q: string, fallback = "") => (await rl.question(`${q}${fallback ? ` [${fallback}]` : ""}: `)).trim() || fallback;
   try {
     print(`Postiz for the company in ${paths.home}: the agents draft posts, the shell publishes them through Postiz.\n`);
@@ -47,8 +47,10 @@ export async function setupPostiz(print: (s: string) => void = console.log): Pro
 
     const had = Boolean(credentials.get("postiz"));
     if (!had || (await ask("A Postiz key is stored. Replace it? y/n", "n")) === "y") {
-      print("In Postiz: Settings, Public API, copy the key. macOS now asks for it; it goes straight into the keychain.");
-      const ok = spawnSync("security", ["add-generic-password", "-U", "-a", "avs", "-s", credentials.entry("postiz"), "-w"], { stdio: "inherit" }).status === 0;
+      print("In Postiz: Settings, Public API, copy the key.");
+      rl.close(); // the key is read without echo, past the line reader
+      const ok = await storeSecret("postiz");
+      rl = createInterface({ input: process.stdin, output: process.stdout });
       if (!ok) {
         print("The key was not stored. Run tpng setup postiz again.");
         return 1;

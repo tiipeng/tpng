@@ -2,13 +2,13 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { instance, paths, SERVICES, wantedServices } from "@avs/core";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { credentials, instance, paths, SERVICES, wantedServices } from "@avs/core";
 import { RUNTIMES } from "@avs/runtimes";
 import { ceoConfig } from "@avs/shared";
 import { ceoFiles } from "@avs/server/agents/ceo/settings";
 import { setUpCompany, type TestCompany } from "@avs/server/testing/company";
-import { main } from "./main.js";
+import { keyCommand, main } from "./main.js";
 import { makeDemoCompany } from "./demo.js";
 import { init } from "./init.js";
 import { passwordCommand } from "./password.js";
@@ -475,5 +475,29 @@ describe("avs password", () => {
     expect(await passwordCommand((l) => out.push(l), answers("a long enough secret", "a long enough secret"))).toBe(0);
     expect(stored).toMatch(/^scrypt\$/);
     expect(out.join("\n")).not.toContain("a long enough secret");
+  });
+});
+
+describe("tpng key", () => {
+  let t: TestCompany;
+  beforeEach(() => {
+    t = setUpCompany();
+    vi.stubEnv("TPNG_SECRETS", "files");
+    vi.stubEnv("TPNG_SECRETS_DIR", join(t.tmp, "secrets"));
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    t.restore();
+  });
+
+  it("stores a piped-in key in the installation's secrets and never prints it", async () => {
+    const out: string[] = [];
+    const { Readable } = await import("node:stream");
+    expect(await keyCommand("resend", (l) => out.push(l), Readable.from(["re_secret-value\n"]))).toBe(0);
+    expect(credentials.read(credentials.entry("resend"))).toBe("re_secret-value");
+    expect(out.join("\n")).not.toContain("re_secret-value");
+    expect(await keyCommand("../x", (l) => out.push(l), Readable.from(["x"]))).toBe(1);
+    expect(await keyCommand("gmail", (l) => out.push(l), Readable.from([""]))).toBe(1);
+    expect(credentials.exists(credentials.entry("gmail"))).toBe(false);
   });
 });

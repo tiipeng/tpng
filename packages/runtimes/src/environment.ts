@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { DEFAULT_FOLDERS, folder, paths, TOOL_FOLDERS } from "@avs/core";
+import { DEFAULT_FOLDERS, folder, paths, secretsFolder, secretStore, TOOL_FOLDERS } from "@avs/core";
 import type { CeoConfig } from "@avs/shared";
 import { runtimeHome } from "./agent-config.js";
 
@@ -70,7 +70,9 @@ export function closedPaths(open: string[], closed: string[] = [], home = homedi
     }
   };
   if (!readable.some((r) => within(home, r))) walk(home);
-  const inner = [folder("backups"), folder("signed_in_browser"), ...closed].filter(Boolean).map((p) => resolve(p))
+  // the shell's own secrets, when they are files under the installation (off a Mac): never an agent's
+  const secrets = secretStore() === "files" ? [secretsFolder()] : [];
+  const inner = [folder("backups"), folder("signed_in_browser"), ...secrets, ...closed].filter(Boolean).map((p) => resolve(p))
     .filter((c) => !opened.some((o) => within(o, c)));
   return [...new Set([...secretPaths(home), ...out, ...inner])];
 }

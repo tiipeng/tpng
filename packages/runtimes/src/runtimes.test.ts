@@ -125,6 +125,13 @@ describe("what agents may read", () => {
     // a block that uses the signed-in browser gets it
     const signedIn = closedPaths([join(home, "AVS", "browser", "google")], [], home);
     expect(signedIn).not.toContain(join(home, "AVS", "browser", "google"));
+    // off a Mac the shell's secrets are files under the installation; no agent reads them
+    vi.stubEnv("TPNG_SECRETS", "keychain");
+    expect(closedPaths([join(home, "AVS", "ceo")], [], home)).not.toContain(join(home, "AVS", "secrets"));
+    vi.stubEnv("TPNG_SECRETS", "files");
+    vi.stubEnv("TPNG_SECRETS_DIR", "");
+    expect(closedPaths([join(home, "AVS", "ceo")], [], home)).toContain(join(home, "AVS", "secrets"));
+    vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });
   });
 });

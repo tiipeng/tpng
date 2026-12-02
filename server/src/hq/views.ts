@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { TONES } from "../agents/company/tone.js";
 import { ACTION_NAMES, ACTIONS, freedom, openApprovals, presetOf } from "../agents/company/freedom.js";
 import { de } from "./locales/de.js";
@@ -6,7 +5,7 @@ import { tokenCap, weekTokens } from "../agents/company/token-cap.js";
 import { conversationLimit } from "../agents/company/conversation.js";
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, extname, join, sep } from "node:path";
-import { addDays, folder, isoLocal, localDate, parseIso, paths, readJson, serviceLabel, SERVICES, strftime, today, writeJson } from "@avs/core";
+import { addDays, folder, isoLocal, localDate, parseIso, paths, readJson, serviceControl, SERVICES, strftime, today, writeJson } from "@avs/core";
 import { companyProjects } from "@avs/hosting";
 import { inbox, mailFiles, outreach } from "@avs/mail";
 import { DEFAULT_RUNTIME, mask, RUNTIMES } from "@avs/runtimes";
@@ -654,24 +653,23 @@ export function postsView(n = 6, length = 280): Record<string, unknown>[] {
       link: String(p.link ?? "").startsWith("https://") ? p.link : null, image: postImage(nr) ? `/postimage/${nr}` : null }));
 }
 
-/** One point per service: is it running, and how did its last run end (read only, launchctl list). */
+/** One point per service: is it running, and how did its last run end (read only). */
 export const servicesView = {
   list(): Record<string, unknown>[] {
     return Object.entries(SERVICES).flatMap(([name, d]) => {
-      const r = spawnSync("launchctl", ["list", serviceLabel(name)], { encoding: "utf8" });
-      if (r.status && d.wanted && !d.wanted()) return []; // not needed here and not installed
+      const r = serviceControl.status(name);
+      if (!r.loaded && d.wanted && !d.wanted()) return []; // not needed here and not installed
       // the watch writes its log only when it had to act; its memory file shows every round
       const log = name === "watch" ? join(paths.state, "liveness.json") : join(paths.logs, d.log);
       const last = existsSync(log) ? isoLocal(statSync(log).mtime) : null;
       let ok: boolean;
       let text: string;
-      if (r.status) [ok, text] = [false, "not set up"];
+      if (!r.loaded) [ok, text] = [false, "not set up"];
       else if (d.scheduler.KeepAlive) {
-        ok = /"PID" = \d+/.test(r.stdout);
+        ok = r.running;
         text = ok ? "running" : "stopped";
       } else {
-        const status = /"LastExitStatus" = (-?\d+)/.exec(r.stdout);
-        ok = !status || status[1] === "0";
+        ok = r.lastExit === null || r.lastExit === 0;
         text = ok ? (last ? "last " + dayTime(last) : "not run yet") : "last run failed";
       }
       return [{ name: d.title, ok, text }];

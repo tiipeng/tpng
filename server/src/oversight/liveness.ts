@@ -1,7 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { isoLocal, parseIso, paths, readJson, serviceLabel, writeJson } from "@avs/core";
+import { isoLocal, parseIso, paths, readJson, serviceControl, writeJson } from "@avs/core";
 import { notify } from "../agents/ceo/settings.js";
 import { deliver } from "../agents/units/messages.js";
 import { quota } from "../agents/units/quota.js";
@@ -28,14 +27,9 @@ export const livenessSettings = {
 
 /** What the watch does to the machine; tests replace it. */
 export const livenessWorld = {
-  /** Is the company service set up in launchd at all? Stopped on purpose, the watch leaves it alone. */
-  loaded(): boolean {
-    return spawnSync("launchctl", ["list", serviceLabel("service")]).status === 0;
-  },
-  restart(): boolean {
-    const uid = process.getuid?.() ?? 0;
-    return spawnSync("launchctl", ["kickstart", "-k", `gui/${uid}/${serviceLabel("service")}`]).status === 0;
-  },
+  /** Is the company service set up at all? Stopped on purpose, the watch leaves it alone. */
+  loaded: (): boolean => serviceControl.status("service").loaded,
+  restart: (): boolean => serviceControl.restart("service"),
 };
 
 const heartbeatFile = () => join(paths.state, "heartbeat.json");

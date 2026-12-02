@@ -248,4 +248,15 @@ founder's decisions by title and the shell's commits of the day, without mail ad
 handles, phone numbers, keys, local paths, its founder's name and accounts, the names of those it wrote to and what it reported of each contact with a person. Its agents never get the other's
 folders, and nothing goes back.
 
-Limits today: macOS only (launchd, keychain).
+Off a Mac (a Linux server, a container) the same code runs without launchd and keychain. `tpng serve` keeps the
+services under one foreground process (`cli/src/supervisor.ts`): kept-alive ones restart after their throttle, the watch
+runs on its interval, the backup at its time of day, each writes its own log, and `state/supervisor.json` tells the watch
+and the Zentrale what runs (`serviceControl` in `packages/core/src/services.ts`; on a Mac it asks launchd). Secrets are
+then one file per entry, mode 0600, in `secrets/` under the installation root (`TPNG_SECRETS=files`, folder
+`TPNG_SECRETS_DIR`); `tpng key <name>` stores one typed hidden or piped in, and every agent's sandbox denies that folder.
+The `Dockerfile` builds that version: the installation in the volume `/data`, the Zentrale on port 8790
+(`TPNG_HQ_HOST=0.0.0.0` inside the container, so the port mapping decides who reaches it), `tpng serve` as its command
+and waiting until `tpng start` made a company. Codex limits each agent to its folders with bubblewrap, which needs user
+namespaces: the host must allow them (on Ubuntu 24.04 `kernel.apparmor_restrict_unprivileged_userns=0`) and the
+container must be allowed to create them (a seccomp profile that permits it); without that every block fails at its
+start, and nothing runs unsandboxed. Project servers are still macOS only (`sandbox-exec`).

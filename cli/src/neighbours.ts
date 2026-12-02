@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_KEYCHAIN_PREFIX, DEFAULT_PORTS } from "@avs/core";
+import { credentials, DEFAULT_KEYCHAIN_PREFIX, DEFAULT_PORTS } from "@avs/core";
 import { parsePlist, type PlistValue } from "./plist.js";
 import { launchd } from "./services.js";
 
@@ -36,7 +36,7 @@ export const machine = {
   },
   /** Does the keychain have an installation's entries under this prefix? Checks only that they exist, never a value. */
   keychainUsed(prefix: string): boolean {
-    return ["hq", "telegram-bot", "resend"].some((n) => spawnSync("security", ["find-generic-password", "-a", "avs", "-s", prefix + n]).status === 0);
+    return ["hq", "telegram-bot", "resend"].some((n) => credentials.exists(prefix + n));
   },
 };
 

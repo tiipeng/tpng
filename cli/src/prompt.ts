@@ -142,3 +142,28 @@ export function scriptedPrompter(answers: string[]): Prompter & { asked: string[
     },
   };
 }
+
+/** Reads one line from the terminal without showing it; Ctrl-C ends tpng. */
+export function hiddenLine(input = process.stdin, out = process.stdout): Promise<string> {
+  return new Promise((done) => {
+    let value = "";
+    const raw = input.isTTY ? input.isRaw : false;
+    if (input.isTTY) input.setRawMode(true);
+    input.resume();
+    const onData = (chunk: Buffer) => {
+      for (const ch of chunk.toString("utf8")) {
+        if (ch === "\u0003") quit();
+        if (ch === "\r" || ch === "\n") {
+          input.off("data", onData);
+          if (input.isTTY) input.setRawMode(raw);
+          input.pause();
+          out.write("\n");
+          return done(value);
+        }
+        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1);
+        else value += ch;
+      }
+    };
+    input.on("data", onData);
+  });
+}

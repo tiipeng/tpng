@@ -1,0 +1,13 @@
+.git
+.claude
+.state
+.playwright-mcp
+ops
+apps
+runs
+queue
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+publish.local.json
+CLAUDE.local.md

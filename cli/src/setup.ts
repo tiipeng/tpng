@@ -1,26 +1,33 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { credentials, paths, resolvePath } from "@avs/core";
+import { credentials, paths, resolvePath, secretStore } from "@avs/core";
 import { RUNTIMES, which } from "@avs/runtimes";
 import { config } from "@avs/server";
 import type { RuntimeName } from "@avs/shared";
-import { type Prompter, terminalPrompter } from "./prompt.js";
+import { hiddenLine, type Prompter, terminalPrompter } from "./prompt.js";
 import { checkRuntimes, HOMES, roles, saveRuntime, setField } from "./runtimes.js";
 
 /**
  * tpng setup: which runtimes the agents use, how they log in (subscription or API key) and which model each role uses.
  * Logins run the runtime's own login inside the company's agent home, so agents never use the founder's personal
- * setup. Secrets go straight into the keychain through macOS' own prompt; this command never sees or prints them.
+ * setup. On a Mac secrets go straight into the keychain through macOS' own prompt, so this command never sees them;
+ * elsewhere they are typed hidden and go into the installation's secrets folder. They are never printed.
  */
 
 const KEYS: Record<string, string> = { "codex/api": "openai-api", "claude/api": "anthropic-api", "claude/subscription": "claude-token",
   "gemini/api": "gemini-api" };
 
-/** Stores a secret under the installation's keychain entry for name; macOS asks for it, the value never passes through this command. */
-function keychainPrompt(name: string): boolean {
-  console.log("  Paste it when macOS asks for the password data (input stays hidden).");
-  return spawnSync("security", ["add-generic-password", "-U", "-a", "avs", "-s", credentials.entry(name), "-w"], { stdio: "inherit" }).status === 0;
+/** Stores a secret under the installation's entry for name, typed hidden; on a Mac macOS asks for it, so the value never
+ * passes through this command. */
+export async function storeSecret(name: string): Promise<boolean> {
+  if (secretStore() === "keychain") {
+    console.log("  Paste it when macOS asks for the password data (input stays hidden).");
+    return spawnSync("security", ["add-generic-password", "-U", "-a", "avs", "-s", credentials.entry(name), "-w"], { stdio: "inherit" }).status === 0;
+  }
+  process.stdout.write("  Paste it here (input stays hidden): ");
+  const value = (await hiddenLine()).trim();
+  return Boolean(value) && credentials.store(name, value);
 }
 
 async function setupRuntime(name: RuntimeName, p: Prompter, main: boolean): Promise<boolean> {
@@ -46,7 +53,7 @@ async function setupRuntime(name: RuntimeName, p: Prompter, main: boolean): Prom
   if (way === "subscription" && already && !(await p.confirm(`${rt.title} is already signed in for the agents. Sign in again?`, false))) {
     // keep the login
   } else if (way === "api") {
-    ok = keychainPrompt(KEYS[`${name}/${way}`]);
+    ok = await storeSecret(KEYS[`${name}/${way}`]);
   } else if (name === "codex") {
     const device = await p.select("Where do you sign in?", [
       { value: "browser", label: "In a browser on this Mac" }, { value: "code", label: "With a code on another device", hint: "for a remote session" }], "browser");
@@ -57,7 +64,7 @@ async function setupRuntime(name: RuntimeName, p: Prompter, main: boolean): Prom
       && ["oauth_creds.json", "gemini-credentials.json"].some((f) => existsSync(join(home, ".gemini", f)));
   } else {
     console.log("  Claude Code now opens its login and prints a long-lived token for unattended agents.");
-    ok = spawnSync(program, ["setup-token"], { env, stdio: "inherit" }).status === 0 && keychainPrompt(KEYS[`${name}/${way}`]);
+    ok = spawnSync(program, ["setup-token"], { env, stdio: "inherit" }).status === 0 && (await storeSecret(KEYS[`${name}/${way}`]));
   }
   if (!ok) {
     console.log(`  Sign-in did not finish; ${rt.title} stays as it was.`);

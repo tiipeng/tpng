@@ -1,8 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { readJson } from "./files.js";
 import { instance } from "./instance.js";
-import { resolvePath } from "./paths.js";
+import { paths, resolvePath } from "./paths.js";
 
 /** How launchd starts a service: keep it alive, or on an interval or a time of day. */
 export interface Scheduler {
@@ -69,3 +71,63 @@ export function findProgram(name: string): string {
 }
 
 export const serviceLabel = (name: string): string => `${instance.servicePrefix}.${name}`;
+
+/**
+ * Who runs the services: launchd on a Mac, or one supervisor process (tpng serve) on a server or in a container. The
+ * supervisor marks its children with TPNG_SUPERVISOR=1, so a Mac can run it too.
+ */
+export const supervised = (): boolean => process.env.TPNG_SUPERVISOR === "1" || process.platform !== "darwin";
+
+/** The supervisor's account of its services: its own pid and, per service, the running child and how the last run ended. */
+export interface SupervisorState {
+  pid: number;
+  started: string;
+  services: Record<string, { pid?: number; started?: string; exit?: number | null; ended?: string }>;
+}
+
+export const supervisorFile = (): string => join(paths.state, "supervisor.json");
+
+const alive = (pid?: number): boolean => {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+export interface ServiceStatus {
+  /** Set up: loaded in launchd, or run by a living supervisor. */
+  loaded: boolean;
+  running: boolean;
+  /** How the last run ended, if known. */
+  lastExit: number | null;
+}
+
+/** Asks about and restarts a service, wherever it runs; read-only except restart. Tests replace it. */
+export const serviceControl = {
+  status(name: string): ServiceStatus {
+    if (supervised()) {
+      const s = readJson<SupervisorState | null>(supervisorFile(), null);
+      const own = s && alive(s.pid) ? s.services[name] : undefined;
+      if (!own) return { loaded: false, running: false, lastExit: null };
+      return { loaded: true, running: alive(own.pid), lastExit: own.exit ?? null };
+    }
+    const r = spawnSync("launchctl", ["list", serviceLabel(name)], { encoding: "utf8" });
+    if (r.status !== 0) return { loaded: false, running: false, lastExit: null };
+    const exit = /"LastExitStatus" = (-?\d+)/.exec(r.stdout);
+    return { loaded: true, running: /"PID" = \d+/.test(r.stdout), lastExit: exit ? Number(exit[1]) : null };
+  },
+
+  /** Ends a running service so that it starts again (the supervisor and launchd keep it alive). */
+  restart(name: string): boolean {
+    if (supervised()) {
+      const pid = readJson<SupervisorState | null>(supervisorFile(), null)?.services[name]?.pid;
+      if (!alive(pid)) return false;
+      process.kill(pid as number, "SIGTERM");
+      return true;
+    }
+    return spawnSync("launchctl", ["kickstart", "-k", `gui/${process.getuid?.() ?? 0}/${serviceLabel(name)}`], { timeout: 20_000 }).status === 0;
+  },
+};

@@ -1,7 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { credentials, instance, log, paths, serviceLabel } from "@avs/core";
+import { credentials, instance, log, paths, serviceControl } from "@avs/core";
 import { companyProjects } from "@avs/hosting";
 import { deliver } from "../agents/units/messages.js";
 import { keepConfigHistory } from "../agents/company/history.js";
@@ -25,18 +24,11 @@ const MAX_VALUE = 8000;
 
 /** The keychain, through standard input; tests replace it. */
 export const keychain = {
-  exists(service: string): boolean {
-    return spawnSync("security", ["find-generic-password", "-s", service], { encoding: "utf8", timeout: 10_000 }).status === 0;
-  },
-  store(service: string, value: string): boolean {
-    const quote = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-    const r = spawnSync("security", ["-i"], { input: `add-generic-password -U -a avs -s ${quote(service)} -w ${quote(value)}\n`,
-      encoding: "utf8", timeout: 20_000 });
-    return r.status === 0 && !r.stderr.trim();
-  },
+  exists: (service: string): boolean => credentials.exists(service),
+  store: (service: string, value: string): boolean => credentials.storeAs(service, value),
   /** Restarts the project servers so they read their keys again. */
   restartProjects(): void {
-    spawnSync("launchctl", ["kickstart", "-k", `gui/${process.getuid?.() ?? 0}/${serviceLabel("project-pages")}`], { timeout: 20_000 });
+    serviceControl.restart("project-pages");
   },
 };
 

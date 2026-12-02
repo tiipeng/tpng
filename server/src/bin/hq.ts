@@ -23,14 +23,16 @@ if (process.env.AVS_DEMO) {
   keychain.exists = (service) => demoKeys.has(service);
   keychain.restartProjects = () => undefined;
   // nor does it read this Mac's credentials: the example company's names would find a real installation's keys
-  Object.assign(credentials, { get: () => null, keychain: () => null, store: () => false });
+  Object.assign(credentials, { get: () => null, has: () => false, keychain: () => null, read: () => null, exists: () => false,
+    store: () => false, storeAs: () => false });
 }
 if (!process.env.AVS_DEMO) {
   setInterval(() => {
     reportNew().catch((e: Error) => log(`Zentrale: notifications disturbed (${e.message})`)); // the page keeps running
   }, 60_000);
 }
-serve({ fetch: hqApp().fetch, hostname: "127.0.0.1", port: hqSettings.port });
+// only this machine, unless TPNG_HQ_HOST says otherwise: in a container, whose own port mapping decides who reaches it
+serve({ fetch: hqApp().fetch, hostname: process.env.TPNG_HQ_HOST || "127.0.0.1", port: hqSettings.port });
 
 if (hqAccess() === "tailscale") {
   const self = tailnet.self();
