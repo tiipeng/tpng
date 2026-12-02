@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { folder, instance, paths, SERVICES, serviceLabel } from "@avs/core";
@@ -11,10 +12,11 @@ import { setupPostiz } from "./postiz.js";
 import { publishPublic, publishSettings } from "./publish.js";
 import { runDemo } from "./demo.js";
 import { init } from "./init.js";
-import { askStart, startCompany, type StartAnswers } from "./start.js";
+import { askStart, startCompany, type StartAnswers, type StartGuesses } from "./start.js";
+import { terminalPrompter } from "./prompt.js";
 import { requestRestart } from "@avs/server/restart";
 import { passwordCommand } from "./password.js";
-import { browserHandoff } from "@avs/runtimes";
+import { browserHandoff, which } from "@avs/runtimes";
 import "./console/commands.js";
 import { runConsole } from "./console/console.js";
 import { findCommand, helpText } from "./console/registry.js";
@@ -53,6 +55,17 @@ export function noCompany(): string | null {
   tpng demo    look at the Zentrale with an invented company first`;
 }
 
+const LOCALES: Record<string, string> = { en: "English", de: "Deutsch", es: "Español", fr: "Français", it: "Italiano", pt: "Português", nl: "Nederlands" };
+
+/** What this Mac already says: the user's first name, their language and the AI tools that are installed. */
+function guesses(): StartGuesses {
+  const full = spawnSync("id", ["-F"], { encoding: "utf8" }).stdout?.trim() ?? "";
+  const locale = (process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || "").slice(0, 2).toLowerCase();
+  const runtimes = (["codex", "claude", "gemini"] as const).filter((n) => which(n) !== n);
+  const first = full.split(/\s+/)[0] ?? "";
+  return { founder: first ? first[0].toUpperCase() + first.slice(1) : undefined, language: LOCALES[locale], runtimes };
+}
+
 /** Runs a command; returns the exit code. */
 export async function main(args: string[], print: (line: string) => void = console.log): Promise<number> {
   const [cmd, ...rest] = args;
@@ -70,23 +83,39 @@ export async function main(args: string[], print: (line: string) => void = conso
   if (cmd === "start") {
     let answers: StartAnswers;
     const file = rest[rest.indexOf("--answers") + 1];
+    const p = process.stdin.isTTY ? terminalPrompter() : null;
     if (rest.includes("--answers") && file) {
       answers = JSON.parse(readFileSync(file, "utf8")) as StartAnswers;
-    } else if (process.stdin.isTTY) {
-      const { createInterface } = await import("node:readline/promises");
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
-      try {
-        answers = await askStart(async (q, fallback = "") => (await rl.question(fallback ? `${q} [${fallback}] ` : `${q} `)).trim() || fallback, print);
-      } finally {
-        rl.close();
-      }
+    } else if (p) {
+      answers = await askStart(p, print, guesses());
     } else {
       print("Run tpng start in a terminal, or pass the answers: tpng start --answers answers.json");
       return 1;
     }
     const lines = startCompany(paths.home, answers);
-    print(lines ? lines.join("\n") : `${paths.home} already holds a company (config/); nothing changed.`);
-    return lines ? 0 : 1;
+    if (!lines) {
+      print(`${paths.home} already holds a company (config/); nothing changed.`);
+      return 1;
+    }
+    const next = lines.indexOf("Next:");
+    print("\n" + lines.slice(0, next).join("\n"));
+    // in a terminal it goes on: sign in the AI, then start the company, each after a yes
+    if (!p || macOnly() || !(await p.confirm("Sign in your AI plan now?", true))) {
+      print(lines.slice(next).join("\n"));
+      return 0;
+    }
+    print("");
+    if (await setup(p)) {
+      print("\nWhen it works, run tpng setup again; then tpng services --install starts the company.");
+      return 1;
+    }
+    if (!(await p.confirm("Start the company now?", true))) {
+      print("Start it later with tpng services --install; then tpng to talk to your CEO.");
+      return 0;
+    }
+    for (const name of Object.keys(SERVICES)) print(installService(name));
+    print("\nThe company runs. Talk to your CEO: tpng. Follow it in the Zentrale: tpng password sets its password.");
+    return 0;
   }
   if (cmd === "demo") return runDemo(print, Number(rest[0]) || 8799);
   const c = cmd && cmd !== "help" ? findCommand(cmd) : undefined;
@@ -116,7 +145,7 @@ export async function main(args: string[], print: (line: string) => void = conso
   }
   if (cmd === "setup") {
     if (rest[0] === "postiz") return macOnly() ? 1 : setupPostiz(print);
-    return setup();
+    return setup(terminalPrompter());
   }
   if (cmd === "check") {
     if (macOnly()) return 1;

@@ -3,7 +3,9 @@ import { join, resolve } from "node:path";
 import { addDays, localDate, strftime } from "@avs/core";
 import { configFiles, founderFiles } from "@avs/shared";
 import { init } from "./init.js";
+import { PRESETS } from "@avs/server/agents/company/freedom";
 import { neighbours, placement, type Placement } from "./neighbours.js";
+import type { Prompter } from "./prompt.js";
 
 /**
  * tpng start: a new company from a few plain questions instead of edited files. It asks for the company, the founder, a
@@ -18,15 +20,15 @@ import { neighbours, placement, type Placement } from "./neighbours.js";
  */
 export const TEMPLATES = {
   shop: { label: "An online shop", goal: "Sell {what} online to {who}.", team: ["sales", "marketing", "product", "review", "finance", "ventures"],
-    contact: 14, sale: 30, ask: ["What does the shop sell? (for example: handmade candles)", "Who buys it? (for example: people who decorate their home)"] },
+    contact: 14, sale: 30, ask: [["What does the shop sell?", "handmade candles"], ["Who buys it?", "people who decorate their home"]] },
   newsletter: { label: "A newsletter or content brand", goal: "Grow a newsletter about {what} for {who} and earn from it.",
     team: ["marketing", "sales", "review", "finance", "research"], contact: 14, sale: 45,
-    ask: ["What is it about? (for example: personal finance)", "Who reads it? (for example: young professionals)"] },
+    ask: [["What is it about?", "personal finance"], ["Who reads it?", "young professionals"]] },
   saas: { label: "Software: an app, a program or an online service", goal: "Build and sell {what} for {who}.",
     team: ["product", "review", "sales", "marketing", "finance", "ventures", "research"], contact: 14, sale: 45,
-    ask: ["What is the software, in a few words? (for example: an invoicing app)", "Who uses it? (for example: freelance designers)"] },
+    ask: [["What is the software, in a few words?", "an invoicing app"], ["Who uses it?", "freelance designers"]] },
   agency: { label: "A service or agency", goal: "Win clients for {what} among {who} and deliver the work.", team: ["sales", "marketing", "product", "review", "finance"],
-    contact: 7, sale: 21, ask: ["What service do you offer? (for example: websites)", "For which clients? (for example: small restaurants)"] },
+    contact: 7, sale: 21, ask: [["What service do you offer?", "websites"], ["For which clients?", "small restaurants"]] },
   own: { label: "My own goal", goal: "", team: ["product", "review", "sales", "marketing", "finance", "ventures", "research"], contact: 14, sale: 30 },
 } as const;
 export type TemplateName = keyof typeof TEMPLATES;
@@ -77,55 +79,82 @@ export interface StartAnswers {
   activity: "calm" | "active" | "full";
   rules: string[];
   runtime: "codex" | "claude" | "gemini";
+  /** A ready-made freedom setting (careful, balanced, free); it also sets activity. */
+  preset?: "careful" | "balanced" | "free";
   /** How the founder decides, in one or two sentences (optional). */
   style?: string;
 }
 
-/** Asks one question with a default; returns the answer or the default. */
-export type Ask = (question: string, fallback?: string) => Promise<string>;
-
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 40) || "company";
 
-/** The questions, one after another; empty answers take the default shown. */
-export async function askStart(ask: Ask, print: (line: string) => void): Promise<StartAnswers> {
-  print("Let's set up your company. Press Enter to take the suggestion in brackets.\n");
-  const company = (await ask("What is your company called?", "My Studio")).trim();
-  const founder = (await ask("And your first name?", "Founder")).trim();
-  print("\nWhat kind of business is it?");
-  const names = Object.keys(TEMPLATES) as TemplateName[];
-  names.forEach((n, i) => print(`  ${i + 1}. ${TEMPLATES[n].label}`));
-  const pick = (await ask("Choose a number", "1")).trim();
-  const template = names[Math.max(0, Math.min(names.length - 1, (Number(pick) || 1) - 1))];
+/** Languages offered as a choice; any other can be typed. */
+const LANGUAGES = ["English", "Deutsch", "Español", "Français", "Italiano", "Português", "Nederlands"];
+const CUSTOMERS_OWN = "the language each customer writes in";
+
+/** What start knows about this Mac before asking: the user's first name, their language, the AI tools installed. */
+export interface StartGuesses {
+  founder?: string;
+  language?: string;
+  runtimes?: ("codex" | "claude" | "gemini")[];
+}
+
+/**
+ * The questions, one after another. Everything that can be chosen is a choice with a sensible one marked; free text
+ * is left for the name and for what the business is.
+ */
+export async function askStart(p: Prompter, print: (line: string) => void, guess: StartGuesses = {}): Promise<StartAnswers> {
+  print("Let's set up your company. Choose with the arrow keys and Enter; a few answers you type.\n");
+  const company = await p.text("What is your company called?", { example: "Northwind Studio" });
+  const founder = await p.text("Your first name?", { initial: guess.founder || undefined });
+
+  const template = await p.select("What kind of business is it?", (Object.keys(TEMPLATES) as TemplateName[])
+    .map((n) => ({ value: n, label: TEMPLATES[n].label })), "saas");
   let what = "";
   let who = "";
   let goal: string | undefined;
-  if (template === "own") goal = (await ask("What should the company achieve? One sentence", "Find the first paying customers for my idea")).trim();
+  if (template === "own") goal = await p.text("What should the company achieve? One sentence", { example: "find the first paying customers for my idea" });
   else {
-    what = (await ask(TEMPLATES[template].ask[0])).trim();
-    who = (await ask(TEMPLATES[template].ask[1])).trim();
+    const [[q1, e1], [q2, e2]] = TEMPLATES[template].ask;
+    what = await p.text(q1, { example: e1 });
+    who = await p.text(q2, { example: e2, optional: true });
   }
-  print("\nWhere does it stand?");
-  const stages = Object.keys(STAGES) as StageName[];
-  stages.forEach((n, i) => print(`  ${i + 1}. ${STAGES[n].label}`));
-  const where = (await ask("Choose a number", "2")).trim();
-  const stage = stages[Math.max(0, Math.min(stages.length - 1, (Number(where) || 2) - 1))];
-  const language = (await ask("Which language should the team write to you in?", "English")).trim();
-  const public_language = (await ask("And to customers and the public?", language)).trim();
-  const budget = Math.max(0, Number((await ask("Monthly budget in euros for tools and ads", "100")).replace(",", ".")) || 0);
-  const level = (await ask("How active should the team be: calm, active or full?", "active")).trim().toLowerCase();
-  const activity = (["calm", "active", "full"].includes(level) ? level : "active") as StartAnswers["activity"];
-  print("\nRules it must never break, one per line. An empty line ends the list.");
-  const rules: string[] = [];
-  for (;;) {
-    const r = (await ask(`Rule ${rules.length + 1}`, "")).trim();
-    if (!r) break;
-    rules.push(r);
-  }
-  const plan = (await ask("Which AI plan do you use: chatgpt (Codex), claude (Claude Code) or gemini (Gemini CLI)?", "chatgpt"))
-    .trim().toLowerCase();
-  const runtime = plan.includes("claude") ? "claude" : plan.includes("gemini") ? "gemini" : "codex";
-  const style = (await ask("How do you decide, in one sentence? (optional)", "")).trim();
-  return { company, founder, template, what, who, goal, stage, language, public_language, budget, activity, rules, runtime, style: style || undefined };
+  const stage = await p.select("Where does it stand?", (Object.keys(STAGES) as StageName[]).map((n) => ({ value: n, label: STAGES[n].label })), "launched");
+
+  const pickLanguage = async (question: string, first: { value: string; label: string }[], initial: string): Promise<string> => {
+    const choices = [...first, ...LANGUAGES.filter((l) => !first.some((f) => f.value === l)).map((l) => ({ value: l, label: l })),
+      { value: "other", label: "Another language …" }];
+    const pick = await p.select(question, choices, initial);
+    return pick === "other" ? p.text("Which language?") : pick;
+  };
+  const mine = guess.language && LANGUAGES.includes(guess.language) ? guess.language : "English";
+  const language = await pickLanguage("Which language should the team write to you in?", [], mine);
+  const same = `Same as with me (${language})`;
+  const publicPick = await pickLanguage("And to customers and the public?",
+    [{ value: language, label: same }, { value: CUSTOMERS_OWN, label: "The language each customer writes in" }], language);
+  const public_language = publicPick;
+
+  const budgetPick = await p.select("Monthly budget for tools and ads (the AI plan is extra)", [
+    { value: "0", label: "0 €", hint: "spends nothing" }, { value: "50", label: "50 €" }, { value: "100", label: "100 €" },
+    { value: "250", label: "250 €" }, { value: "500", label: "500 €" }, { value: "other", label: "Another amount …" }], "100");
+  const budget = budgetPick === "other"
+    ? Math.max(0, Number((await p.text("How many euros a month?", { example: "150" })).replace(",", ".")) || 0) : Number(budgetPick);
+
+  const preset = await p.select("How free should the team be?", [
+    { value: "careful", label: "Careful", hint: "mails, posts and the website wait for your yes; spends nothing; works calmly" },
+    { value: "balanced", label: "Balanced", hint: "mails and posts itself; first contacts, the website and spending ask you" },
+    { value: "free", label: "Free", hint: "does everything itself and works as much as it can" }], "balanced");
+  const activity = PRESETS[preset].activity as StartAnswers["activity"];
+
+  const never = await p.text("Anything the team must never do?", { optional: true });
+  const rules = never ? [never] : [];
+
+  const installed = guess.runtimes?.length ? guess.runtimes : (["codex", "claude", "gemini"] as const);
+  const runtimeChoices = ([["codex", "ChatGPT (Codex)"], ["claude", "Claude (Claude Code)"], ["gemini", "Google (Gemini CLI)"]] as const)
+    .filter(([v]) => installed.includes(v)).map(([value, label]) => ({ value, label }));
+  const runtime = runtimeChoices.length === 1 ? runtimeChoices[0].value
+    : await p.select("Which AI plan should the team use?", runtimeChoices, runtimeChoices[0].value);
+  if (runtimeChoices.length === 1) print(`AI plan: ${runtimeChoices[0].label}, the one installed on this Mac.`);
+  return { company, founder: founder || "Founder", template, what, who, goal, stage, language, public_language, budget, activity, preset, rules, runtime };
 }
 
 /** The goal sentence from the answers. */
@@ -210,7 +239,7 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
   }
   Object.assign(ceo, {
     studio: a.company, founder: a.founder, product: "", language: a.language, public_language: a.public_language || a.language,
-    activity: a.activity, runtime: a.runtime,
+    activity: a.activity, runtime: a.runtime, ...(a.preset ? { freedom: { ...PRESETS[a.preset].freedom } } : {}),
     work_folder: work, more_folders: [], test_keys: {},
     // none of the founder's own accounts until they connect one: all=true would hand over every connection of their Codex
     connections: { _note: "all=true: the same connections as in the founder's own Codex or Claude Code.", all: false, apps: {}, mcp: [], plugins: [] },

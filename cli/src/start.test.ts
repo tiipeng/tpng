@@ -7,6 +7,7 @@ import { machine, neighbours, placement, type Neighbour } from "./neighbours.js"
 import { toPlist } from "./plist.js";
 import { launchd } from "./services.js";
 import { askStart, goalOf, startCompany, type StartAnswers } from "./start.js";
+import { scriptedPrompter } from "./prompt.js";
 
 // A newcomer answers a few questions and gets a working company, without editing a single file.
 
@@ -84,18 +85,14 @@ describe("avs start", () => {
     expect(startCompany(home, answers)).toBeNull(); // an existing company stays as it is
   });
 
-  it("asks plain questions, takes the suggestions on Enter and reads an own goal", async () => {
-    const replies = ["My Lab", "Sam", "5", "Help three local cafés sell gift cards online", "1", "Deutsch", "English", "", "calm", "No ads", "",
-      "claude", ""];
-    const asked: string[] = [];
-    const a = await askStart(async (q, fallback = "") => {
-      asked.push(q);
-      return replies.shift() || fallback;
-    }, () => {});
+  it("asks with choices, takes the marked one on Enter and reads an own goal", async () => {
+    const p = scriptedPrompter(["My Lab", "Sam", "own", "Help three local cafés sell gift cards online", "idea", "Deutsch", "English", "",
+      "careful", "No ads", "claude"]);
+    const a = await askStart(p, () => {});
     expect(a).toMatchObject({ company: "My Lab", founder: "Sam", template: "own", stage: "idea", language: "Deutsch", public_language: "English",
-      budget: 100, activity: "calm", rules: ["No ads"], runtime: "claude" });
+      budget: 100, activity: "calm", preset: "careful", rules: ["No ads"], runtime: "claude" });
     expect(goalOf(a)).toBe("Help three local cafés sell gift cards online. First show it to the people it is for and collect sign-ups before the launch.");
-    expect(asked.some((q) => q.includes("What should the company achieve"))).toBe(true);
+    expect(p.asked.some((q) => q.includes("What should the company achieve"))).toBe(true);
     const home = join(root, "lab");
     startCompany(home, a);
     expect(existsSync(join(home, "config", "units", "sales.md"))).toBe(true);
@@ -103,19 +100,19 @@ describe("avs start", () => {
     expect(goal).toContain("| `waitlist_signups` |"); // before the launch it counts sign-ups, not sales
     expect(goal).not.toContain("paying_customers");
     expect(goal).toContain("write to customers and the public in English");
-    expect(json(join(home, "config", "ceo.json"))).toMatchObject({ language: "Deutsch", public_language: "English" });
+    expect(json(join(home, "config", "ceo.json"))).toMatchObject({ language: "Deutsch", public_language: "English", activity: "calm",
+      freedom: { mail: "ask", contact: "ask", post: "ask", publish: "ask", spend: "never" } });
   });
 
-  it("software asks about the software, with an example that is never taken as the answer", async () => {
-    const asked: string[] = [];
-    const replies = ["My Lab", "Sam", "3"];
-    const a = await askStart(async (q, fallback = "") => {
-      asked.push(q);
-      return replies.shift() || fallback;
-    }, () => {});
-    expect(a.template).toBe("saas");
-    expect(asked).toContain("What is the software, in a few words? (for example: an invoicing app)");
-    expect([a.what, a.who]).toEqual(["", ""]);
+  it("software asks about the software; what this Mac knows is suggested, and one installed AI is not asked for", async () => {
+    const p = scriptedPrompter(["My Lab", "", "saas"]);
+    const lines: string[] = [];
+    const a = await askStart(p, (l) => lines.push(l), { founder: "Sam", language: "Deutsch", runtimes: ["codex"] });
+    expect(a).toMatchObject({ founder: "Sam", template: "saas", stage: "launched", language: "Deutsch", public_language: "Deutsch",
+      budget: 100, preset: "balanced", activity: "active", rules: [], runtime: "codex" });
+    expect(p.asked).toContain("What is the software, in a few words?");
+    expect(p.asked.some((q) => q.includes("Which AI plan"))).toBe(false);
+    expect(lines.join("\n")).toContain("AI plan: ChatGPT (Codex), the one installed on this Mac.");
     expect(goalOf(a)).toBe("Build and sell a product for the people who need it.");
   });
 

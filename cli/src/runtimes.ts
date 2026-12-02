@@ -103,7 +103,14 @@ export async function checkRuntimes(runSmoke: boolean, print: (line: string) => 
     if (used.has(name) && !ready) ok = false;
     if (ready && runSmoke && (used.has(name) || c.runtimes?.[name]?.home)) {
       const started = Date.now();
+      // a real run takes a minute or more; in a terminal the seconds count, so nobody thinks it hangs
+      const live = print === console.log && process.stdout.isTTY;
+      const tick = live ? setInterval(() => process.stdout.write(`\r${"".padEnd(12)} check    running … ${Math.round((Date.now() - started) / 1000)}s `), 1000) : null;
       const [good, details] = await smoke(name);
+      if (tick) {
+        clearInterval(tick);
+        process.stdout.write("\r\x1b[2K");
+      }
       print(`${"".padEnd(12)} check ${(good ? "ok" : "FAILED").padEnd(8)} ${details} (${Math.round((Date.now() - started) / 1000)}s)`);
       ok = ok && good;
     }
