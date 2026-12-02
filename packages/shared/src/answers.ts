@@ -29,13 +29,13 @@ const founderTask = z.strictObject({
     + "at most three steps, prepared (texts to paste, files with their paths, where you left an open tab) and done_when (what "
     + "you will check). Ask once for all the work ahead needs there: a right or setting one key needs, its other keys will need "
     + "too (a test key's right also on the live key), so name every key or account in the same task, not one task per key. "
-    + "It waits in the Zentrale without a deadline; you are woken with the answer. Never for a yes, an approval "
+    + "It waits in HQ without a deadline; you are woken with the answer. Never for a yes, an approval "
     + "or a confirmation the browser asks for before a public post, reply or comment: the CEO gives those. Otherwise null.");
 export type FounderTaskAnswer = NonNullable<z.infer<typeof founderTask>>;
 
 export const ceoAnswer = z.strictObject({
   status: z.enum(["continue", "waiting", "night"]),
-  message: z.string().nullable().describe("Your news for the founder: it waits in the CEO chat of the Zentrale, on Telegram only "
+  message: z.string().nullable().describe("Your news for the founder: it waits in the CEO chat of HQ, on Telegram only "
     + "when the founder wrote to you. What the founder must answer or do goes into founder_task, which waits under \"For you\"."),
   attachments: z.array(z.string()),
   next_wake_up_hours: wakeUpHours,

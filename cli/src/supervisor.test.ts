@@ -50,7 +50,7 @@ describe("tpng serve", () => {
   };
   const names = () => started.map(([n]) => n);
 
-  it("keeps the company and the Zentrale alive, not more often than their throttle", () => {
+  it("keeps the company and HQ alive, not more often than their throttle", () => {
     const s = new Supervisor(["service", "hq"], () => undefined);
     s.tick();
     expect(names()).toEqual(["service", "hq"]);

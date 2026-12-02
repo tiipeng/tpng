@@ -7,7 +7,7 @@ product, review, finance, research) work on their own, in blocks, on the AI plan
 
 You set the goal, the budget, the limits and how free the team is: per kind of action (mails, first contacts, posts,
 putting the website live, spending money) it acts itself, asks you first or never does it, and a weekly token cap
-keeps the cost known. You never approve single work steps. You follow it in the Zentrale (a web app for phone and
+keeps the cost known. You never approve single work steps. You follow it in HQ (a web app for phone and
 desktop, also as an iPhone app), in a terminal console or on Telegram.
 
 ## Install
@@ -17,7 +17,7 @@ macOS with Node.js 22.12 or newer and git:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tiipeng/tpng/main/install.sh | sh
 tpng          # set up your company in the browser
-tpng demo     # first look at the Zentrale with an invented company, on http://127.0.0.1:8799
+tpng demo     # first look at HQ with an invented company, on http://127.0.0.1:8799
 ```
 
 The installer only puts the code in `~/.tpng/code`, builds it and adds the command `tpng` to `~/.local/bin`; run it
@@ -37,7 +37,7 @@ again to update. Read it first if you like: [install.sh](install.sh).
   cannot work.
 - **Within limits.** An oversight reads every tool call and stops forbidden ones (secrets, accounts, money beyond the
   budget); mail and posts go out only through the shell, with outreach rules; GOAL.md holds the founder's limits.
-- **Seeing everything.** The Zentrale (phone and desktop, installable) and the `tpng` console show the team, every
+- **Seeing everything.** HQ (phone and desktop, installable) and the `tpng` console show the team, every
   person's current work and recent blocks, projects, requests, knowledge, skills, routines, money and the shell.
 
 ## Your own company
@@ -47,7 +47,7 @@ Code or Gemini CLI.
 
 `tpng` opens the setup in your browser: a few questions (name, kind of business, where it stands, budget, how free
 the team is, AI plan), then the sign-in of your AI plan and the start. At the end the browser shows the company's
-Zentrale; later `tpng zentrale` opens it again and `tpng` is the console where you type to your CEO.
+HQ; later `tpng hq` opens it again and `tpng` is the console where you type to your CEO.
 
 The same in the terminal:
 
@@ -65,14 +65,14 @@ Step by step: [docs/getting-started.md](docs/getting-started.md). `tpng init` co
 for those who prefer to edit the files.
 
 Optional: a Telegram bot (the founder's chat with the CEO), a mailbox for the company, Postiz (Cloud or your own; `tpng setup postiz`) for social posts,
-Cloudflare for the Zentrale's and the projects' addresses. `tpng check` names what is missing and how to add it.
+Cloudflare for HQ's and the projects' addresses. `tpng check` names what is missing and how to add it.
 
 ## Layout
 
 | Where | What |
 |---|---|
-| `server/` | the company: scheduler, CEO, units, oversight, board, maintenance, the Zentrale's API |
-| `ui/` | the Zentrale (React) |
+| `server/` | the company: scheduler, CEO, units, oversight, board, maintenance, HQ's API |
+| `ui/` | HQ (React) |
 | `cli/` | `tpng`: the console and its commands, setup, check, services, migration, demo |
 | `packages/` | shared schemas, core (paths, config, files), runtimes, Telegram, mail, hosting, social, backup, tools |
 | `example/` | the invented Example Studio; the tests and `tpng demo` use it |

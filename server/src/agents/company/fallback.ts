@@ -76,7 +76,7 @@ export function noteFallback(active: boolean, preferred: string, runtime: string
   else inform(text);
 }
 
-/** For the Zentrale and the console: is the fallback on, and which runtime could take over. */
+/** For HQ and the console: is the fallback on, and which runtime could take over. */
 export function fallbackView(c: Partial<CeoConfig>): { on: boolean; active: boolean; ready: string[] } {
   return { on: fallbackOn(c), active: Boolean(readJson<{ active?: boolean }>(file(), {}).active),
     ready: (Object.keys(RUNTIMES) as Name[]).filter((n) => RUNTIMES[n].ready(c)[0]).map((n) => RUNTIMES[n].title) };

@@ -422,7 +422,7 @@ export async function maintenanceMain(): Promise<void> {
   if (answer.repaired?.length) parts.push(`Repaired: ${answer.repaired.join("; ")}.${fresh}`);
   if (answer.for_founder?.length) parts.push(`For you: ${answer.for_founder.join("; ")}`);
   if (!parts.length) return;
-  // something for the founder to do comes on Telegram; a repair alone is an update in the Zentrale
+  // something for the founder to do comes on Telegram; a repair alone is an update in HQ
   if (answer.for_founder?.length) notify("Maintenance round: " + parts.join(" "), "you");
   else inform("Maintenance round: " + parts.join(" "));
 }

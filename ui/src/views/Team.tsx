@@ -1,14 +1,15 @@
 import { t } from "../i18n.js";
-import { Avatar, Empty, ExpandRow, LongText, Picture, Runs, isOpen, LEVELS, Row, RuntimeRows, Section, Segmented, Stepper, TextSheet, Toggle } from "../parts.js";
+import { Avatar, Empty, ExpandRow, Icon, ICONS, LongText, Runs, isOpen, LEVELS, Row, RuntimeRows, Section, Segmented, Stepper, TextSheet, Toggle } from "../parts.js";
 import { useEffect, useState } from "react";
 import { threadOf } from "../api.js";
 import { useUi } from "../state.js";
 import { Board, Chat, KnowledgeArea, PublishedArea } from "./TeamAreas.js";
-import { working } from "./Today.js";
+import { working } from "./Decisions.js";
 import { buildLine } from "../text.js";
-import type { Person, Thread, UnitFile } from "../types.js";
+import type { Person, Task, Thread, UnitFile } from "../types.js";
 
-// Team: everyone with their file, the tasks, the company channel and what was published.
+// Team answers: who does what. A card per person, the board, the company channel, knowledge and what was published;
+// a person's own page with their work, their look and voice and how they work.
 
 const inner = { background: "var(--bg)" };
 
@@ -91,7 +92,7 @@ function WeeklyGoal({ a }: { a: UnitFile }) {
             <textarea id="goaltext" placeholder={t("What should be reached this week")} value={editing.goal}
               onChange={(e) => setSheet({ ...editing, goal: e.target.value })} />
             <label className="lbl" htmlFor="goalmeasure">{t("Measured by")}</label>
-            <textarea id="goalmeasure" placeholder={t("Done when, for example: one idea in the Zentrale")} value={editing.measured_by}
+            <textarea id="goalmeasure" placeholder={t("Done when, for example: one idea in HQ")} value={editing.measured_by}
               onChange={(e) => setSheet({ ...editing, measured_by: e.target.value })} />
             <div className="row">
               <span className="lbl" style={{ flex: 1 }}>{t("{name} starts on it right away; the CEO keeps it for this week.", { name: a.name })}</span>
@@ -148,105 +149,6 @@ function Name({ a }: { a: UnitFile }) {
         <button type="button" className="textbtn" onClick={() => setEdit(null)}>{t("Cancel")}</button>
       </div>
     </form>
-  );
-}
-
-function PersonnelFile({ p }: { p: Person }) {
-  const { situation: L, files, loadFile, post, go, open, sheet, setSheet, openFile } = useUi();
-  if (p.id === "ceo") {
-    const s = L.settings;
-    return (
-      <section className="card">
-        <div className="who"><Avatar p={p} small /><div><b>CEO</b><p className="lbl">{t("Strategy, handbook, lessons and your profile")}</p></div></div>
-        <LookAndVoice who="CEO" picture={s.ceo_picture} tone={s.ceo_tone} put={(data) => post("/setting", { unit: "ceo", ...data })} />
-        <button className="textbtn" onClick={() => go("ceo")}>{t("To the CEO's files")}</button>
-      </section>
-    );
-  }
-  const a = files[p.id] as UnitFile | undefined;
-  if (!a) return <section className="card"><p className="lbl">{t("Loading …")}</p></section>;
-  const put = async (data: Record<string, unknown>) => {
-    await post("/setting", { unit: a.id, ...data });
-    await loadFile(a.id, true);
-  };
-  const s = a.settings;
-  return (
-    <section className="card dossier">
-      <div className="head">
-        <Avatar p={p} />
-        <Name a={a} />
-        <span className="lbl">{a.active ? t("on duty") : t("off")}</span>
-        <Toggle on={a.active} label={t("{name} on duty", { name: a.name })} onClick={() => put({ what: "active", value: !a.active })} />
-      </div>
-      <LookAndVoice who={a.name} picture={s.picture} tone={s.tone} put={put} />
-      <div className="list" style={inner}>
-        <RuntimeRows e={s} apply={put} />
-        <Row label={t("Reasoning effort")}><Segmented options={LEVELS} value={s.reasoning} put={(w) => put({ what: "reasoning", value: w })} /></Row>
-        <Row label={t("Block at most")}><Stepper value={s.block_minutes} suffix="min" step={15} min={15} max={180} put={(w) => put({ what: "block_minutes", value: w })} /></Row>
-        <Row label={t("Pauses from quota")}><Stepper value={s.quota_stop} suffix="%" step={10} min={10} max={100} put={(w) => put({ what: "quota_stop", value: w })} /></Row>
-        <Row label={t("Works")}>
-          <select aria-label={t("Works")} value={s.wake} onChange={(ev) => put({ what: "wake", value: ev.target.value })}>
-            {WAKE.map(([v, name]) => <option key={v} value={v}>{t(name)}</option>)}
-          </select>
-        </Row>
-        <Row label={t("At most a day")}>
-          <Stepper value={s.minutes_per_day} suffix="min" zero={t("no limit")} step={30} min={0} max={1440}
-            put={(w) => put({ what: "minutes_per_day", value: w || null })} />
-        </Row>
-        <Row label={t("Fresh conversation from")}>
-          <Stepper value={s.conversation_k} suffix="k" zero={t("like the company")} step={10} min={0} max={500}
-            put={(w) => put({ what: "conversation_tokens", value: w || null })} />
-        </Row>
-      </div>
-      <WeeklyGoal a={a} />
-      <ThreadView id={a.id} />
-      <Runs id={a.id} />
-      {p.build && (
-        <div className="list" style={inner}>
-          <Row label={buildLine(p.build)}>{p.build.file && <button className="dlink" onClick={() => openFile(p.build!.file!)}>{t("Build plan")}</button>}</Row>
-        </div>
-      )}
-      <div className="sect">
-        <div className="sh"><h2 className="h2" style={{ fontSize: 17 }}>{t("Delivered recently")}</h2></div>
-        <div className="list" style={inner}>
-          {a.results.length ? a.results.map((e, i) => <div className="kv" key={i}><span><LongText text={e.what} title={a.name + " · " + e.t} lines={3} /></span>
-            <span style={{ whiteSpace: "nowrap" }}>{e.t}</span></div>)
-            : <Empty>{t("Nothing evidenced delivered yet")}</Empty>}
-        </div>
-      </div>
-      <div className="sect">
-        <div className="sh"><h2 className="h2" style={{ fontSize: 17 }}>{t("Accesses")}</h2><span className="lbl">{t("{n} on", { n: a.accesses.filter((z) => z.to).length })}</span></div>
-        <div className="list" style={inner}>
-          {a.accesses.map((z) => (
-            <Row key={z.name} label={<>{z.name}{z.fixed && <span className="lbl">{" · " + t("fixed")}</span>}</>}>
-              <Toggle on={z.to} label={t("Access {name}", { name: z.name })} disabled={z.fixed} onClick={() => put({ what: "access", connection: z.name, value: !z.to })} />
-            </Row>
-          ))}
-        </div>
-      </div>
-      {a.role && (
-        <div className="list" style={inner}>
-          <ExpandRow id={"role-" + a.id}><span className="lit"><b>{t("Role")}</b><span>{t("What {name} does and how", { name: a.name })}</span></span></ExpandRow>
-          {open["role-" + a.id] && (isOpen(sheet, "role", a.id) ? (
-            <TextSheet save={async (sh) => {
-              const ok = await post("/text", { what: "role", unit: a.id, text: sh.text });
-              if (ok) await loadFile(a.id, true);
-              return ok;
-            }} />
-          ) : <>
-            <div className="docbox"><LongText text={a.role} title={t("Role of {name}", { name: a.name })} lines={8} /></div>
-            {a.role_raw && (
-              <div className="docbtn">
-                <button className="textbtn" onClick={() => setSheet({ kind: "role", id: a.id, text: a.role_raw ?? "", label: t("Role of {name}", { name: a.name }), lang: true })}>
-                  {t("Change role")}
-                </button>
-              </div>
-            )}
-          </>)}
-        </div>
-      )}
-      <RemoveRole a={a} />
-    </section>
   );
 }
 
@@ -341,20 +243,196 @@ function NewRoleSheet() {
 
 const ROLE_FIELDS: [string, string][] = [["mails", "May send mails"], ["posts", "May draft posts"], ["website", "May publish the website"]];
 
-const AREAS: [string, string][] = [["board", "Board"], ["channel", "Channel"], ["knowledge", "Knowledge"], ["published", "Published"]];
+const AREAS: [string, string][] = [["people", "People"], ["board", "Board"], ["channel", "Channel"], ["knowledge", "Knowledge"], ["published", "Published"]];
 
 function remembered(): string {
   try {
-    return localStorage.getItem("team-area") ?? "board";
+    const a = localStorage.getItem("team-area") ?? "people";
+    return AREAS.some(([k]) => k === a) ? a : "people";
   } catch {
-    return "board";
+    return "people";
   }
 }
 
+/** A person at a glance: picture, role, what they do now, what they did today and what comes next. */
+function PersonCard({ p, task }: { p: Person; task: Task | undefined }) {
+  const { situation: L, openPerson, go } = useUi();
+  const live = p.working && !L.paused;
+  const today = task?.delivered?.[0]?.what;
+  const next = task?.next.points[0];
+  return (
+    <button className={"card pcard2" + (live ? " live" : "") + (p.active ? "" : " off")} onClick={() => (p.id === "ceo" ? go("ceo") : openPerson(p.id))}>
+      <div className="pctop">
+        <Avatar p={p} />
+        <div className="pcname">
+          <b>{p.name}</b>
+          <span className="lbl">{t(p.title)}</span>
+          <span className={"pcstate" + (live ? " go" : "")}><i />{!p.active ? t("off") : task ? t(task.now.text) : ""}</span>
+        </div>
+      </div>
+      {p.active && (today || next || task?.order) && (
+        <dl className="pcdl">
+          {(today || task?.order) && <><dt>{today ? t("Today") : t("Order")}</dt><dd>{today ?? task?.order?.text}</dd></>}
+          {next && <><dt>{t("Next")}</dt><dd>{next}</dd></>}
+        </dl>
+      )}
+    </button>
+  );
+}
+
+function People() {
+  const { situation: L, sheet, setSheet } = useUi();
+  const tasks = new Map(L.tasks.map((x) => [x.id, x]));
+  return (
+    <div className="pgrid2">
+      {L.team.map((p) => <PersonCard key={p.id} p={p} task={tasks.get(p.id)} />)}
+      {sheet?.kind === "newrole" ? <NewRoleSheet /> : (
+        <button className="addcard" onClick={() => setSheet({ kind: "newrole", id: "new", title: "", person: "", text: "", fields: [] })}>
+          <span className="addic"><Icon d={ICONS.plus} /></span>
+          <b>{t("Add a person")}</b>
+          <span className="lbl">{t("A role, a picture and how they write")}</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A person's own page: their work, their look and voice, and how they work. */
+function PersonPage({ p }: { p: Person }) {
+  const { situation: L, files, loadFile, post, go, openFile, open, sheet, setSheet } = useUi();
+  const [tab, setTab] = useState("overview");
+  const task = L.tasks.find((x) => x.id === p.id);
+  const live = p.working && !L.paused;
+  if (p.id === "ceo") {
+    const s = L.settings;
+    return (
+      <>
+        <nav className="crumbs" aria-label={t("Breadcrumb")}><button onClick={() => go("team")}>{t("Team")}</button><span aria-hidden="true">/</span><b>CEO</b></nav>
+        <section className="card hero">
+          <Avatar p={p} />
+          <div className="herotext"><h1>CEO</h1><span className="lbl">{t("Strategy, handbook, lessons and your profile")}</span></div>
+          <button className="pillbtn" onClick={() => go("ceo")}>{t("To the conversation")}</button>
+        </section>
+        <section className="card"><LookAndVoice who="CEO" picture={s.ceo_picture} tone={s.ceo_tone} put={(data) => post("/setting", { unit: "ceo", ...data })} /></section>
+      </>
+    );
+  }
+  const a = files[p.id] as UnitFile | undefined;
+  const put = async (data: Record<string, unknown>) => {
+    await post("/setting", { unit: p.id, ...data });
+    await loadFile(p.id, true);
+  };
+  return (
+    <>
+      <nav className="crumbs" aria-label={t("Breadcrumb")}><button onClick={() => go("team")}>{t("Team")}</button><span aria-hidden="true">/</span><b>{p.name}</b></nav>
+      <section className={"card hero" + (live ? " live" : "")}>
+        <Avatar p={p} />
+        <div className="herotext">
+          {a ? <Name a={a} /> : <h1>{p.name}</h1>}
+          <span className={"pcstate" + (live ? " go" : "")}><i />{task ? t(task.now.text) : ""}</span>
+        </div>
+        {a && (
+          <div className="heroside">
+            <span className="lbl">{a.active ? t("on duty") : t("off")}</span>
+            <Toggle on={a.active} label={t("{name} on duty", { name: a.name })} onClick={() => void put({ what: "active", value: !a.active })} />
+          </div>
+        )}
+      </section>
+      <nav className="tabs2" aria-label={t("{name}'s page", { name: p.name })}>
+        {([["overview", "Overview"], ["look", "Look and voice"], ["how", "How {name} works"]] as [string, string][]).map(([k, label]) => (
+          <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => setTab(k)}>{t(label, { name: p.name })}</button>
+        ))}
+      </nav>
+      {!a ? <p className="lbl">{t("Loading …")}</p> : tab === "overview" ? (
+        <div className="split">
+          <div className="main2">
+            <ThreadView id={a.id} />
+            <div className="sect">
+              <div className="sh"><h2 className="h2">{t("Delivered recently")}</h2></div>
+              <div className="list">
+                {a.results.length ? a.results.map((e, i) => <div className="kv" key={i}><span><LongText text={e.what} title={a.name + " · " + e.t} lines={3} /></span>
+                  <span style={{ whiteSpace: "nowrap" }}>{e.t}</span></div>)
+                  : <Empty>{t("Nothing evidenced delivered yet")}</Empty>}
+              </div>
+            </div>
+          </div>
+          <div className="aside2">
+            <WeeklyGoal a={a} />
+            {p.build && (
+              <div className="list">
+                <Row label={buildLine(p.build)}>{p.build.file && <button className="dlink" onClick={() => openFile(p.build!.file!)}>{t("Build plan")}</button>}</Row>
+              </div>
+            )}
+            <Runs id={a.id} />
+          </div>
+        </div>
+      ) : tab === "look" ? (
+        <section className="card"><LookAndVoice who={a.name} picture={a.settings.picture} tone={a.settings.tone} put={put} /></section>
+      ) : (
+        <>
+          <Section title="AI and working time">
+            <div className="list">
+              <RuntimeRows e={a.settings} apply={put} />
+              <Row label={t("Reasoning effort")}><Segmented options={LEVELS} value={a.settings.reasoning} put={(w) => put({ what: "reasoning", value: w })} /></Row>
+              <Row label={t("Block at most")}><Stepper value={a.settings.block_minutes} suffix="min" step={15} min={15} max={180} put={(w) => put({ what: "block_minutes", value: w })} /></Row>
+              <Row label={t("Pauses from quota")}><Stepper value={a.settings.quota_stop} suffix="%" step={10} min={10} max={100} put={(w) => put({ what: "quota_stop", value: w })} /></Row>
+              <Row label={t("Works")}>
+                <select aria-label={t("Works")} value={a.settings.wake} onChange={(ev) => put({ what: "wake", value: ev.target.value })}>
+                  {WAKE.map(([v, name]) => <option key={v} value={v}>{t(name)}</option>)}
+                </select>
+              </Row>
+              <Row label={t("At most a day")}>
+                <Stepper value={a.settings.minutes_per_day} suffix="min" zero={t("no limit")} step={30} min={0} max={1440}
+                  put={(w) => put({ what: "minutes_per_day", value: w || null })} />
+              </Row>
+              <Row label={t("Fresh conversation from")}>
+                <Stepper value={a.settings.conversation_k} suffix="k" zero={t("like the company")} step={10} min={0} max={500}
+                  put={(w) => put({ what: "conversation_tokens", value: w || null })} />
+              </Row>
+            </div>
+          </Section>
+          <Section title="Accesses" label={t("{n} on", { n: a.accesses.filter((z) => z.to).length })}>
+            <div className="list">
+              {a.accesses.map((z) => (
+                <Row key={z.name} label={<>{z.name}{z.fixed && <span className="lbl">{" · " + t("fixed")}</span>}</>}>
+                  <Toggle on={z.to} label={t("Access {name}", { name: z.name })} disabled={z.fixed} onClick={() => put({ what: "access", connection: z.name, value: !z.to })} />
+                </Row>
+              ))}
+            </div>
+          </Section>
+          {a.role && (
+            <div className="list">
+              <ExpandRow id={"role-" + a.id}><span className="lit"><b>{t("Role")}</b><span>{t("What {name} does and how", { name: a.name })}</span></span></ExpandRow>
+              {open["role-" + a.id] && (isOpen(sheet, "role", a.id) ? (
+                <TextSheet save={async (sh) => {
+                  const ok = await post("/text", { what: "role", unit: a.id, text: sh.text });
+                  if (ok) await loadFile(a.id, true);
+                  return ok;
+                }} />
+              ) : <>
+                <div className="docbox"><LongText text={a.role} title={t("Role of {name}", { name: a.name })} lines={8} /></div>
+                {a.role_raw && (
+                  <div className="docbtn">
+                    <button className="textbtn" onClick={() => setSheet({ kind: "role", id: a.id, text: a.role_raw ?? "", label: t("Role of {name}", { name: a.name }), lang: true })}>
+                      {t("Change role")}
+                    </button>
+                  </div>
+                )}
+              </>)}
+            </div>
+          )}
+          <RemoveRole a={a} />
+        </>
+      )}
+    </>
+  );
+}
+
 export function Team() {
-  const { situation: L, sel, choose, sheet, setSheet } = useUi();
+  const { situation: L, sel } = useUi();
   const person = L.team.find((p) => p.id === sel);
   const [area, setArea] = useState(remembered);
+  if (person) return <PersonPage p={person} />;
   const show = (a: string) => {
     setArea(a);
     try {
@@ -363,52 +441,29 @@ export function Team() {
       // the area is only a convenience
     }
   };
-  // the area stays when the founder picks another person; only "everyone" leaves a person's file
-  const pick = (id: string | null) => {
-    choose(id);
-    if (!id && area === "file") show("board");
-  };
-  const current = area === "file" && !person ? "board" : area;
-  const areas: [string, string][] = person ? [["file", person.id === "ceo" ? "CEO" : person.name], ...AREAS] : AREAS;
+  const active = L.team.filter((p) => p.active).length;
   return (
     <>
-      <div>
-        <h1 className="h1">{t("Team")}</h1>
-        <p className="date">{working(L.team.filter((p) => p.working).length) + " · " + t("{n} in the team", { n: L.team.filter((p) => p.active).length })}</p>
-      </div>
-      <Picture key={L.paused ? "night" : "day"} src={"/images/office-" + (L.paused ? "night" : "day") + ".jpg"} alt={t("The office")}
-        wrap={(img) => <figure className="scene">{img}</figure>} />
-      <div className="prow" role="group" aria-label={t("Show one person")}>
-        <button className={"pchip" + (person ? "" : " on")} aria-pressed={!person} onClick={() => pick(null)}>
-          <span className="allbtn">{t("All")}</span>{t("Everyone")}
-        </button>
-        {L.team.map((p) => (
-          <button key={p.id} className={"pchip" + (sel === p.id ? " on" : "") + (p.active ? "" : " off")} aria-pressed={sel === p.id}
-            onClick={() => pick(sel === p.id ? null : p.id)}>
-            <Avatar p={p} />
-            {p.name}
-          </button>
-        ))}
-      </div>
-      <nav className="areas" aria-label={t("Team areas")}>
-        {areas.map(([k, label]) => (
-          <button key={k} className={current === k ? "on" : ""} aria-pressed={current === k} onClick={() => show(k)}>
-            {t(label)}
-            {k === "channel" && <span className="n">{L.channel.length}</span>}
-            {k === "knowledge" && <span className="n">{L.knowledge.filter((x) => !/^readme\.md$/i.test(x.name)).length}</span>}
-            {k === "published" && <span className="n">{L.posts.length}</span>}
-          </button>
-        ))}
-      </nav>
-      {!person && (sheet?.kind === "newrole" ? <NewRoleSheet /> : (
-        <button className="li" style={{ color: "var(--blue)" }}
-          onClick={() => setSheet({ kind: "newrole", id: "new", title: "", person: "", text: "", fields: [] })}>{t("Add a role")}</button>
-      ))}
-      {current === "file" && person && <PersonnelFile p={person} />}
-      {current === "board" && <Board sel={person} />}
-      {current === "channel" && <Chat sel={person} />}
-      {current === "knowledge" && <><KnowledgeArea sel={person} /><Skills /></>}
-      {current === "published" && <PublishedArea />}
+      <header className="pagehead">
+        <div>
+          <p className="eyebrow">{t("{n} in the team", { n: active }) + " · " + working(L.team.filter((p) => p.working).length)}</p>
+          <h1 className="h1">{t("Team")}</h1>
+        </div>
+        <nav className="seg2" aria-label={t("Team areas")}>
+          {AREAS.map(([k, label]) => (
+            <button key={k} className={area === k ? "on" : ""} aria-pressed={area === k} onClick={() => show(k)}>
+              {t(label)}
+              {k === "channel" && L.channel.length > 0 && <span className="n">{L.channel.length}</span>}
+              {k === "published" && L.posts.length > 0 && <span className="n">{L.posts.length}</span>}
+            </button>
+          ))}
+        </nav>
+      </header>
+      {area === "people" && <People />}
+      {area === "board" && <Board sel={undefined} />}
+      {area === "channel" && <Chat sel={undefined} />}
+      {area === "knowledge" && <><KnowledgeArea sel={undefined} /><Skills /></>}
+      {area === "published" && <PublishedArea />}
     </>
   );
 }

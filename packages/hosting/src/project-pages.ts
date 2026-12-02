@@ -8,14 +8,14 @@ import { companyProjects } from "./projects.js";
 /**
  * Own address per product: every project the company creates is reachable right away at https://<folder name>.<domain>.
  * Only what is committed in the project under public/ is served; index.html is the start page. One service for all
- * projects, behind the Zentrale's tunnel (wildcard *.domain). If a project has a server.json in its last commit, the
+ * projects, behind HQ's tunnel (wildcard *.domain). If a project has a server.json in its last commit, the
  * address belongs to its server; this service passes every request on to it. Old addresses are redirected according
  * to "redirects" in instance.json (old-name -> new-name).
  */
 
 export const PUBLIC_FOLDER = "public";
 const AT_MOST = 20 * 1024 * 1024;
-/** New addresses point to the same target as the Zentrale (its host from hq_url in instance.json), that is its tunnel. */
+/** New addresses point to the same target as HQ (its host from hq_url in instance.json), that is its tunnel. */
 const templateHost = (domain: string): string => (instance.values.hq_url ? new URL(instance.values.hq_url).hostname : `hq.${domain}`);
 const HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
   "transfer-encoding", "upgrade", "content-length"]);
@@ -42,7 +42,7 @@ export const cloudflare: CloudflareApi = async (method, path, data) => {
 type Rows = Record<string, unknown>[];
 const result = (r: Record<string, unknown>) => (r.result ?? []) as Rows;
 
-/** Creates name.<domain> in DNS with the same target as the Zentrale; true if the entry exists afterwards. */
+/** Creates name.<domain> in DNS with the same target as HQ; true if the entry exists afterwards. */
 export async function createDns(name: string, api: CloudflareApi = cloudflare): Promise<boolean> {
   const domain = instance.domain;
   const zone = result(await api("GET", `/zones?name=${domain}`))[0].id as string;

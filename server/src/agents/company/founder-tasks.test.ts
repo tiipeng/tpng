@@ -12,7 +12,7 @@ import { readInbox } from "../units/messages.js";
 import { settings, unitState } from "../units/settings.js";
 import { askFounder, founderTasks, openFounderTasks } from "./founder-tasks.js";
 
-// A step only the founder can do waits prepared in the Zentrale, without a deadline; the answer wakes the agent.
+// A step only the founder can do waits prepared in HQ, without a deadline; the answer wakes the agent.
 
 let t: TestCompany;
 beforeEach(() => {
@@ -87,7 +87,7 @@ describe("tasks for the founder", () => {
     expect(openFounderTasks()).toEqual([]);
   });
 
-  it("done in the Zentrale closes the task and wakes the unit to check it; a question keeps it open", () => {
+  it("done in HQ closes the task and wakes the unit to check it; a question keeps it open", () => {
     askFounder("sales", "Lena (Sales)", task());
     const id = openFounderTasks()[0].id;
     expect(done({ title: "Publish the marketplace listing", task: id, question: true, text: "Which tab?" })).toBe(true);

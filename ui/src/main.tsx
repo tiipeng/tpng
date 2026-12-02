@@ -4,7 +4,7 @@ import { App } from "./App.js";
 import { Setup, setupState, setupTexts } from "./views/Setup.js";
 import "./styles.css";
 
-// The same page is the company's Zentrale and, while there is no company yet, its setup (tpng opens it).
+// The same page is the company's HQ and, while there is no company yet, its setup (tpng opens it).
 const root = createRoot(document.getElementById("root")!);
 void setupState().then((s) => {
   if (s) setupTexts(s);

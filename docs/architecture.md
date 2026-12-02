@@ -36,7 +36,7 @@ company finds them.
   to a request it opened for its order keeps the order open and is woken by the answer; only other obstacles wake the CEO.
 - **Conversation length** (`server/src/agents/company/conversation.ts`): a resumed conversation sends its whole history
   with every model call, so cost per step grows with it. When a block's calls carried more than `conversation_tokens` on
-  average (ceo.json for everyone, 80k by default, a role's own value in its config, 0 for never; both in the Zentrale),
+  average (ceo.json for everyone, 80k by default, a role's own value in its config, 0 for never; both in HQ),
   the next block is told it is the conversation's last and writes down what it needs; the block after starts fresh.
 - **Build loop** (`server/src/agents/buildplan.ts`): `docs/STORIES.md` in the project drives engineering story by story;
   review checks every milestone, at most twice (whether a review is done the shell reads in the plan itself): the second round records only what stops a customer and puts the rest
@@ -58,7 +58,7 @@ company finds them.
 (`server/src/scheduler/rules.ts`) every few seconds whether someone is up. Per role there is one ordered list of named
 rules; the first rule that returns an occasion wins, a rule can also say "not now". A new occasion is a new rule in the
 right place. `state/PAUSE` stops everything; at night only urgent things run. The founder sets how busy the company is
-(`activity` in `config/ceo.json`, in the Zentrale under Means, `server/src/agents/company/activity.ts`): agents with a
+(`activity` in `config/ceo.json`, in HQ under Settings, `server/src/agents/company/activity.ts`): agents with a
 wake-up call choose their pause after a block themselves ("calm"), or work again at the latest two hours ("active") or
 half an hour ("full") after it. A new mail to the studio address wakes one unit only, the first active one by
 priority with the company mailbox; the others read it in their next block and leave reporting it to that one. A restart after a build goes through `tpng restart`
@@ -67,11 +67,11 @@ A restart from outside could cut off a block that began a moment after the check
 
 Short network gaps (Telegram, the mailboxes) are logged only once they last ten minutes (`outage` in
 `packages/core/src/log.ts`). The nightly backup packs the block logs of every month that ended more than 30 days ago into
-`logs/archive/<month>.tar.gz` and drops folders of an earlier layout from its copy; the Zentrale's certificate stays out.
+`logs/archive/<month>.tar.gz` and drops folders of an earlier layout from its copy; HQ's certificate stays out.
 
 Beside the blocks the units' loop writes a sign of life, keeps the history of `config/` in git, runs the watchdog for
 open orders that do not move and for projects nobody moves (being built without a commit for two days, or for sale
-without an open plan step; it wakes the CEO once per stretch and the Zentrale shows it), and the curator for learned skills. The watch service (`server/src/oversight/liveness.ts`,
+without an open plan step; it wakes the CEO once per stretch and HQ shows it), and the curator for learned skills. The watch service (`server/src/oversight/liveness.ts`,
 no AI) restarts a hanging service, reports failing blocks and wakes the CEO when the whole company has been quiet for a
 day.
 
@@ -90,16 +90,16 @@ day.
    The founder sets the company's freedom per kind of outward action (`freedom` in ceo.json: mail, contact, post,
    publish, spend; each "self", "ask" or "never", `server/src/agents/company/freedom.ts`). A first contact is held by
    the stricter of mail and contact. Presets (careful, balanced, free) set freedom and activity at once. An action that has to ask waits as an
-   approval under "For you" in the Zentrale and on Telegram ("yes f3"); the shell carries it out only after the yes.
+   approval under "For you" in HQ and on Telegram ("yes f3"); the shell carries it out only after the yes.
    Money is spent by the agents themselves, so for it the setting is a rule they are told. `token_cap_week` caps the
    tokens of the last seven days; once reached no block starts (`server/src/agents/company/token-cap.ts`).
-   The founder adds and removes roles in the Zentrale (`newRole`, `retireRole` in `server/src/hq/edits.ts`): a new role
+   The founder adds and removes roles in HQ (`newRole`, `retireRole` in `server/src/hq/edits.ts`): a new role
    gets a role file, works in an own rhythm with a weekly goal; a removed one is marked `retired` and keeps its memory.
    Per role the founder sets runtime, model, reasoning, block length, how it wakes and its minutes a day.
    A step only the founder can do goes two ways: live help at the Mac through a private link that expires after 15
    minutes (`server/src/agents/company/handoff.ts`), or a prepared task without a deadline
    (`server/src/agents/company/founder-tasks.ts`): the agent does everything else first and hands over the link, at most
-   three steps, what it prepared and how it will check the result. The task waits in the Zentrale under "For you"; the
+   three steps, what it prepared and how it will check the result. The task waits in HQ under "For you"; the
    founder's answer wakes the agent, which checks the result itself. A live link the founder did not take within
    its 15 minutes becomes such a task. Every task names the product it serves (its project folder name) or
    "company": a product gets one task at most, and one company task is open at a time, so a way that needs the
@@ -116,7 +116,7 @@ day.
 | What | Where |
 |---|---|
 | Shell code | `server/src`, `packages/*/src`, `cli/src`; tests next to the code |
-| The Zentrale | `ui/` (React), served with its API by `server/src/hq/` |
+| HQ | `ui/` (React), served with its API by `server/src/hq/`: six views, each answering one question (Home: what matters today and what needs me; CEO; Team with a page per person; Work: projects and ideas; Money: budget, AI and sales; Settings: freedom, AI, rhythm, keys, limits); ⌘K searches views, people and projects and writes to the CEO |
 | Binding to person, machine, accounts | `config/instance.json` |
 | Fresh stylesheets and scripts on the website | `staging()` in `packages/hosting/src/website.ts` sets every local `.css`/`.js` link in the published pages to `?v=` plus a hash of its content, so a long asset cache never keeps an old copy; the work folder stays unchanged |
 | The website's live team line | `GET /public/team` behind the tunnel, only with `public_team: true` in `config/website.json`: name, role, since when someone works (ISO time) and why as a category (`cause`: mail, founder, ceo, colleague or own; `from`: the team member it came from), no text; open to the website's domain; `paused` says the founder paused the company |
@@ -125,14 +125,14 @@ day.
 | Old website domains | `old_domains` in `config/website.json`: every request to an old domain (and its www) redirects at the edge, before the cache, to `domain` with path and query kept |
 | The website's waiting list | `POST /public/waitlist` behind the tunnel, only with a `waitlist` block in `config/website.json` (product name, confirmation mail per language with `{link}`, confirmed page per language): a form post from the website's own domain with address, consent, language and campaign source; the shell sends one confirmation mail and lists the address only after `GET /public/waitlist/confirm?t=…` (double opt-in), then tells the founder. Limits per visitor, per address and per hour; unconfirmed addresses go after 30 days (`server/src/hq/waitlist.ts`, list in `state/waitlist.json`) |
 | Retired project addresses | `redirects` in `instance.json` maps a project's subdomain to another project, or with a path such as `"/"` to that page of the main website, so a stopped product's address does not end in an error |
-| The Zentrale's words in the founder's language | shipped per language in `server/src/hq/locales/` (German today), chosen by `language` in `config/ceo.json`; `config/zentrale-texts.json` (`{locale, texts: {English: own}}`) changes or adds words; otherwise the Zentrale is English |
+| HQ's words in the founder's language | shipped per language in `server/src/hq/locales/` (German today), chosen by `language` in `config/ceo.json`; `config/zentrale-texts.json` (`{locale, texts: {English: own}}`) changes or adds words; otherwise HQ is English |
 | Prohibitions and reporting duties | `config/oversight.json` |
 | Goal, limits, budget | `config/GOAL.md` |
 | Team, runtimes, models | `config/ceo.json`; roles in `config/units/` |
 | The shell's state | `state/` (CEO, units, orders, requests, routines, ideas, ledger, mailbox) |
 | Logs and blocks | `logs/` |
-| Token use | Zentrale → Usage (`server/src/hq/usage.ts`): each block's own use from its `outcome.json` (Codex counts per thread cumulatively, so the difference to the thread's previous reading), by person, project (the company project its events name most), day and largest block; maintenance and the founder's own sessions are not counted |
-| Credentials | macOS keychain `avs-<name>` (another start with `keychain_prefix` in `config/instance.json`), only through `packages/core/src/credentials.ts`; agents never get them; the founder can paste one under Means → Keys in the Zentrale (`server/src/hq/keys.ts`), optionally assigned to a project (`project_secrets`); a key the company already uses for one project the CEO gives to another itself (`project_keys` in its answer; it sees the names and what a `server.json` lacks, never a value); `test_keys` in `config/ceo.json` reach the CEO and units with `test_keys` as environment variables, and one with `paid: true` costs real money: the shell passes it only while GOAL.md names a monthly budget (`N € a month`, also `N € im Monat`) that this month's reported expenses have not used up (`server/src/agents/ceo/means.ts`); the same holds for the Codex apps in `paid_apps` (name → app id): outside the budget the shell switches them off for every agent, also with `all` connections (`connections.blocked`) |
+| Token use | HQ → Usage (`server/src/hq/usage.ts`): each block's own use from its `outcome.json` (Codex counts per thread cumulatively, so the difference to the thread's previous reading), by person, project (the company project its events name most), day and largest block; maintenance and the founder's own sessions are not counted |
+| Credentials | macOS keychain `avs-<name>` (another start with `keychain_prefix` in `config/instance.json`), only through `packages/core/src/credentials.ts`; agents never get them; the founder can paste one under Settings → Keys and accounts in HQ (`server/src/hq/keys.ts`), optionally assigned to a project (`project_secrets`); a key the company already uses for one project the CEO gives to another itself (`project_keys` in its answer; it sees the names and what a `server.json` lacks, never a value); `test_keys` in `config/ceo.json` reach the CEO and units with `test_keys` as environment variables, and one with `paid: true` costs real money: the shell passes it only while GOAL.md names a monthly budget (`N € a month`, also `N € im Monat`) that this month's reported expenses have not used up (`server/src/agents/ceo/means.ts`); the same holds for the Codex apps in `paid_apps` (name → app id): outside the budget the shell switches them off for every agent, also with `all` connections (`connections.blocked`) |
 
 ## Interfaces
 
@@ -141,8 +141,8 @@ the company's own accounts (Threads, Facebook, Instagram, TikTok, YouTube; an MP
 TikTok and YouTube take only videos; `packages/social/src/index.ts`). Postiz is on this Mac or Postiz Cloud
 (`postiz` in instance.json, set up with `tpng setup postiz`); the shell keeps an hourly budget of calls, reads the
 channel list at most every ten minutes and the company accounts' numbers once a day (`server/src/agents/company/social.ts`:
-weekly report, the agents that post, and the metrics `postiz_metrics` in instance.json names, which the CEO then cannot set). The founder makes a connected channel the company's account in the Zentrale;
-other connected accounts are never used, project pages under `https://<project>.<domain>`, the Zentrale behind a Cloudflare tunnel or in the founder's Tailscale
+weekly report, the agents that post, and the metrics `postiz_metrics` in instance.json names, which the CEO then cannot set). The founder makes a connected channel the company's account in HQ;
+other connected accounts are never used, project pages under `https://<project>.<domain>`, HQ behind a Cloudflare tunnel or in the founder's Tailscale
 network (`hq_access: "tailscale"`; with `hq_lan: true` also in the local network, with the password),
 Codex connections (for example Stripe or Outlook) under oversight.
 
@@ -176,7 +176,7 @@ shell itself wakes the next one at every handoff; the founder only presses "run"
 
 Every project has a phase the shell derives itself: building (brief, build plan, build, review, acceptance) or selling
 (accepted and for sale). The project overview (`projectStatuses` in `products.ts`) is in the CEO's block, in the block of
-every unit with a strand, in the Zentrale and in `tpng projects`: per project its phase and progress, and once it sells
+every unit with a strand, in HQ and in `tpng projects`: per project its phase and progress, and once it sells
 its page, its visits of the last seven days from Cloudflare (HTML requests, bots included, read hourly), its sales
 through its payment link, the posts that name its page, whether the homepage links it and whether its page, or a page
 it links, shows a way to pay (a checkout, a payment link or an order page, read hourly; if not, since when). When a product has been for
@@ -226,8 +226,8 @@ reopens the saved draft in a second block of the same order and checks how the u
 
 ## Setting up
 
-The iPhone app (`apps/ios/`, SwiftUI) shows a company's Zentrale full screen: the founder pastes the sign-in link from
-`/zentrale`, the app keeps only the address and stays signed in with the Zentrale's cookie, and handles what a browser
+The iPhone app (`apps/ios/`, SwiftUI) shows a company's HQ full screen: the founder pastes the sign-in link from
+`/hq`, the app keeps only the address and stays signed in with HQ's cookie, and handles what a browser
 tab cannot (connect screen, unreachable Mac, links to other sites in Safari). See `apps/ios/README.md`.
 
 `tpng init` creates a company from the example, `tpng setup` signs in the runtimes, `tpng check` names what is missing,
@@ -236,7 +236,7 @@ the earlier Python shell to today's names.
 
 A second company on the same Mac is a second installation (its own root and `AVS_HOME`) that runs from the same code.
 In its `config/instance.json` it names its own `service_prefix` (launchd labels), `keychain_prefix` (keychain entries:
-its own bot, mail keys and Zentrale sign-in), `ports` (`hq`, `hq_tailnet`, `project_pages`, `project_servers_from`;
+its own bot, mail keys and HQ sign-in), `ports` (`hq`, `hq_tailnet`, `project_pages`, `project_servers_from`;
 defaults 8790, 8790, 8793, 8800), `backup_branch` and, behind Cloudflare, `hq_tunnel.config`. `tpng start` finds the
 other installations through their launchd files and sets these itself where the defaults are taken (`cli/src/neighbours.ts`).
 `tpng services --install` never replaces a launchd file that runs another company.
@@ -251,10 +251,10 @@ folders, and nothing goes back.
 Off a Mac (a Linux server, a container) the same code runs without launchd and keychain. `tpng serve` keeps the
 services under one foreground process (`cli/src/supervisor.ts`): kept-alive ones restart after their throttle, the watch
 runs on its interval, the backup at its time of day, each writes its own log, and `state/supervisor.json` tells the watch
-and the Zentrale what runs (`serviceControl` in `packages/core/src/services.ts`; on a Mac it asks launchd). Secrets are
+and HQ what runs (`serviceControl` in `packages/core/src/services.ts`; on a Mac it asks launchd). Secrets are
 then one file per entry, mode 0600, in `secrets/` under the installation root (`TPNG_SECRETS=files`, folder
 `TPNG_SECRETS_DIR`); `tpng key <name>` stores one typed hidden or piped in, and every agent's sandbox denies that folder.
-The `Dockerfile` builds that version: the installation in the volume `/data`, the Zentrale on port 8790
+The `Dockerfile` builds that version: the installation in the volume `/data`, HQ on port 8790
 (`TPNG_HQ_HOST=0.0.0.0` inside the container, so the port mapping decides who reaches it), `tpng serve` as its command
 and waiting until `tpng start` made a company. Codex limits each agent to its folders with bubblewrap, which needs user
 namespaces: the host must allow them (Debian 12 does; on Ubuntu 24.04 `kernel.apparmor_restrict_unprivileged_userns=0`),

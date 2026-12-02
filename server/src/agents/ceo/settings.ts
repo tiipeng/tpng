@@ -89,7 +89,7 @@ export function todayCounts(st: CeoState): NonNullable<CeoState["day"]> {
 
 /** A message to the founder; a failure is logged, never thrown. */
 export const messenger = {
-  /** The Zentrale's address for the end of a message, or null; tests and installations without one leave it out. */
+  /** HQ's address for the end of a message, or null; tests and installations without one leave it out. */
   zentrale: (): string | null => null,
   notify(text: string): void {
     try {
@@ -105,7 +105,7 @@ export const messenger = {
 
 /**
  * What reaches the founder on Telegram: only what they must do or decide, what is finished for good, and what is
- * broken. Everything else is an update in the Zentrale (inform). Both land in the updates, so nothing is lost.
+ * broken. Everything else is an update in HQ (inform). Both land in the updates, so nothing is lost.
  */
 export type NoticeKind = "you" | "decide" | "done" | "problem" | "report";
 const HEADS: Record<NoticeKind, string> = { you: "For you", decide: "Decision", done: "Done", problem: "Problem", report: "Your week" };
@@ -126,7 +126,7 @@ export function notify(text: string, kind: NoticeKind = "you"): void {
   messenger.notify(`${HEADS[kind]}: ${text}${link ? `\n\n${link}` : ""}`);
 }
 
-/** For the Zentrale only: the founder sees it in the updates, Telegram stays quiet. */
+/** For HQ only: the founder sees it in the updates, Telegram stays quiet. */
 export function inform(text: string): void {
   record(text, "info");
 }

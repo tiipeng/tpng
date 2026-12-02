@@ -77,7 +77,7 @@ export const ceoConfig = z.looseObject({
   /** The CEO's picture from the team gallery and how the CEO writes, like a unit's picture and tone. */
   picture: z.string().optional(),
   tone: z.string().optional(),
-  /** The Zentrale's own language, chosen by the founder; without it the Zentrale follows language. */
+  /** HQ's own language, chosen by the founder; without it HQ follows language. */
   zentrale_language: z.string().optional(),
   /** The language of what the public reads (website, posts, mails to people outside); default the same as language. */
   public_language: z.string().optional(),
@@ -149,7 +149,7 @@ export const instanceConfig = z.looseObject({
   service_prefix: z.string(),
   /**
    * The start of this installation's keychain entries (default "avs-"). A second installation on the same Mac needs its
-   * own, or both would share the bot, the mail keys and the Zentrale's sign-in.
+   * own, or both would share the bot, the mail keys and HQ's sign-in.
    */
   keychain_prefix: z.string().regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*-$/).optional(),
   /** This installation's ports where they differ from the defaults (a second installation on the same Mac). */
@@ -215,9 +215,9 @@ export const websiteConfig = z.looseObject({
   do_not_publish: z.array(z.string()),
   allowed_endings: z.array(z.string()),
   allowed_files_without_ending: z.array(z.string()).optional(),
-  /** The website may read who in the team works right now from the Zentrale (names and roles only). */
+  /** The website may read who in the team works right now from HQ (names and roles only). */
   public_team: z.boolean().optional(),
-  /** The website may read the company's numbers from the Zentrale: counts and sums since it started, nothing about a person. */
+  /** The website may read the company's numbers from HQ: counts and sums since it started, nothing about a person. */
   public_numbers: z.boolean().optional(),
   /**
    * The website's waiting list: visitors leave an address, confirm it from a mail, and the founder hears of each one.

@@ -32,7 +32,7 @@ const MODEL_PLAN_TEXT: Record<string, string> = {
 };
 
 /**
- * The founder's switches and texts from the Zentrale: always one field or one passage, the rest of a file stays
+ * The founder's switches and texts from HQ: always one field or one passage, the rest of a file stays
  * character for character as it is, and the CEO (or the unit) learns about every change.
  */
 
@@ -124,8 +124,8 @@ const number = (value: Json, lower: number, upper: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && lower <= value && value <= upper;
 
 function forInformation(text: string): void {
-  deliver("shell", "ceo", `For your information: ${text} (founder in the Zentrale)`);
-  keepConfigHistory(`Founder in the Zentrale: ${text}`.slice(0, 200));
+  deliver("shell", "ceo", `For your information: ${text} (founder in HQ)`);
+  keepConfigHistory(`Founder in HQ: ${text}`.slice(0, 200));
 }
 
 const UNIT_SWITCHES: Record<string, [(v: Json) => boolean, (who: string, v: Json) => string]> = {
@@ -145,7 +145,7 @@ const LEVEL_TEXT = (founder: string): Record<Level, string> => ({ self: "the com
 
 export type SwitchData = Record<string, Json> & { what?: Json; value?: Json; unit?: Json };
 
-/** A switch from the Zentrale. Returns null if the value is not allowed. */
+/** A switch from HQ. Returns null if the value is not allowed. */
 export async function setSwitch(data: SwitchData): Promise<true | null> {
   const { what, value } = data;
   const [, bs] = unitSettingsOf();
@@ -192,7 +192,7 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
         + ACTIONS.map((k) => `${ACTION_NAMES[k].toLowerCase()}: ${levels[p.freedom[k]]}`).join("; ") + ".");
     }
   } else if (what === "picture" && typeof value === "string" && pictures().includes(value) && (unit || data.unit === "ceo")) {
-    if (addField(cfg, unit ? ["units", unit, "picture"] : ["picture"], value)) keepConfigHistory(`Founder in the Zentrale: picture of ${unit ?? "the CEO"}: ${value}`);
+    if (addField(cfg, unit ? ["units", unit, "picture"] : ["picture"], value)) keepConfigHistory(`Founder in HQ: picture of ${unit ?? "the CEO"}: ${value}`);
   } else if (what === "tone" && typeof value === "string" && value.length <= 300 && (unit || data.unit === "ceo")) {
     const who = unit ? label(bs[unit]) : "The CEO";
     if (addField(cfg, unit ? ["units", unit, "tone"] : ["tone"], value.trim())) {
@@ -204,11 +204,11 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
     }
   } else if (what === "zentrale_language" && typeof value === "string" && ZENTRALE_LANGUAGES.includes(value)) {
     // only the founder's view changes; the team keeps writing in its own language
-    if (addField(cfg, ["zentrale_language"], value)) keepConfigHistory(`Founder in the Zentrale: Zentrale in ${value}`);
+    if (addField(cfg, ["zentrale_language"], value)) keepConfigHistory(`Founder in HQ: HQ in ${value}`);
   } else if (what === "weekly_report" && typeof value === "boolean") {
-    if (addField(cfg, ["weekly_report"], value)) keepConfigHistory(`Founder in the Zentrale: weekly report ${value ? "on" : "off"}`);
+    if (addField(cfg, ["weekly_report"], value)) keepConfigHistory(`Founder in HQ: weekly report ${value ? "on" : "off"}`);
   } else if ((what === "weekly_report_day" && number(value, 0, 6)) || (what === "weekly_report_hour" && number(value, 0, 23))) {
-    if (addField(cfg, [what], value)) keepConfigHistory(`Founder in the Zentrale: ${what} ${value}`);
+    if (addField(cfg, [what], value)) keepConfigHistory(`Founder in HQ: ${what} ${value}`);
   } else if (what === "token_cap_week" && number(value, 0, 100_000)) {
     // in millions; 0 means no cap
     if (addField(cfg, ["token_cap_week"], value ? (value as number) * 1_000_000 : null)) {
@@ -396,7 +396,7 @@ export function setDeadline(data: Record<string, Json>): true | null {
   const lines = [...text.matchAll(new RegExp(`^- (?:Bis|By) ${escape(oldText)}:.*$`, "gm"))];
   if (lines.length === 1) {
     const m = lines[0];
-    const line = m[0].replace(oldText, strftime(fresh, "%d.%m.%Y")) + ` Moved from ${strftime(old, "%d.%m.")} on ${strftime(unitNow(), "%d.%m.%Y")} in the Zentrale.`;
+    const line = m[0].replace(oldText, strftime(fresh, "%d.%m.%Y")) + ` Moved from ${strftime(old, "%d.%m.")} on ${strftime(unitNow(), "%d.%m.%Y")} in HQ.`;
     replaceFile(ceoFiles.goal, text.slice(0, m.index) + line + text.slice((m.index ?? 0) + m[0].length));
   }
   forInformation(`Deadline "${list[nr].what}" is now ${strftime(fresh, "%d.%m.%Y")} instead of ${oldText}.`);
@@ -480,7 +480,7 @@ export function setAccess(name: string, connection: string, to: boolean): true |
   const all = accesses();
   const own = (all[name] ??= {});
   if (to === connection in own) return true;
-  if (to) own[connection] = { kind, value, reason: "given by the founder in the Zentrale", since: isoLocal(unitNow()) };
+  if (to) own[connection] = { kind, value, reason: "given by the founder in HQ", since: isoLocal(unitNow()) };
   else delete own[connection];
   writeJson(join(home(), "accesses.json"), all);
   const hint = kind === "mailbox" ? " From now on new mail to the studio address appears in your block, and a new mail wakes you. Replies are written by the CEO." : "";
@@ -525,7 +525,7 @@ export function renamePerson(data: Record<string, Json>, images: string): true |
     if (old && existsSync(from) && !existsSync(to)) renameSync(from, to);
   }
   const was = `${old || unit} (${v.title ?? unit})`;
-  deliver("shell", unit, `${config().founder} renamed you in the Zentrale: you are now called ${name}, no longer ${old || unit}. `
+  deliver("shell", unit, `${config().founder} renamed you in HQ: you are now called ${name}, no longer ${old || unit}. `
     + "Use the new name from now on, also when you sign; your role, memory and work stay as they are.");
   for (const n of Object.keys(bs)) {
     if (n !== unit && bs[n].active) deliver("shell", n, `${was} is now called ${name}. Address them as ${name}; messages to ${old || unit} still arrive.`);
@@ -594,7 +594,7 @@ export function done(data: Record<string, Json>): boolean {
   }
   const via = data.via === "cli" ? "cli" : "zentrale";
   toCeo(parts.join("\n"), via);
-  checkOff(title, `${no ? "not possible" : "done"} (${strftime(unitNow(), "%d.%m.%Y")}, ${config().founder || "Founder"} ${via === "cli" ? "in the terminal" : "in the Zentrale"})`);
+  checkOff(title, `${no ? "not possible" : "done"} (${strftime(unitNow(), "%d.%m.%Y")}, ${config().founder || "Founder"} ${via === "cli" ? "in the terminal" : "in HQ"})`);
   return true;
 }
 

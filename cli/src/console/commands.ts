@@ -26,13 +26,13 @@ import { checkMachine } from "../machine.js";
 import { checkRuntimes } from "../runtimes.js";
 import { define, helpText, type Ctx } from "./registry.js";
 
-/** Every command of the founder: company, their work, settings, tools, info. Same functions as the Zentrale. */
+/** Every command of the founder: company, their work, settings, tools, info. Same functions as HQ. */
 
 type Row = Record<string, unknown>;
 const S = () => situation() as Record<string, never>;
 const str = (v: unknown) => String(v ?? "");
 
-/** Values as the Zentrale sends them: on/off as yes/no, digits as numbers. */
+/** Values as HQ sends them: on/off as yes/no, digits as numbers. */
 export function value(text: string): string | number | boolean | null {
   if (["on", "yes", "true"].includes(text)) return true;
   if (["off", "no", "false"].includes(text)) return false;
@@ -317,7 +317,7 @@ define({ name: "config", group: "Settings", usage: "config", help: "all settings
   return 0;
 } });
 
-define({ name: "set", group: "Settings", usage: "set <what> <value> [--unit <person>]", help: "any switch of the Zentrale", run(a, ctx) {
+define({ name: "set", group: "Settings", usage: "set <what> <value> [--unit <person>]", help: "any switch of HQ", run(a, ctx) {
   const i = a.indexOf("--unit");
   const unit = i >= 0 ? who(a[i + 1]) : null;
   const [what, raw] = i >= 0 ? [...a.slice(0, i), ...a.slice(i + 2)] : a;
@@ -389,7 +389,7 @@ define({ name: "deadline", group: "Settings", usage: "deadline <nr> <YYYY-MM-DD>
   return ok ? 0 : 1;
 } });
 
-/** Opens a text in the editor and saves it through the function the Zentrale uses. */
+/** Opens a text in the editor and saves it through the function HQ uses. */
 async function editText(ctx: Ctx, path: string, name: string, save: (text: string) => true | null): Promise<number> {
   const before = existsSync(path) ? raw(path) : "";
   if (before === null) {
@@ -591,17 +591,21 @@ define({ name: "doctor", group: "Info", usage: "doctor", help: "checks tools, fo
   return missing || !ok ? 1 : 0;
 } });
 
-define({ name: "zentrale", group: "Info", usage: "zentrale", help: "opens the Zentrale in this Mac's browser, signed in", run(_a, ctx) {
+/** Opens HQ in this Mac's browser, signed in; "zentrale" is its earlier name. */
+function openHq(ctx: { print: (line: string) => void }): number {
   if (hqAccess() === "tailscale") {
     ctx.print(hqLinkText());
     return 0;
   }
   // the sign-in link of this installation, only to the browser of this Mac; it is never printed unless it cannot open
   const url = `http://127.0.0.1:${hqSettings.port}/signin?t=${encodeURIComponent(hqKey.key())}`;
-  if (spawnSync("open", [url]).status === 0) ctx.print("The Zentrale opens in your browser, signed in on this Mac.");
+  if (spawnSync("open", [url]).status === 0) ctx.print("HQ opens in your browser, signed in on this Mac.");
   else ctx.print(`Open this link in a browser on this Mac (it signs you in; don't pass it on):\n${url}`);
   return 0;
-} });
+}
+
+define({ name: "hq", group: "Info", usage: "hq", help: "opens HQ in this Mac's browser, signed in", run: (_a, ctx) => openHq(ctx) });
+define({ name: "zentrale", group: "Info", usage: "zentrale", help: "the same as hq", run: (_a, ctx) => openHq(ctx) });
 
 define({ name: "version", group: "Info", usage: "version", help: "the version of tpng", run(_a, ctx) {
   const r = spawnSync("git", ["-C", paths.code, "log", "-1", "--format=%h %cd %s", "--date=format:%Y-%m-%d %H:%M"], { encoding: "utf8" });

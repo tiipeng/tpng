@@ -12,7 +12,7 @@ import { DOES } from "./start.js";
 
 /**
  * The CEO's welcome: when the founder has signed in the AI, the CEO writes a few personal lines and introduces each
- * person of the team, in the founder's language. The Zentrale shows it on its first opening; the greeting is also the
+ * person of the team, in the founder's language. HQ shows it on its first opening; the greeting is also the
  * first message in the chat with the CEO. If the run does not work, a prepared welcome stands in, so it is never empty.
  */
 
@@ -60,7 +60,7 @@ function prompt(): string {
   const c = config();
   const goal = existsSync(ceoFiles.goal) ? readFileSync(ceoFiles.goal, "utf8").split("\n## Metrics")[0] : "";
   const team = people().map((p) => `- ${p.unit}: ${p.person} (${p.title}), ${DOES[p.unit] ?? ""}`).join("\n");
-  return `You are the CEO of ${c.studio}, a company of AI agents that works for ${c.founder}. ${c.founder} has just set the company up and is about to open its Zentrale for the first time. Write in ${c.language ?? "English"}.
+  return `You are the CEO of ${c.studio}, a company of AI agents that works for ${c.founder}. ${c.founder} has just set the company up and is about to open its HQ for the first time. Write in ${c.language ?? "English"}.
 
 What ${c.founder} told you about the business, and the goal:
 ${goal}

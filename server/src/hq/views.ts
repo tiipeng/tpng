@@ -40,7 +40,7 @@ import { activity } from "../agents/company/activity.js";
 import { projectFolders } from "./intake.js";
 import { brief, dayTime, firstSentence, jsonlTail, LINK, long, short } from "./text.js";
 
-/** What the Zentrale shows: read only, from the same files the agents and the bot use. */
+/** What HQ shows: read only, from the same files the agents and the bot use. */
 
 export const hqFiles = {
   /** The company's own images of its people and office; without them the page shows initials. */
@@ -82,7 +82,7 @@ function fileRoots(): Record<string, string> {
 }
 
 /**
- * A company file to read in the Zentrale: an absolute path or a short path like units/finance/X.md. Only text from the
+ * A company file to read in HQ: an absolute path or a short path like units/finance/X.md. Only text from the
  * folders of the CEO, the units and the projects, no hidden files; keys are masked.
  */
 export function readFile(ref: unknown): { name: string; text: string } | null {
@@ -205,12 +205,12 @@ function ceoPlan(name: string): { done: number; total: number; up_now: string | 
     up_now: next ? short(next.what, 90) : null };
 }
 
-/** The Zentrale's words that come with AVS, per language as founders name it in ceo.json (language). */
+/** HQ's words that come with AVS, per language as founders name it in ceo.json (language). */
 const SHIPPED: [RegExp, string, Record<string, string>][] = [[/^(de|deu|ger|german|deutsch)\b/i, "de-DE", de]];
 
 /**
- * The Zentrale's words in the founder's language: those AVS ships for it (ceo.json, language), with
- * config/zentrale-texts.json ({locale, texts: {English: own}}) changing or adding words. Otherwise the Zentrale stays English.
+ * HQ's words in the founder's language: those AVS ships for it (ceo.json, language), with
+ * config/zentrale-texts.json ({locale, texts: {English: own}}) changing or adding words. Otherwise HQ stays English.
  */
 export function zentraleTexts(): { locale?: string; texts?: Record<string, string> } | null {
   const own = readJson<{ locale?: string; texts?: Record<string, string> } | null>(join(paths.config, "zentrale-texts.json"), null);
@@ -226,7 +226,7 @@ export function zentraleTexts(): { locale?: string; texts?: Record<string, strin
   return { locale: own?.locale ?? shipped.locale, texts: { ...shipped.texts, ...(own?.texts ?? {}) } };
 }
 
-/** The languages the Zentrale and the setup can be shown in: English and every language whose words come with AVS. */
+/** The languages HQ and the setup can be shown in: English and every language whose words come with AVS. */
 export const ZENTRALE_LANGUAGES = ["English", "Deutsch"];
 
 /** The words AVS ships for a language as founders name it ("Deutsch", "German"), or null when it stays English. */
@@ -259,7 +259,7 @@ export function salesView(n = 12): Record<string, unknown> {
 }
 
 /** The image of a person is named like them (alex.jpg); whoever has none gets their initials. */
-/** The pictures of the team gallery that come with the Zentrale (ui/public/assets/team, served from the build), by name. */
+/** The pictures of the team gallery that come with HQ (ui/public/assets/team, served from the build), by name. */
 export function pictures(): string[] {
   const dir = join(paths.code, "ui", "public", "assets", "team");
   return existsSync(dir) ? readdirSync(dir).filter((f) => /^[a-z-]+\.jpg$/.test(f)).map((f) => f.slice(0, -4)).sort() : [];
@@ -324,7 +324,7 @@ function causeOf(b: { occasion?: string; messages?: { source: string }[] } | nul
 /**
  * The team as the public website may show it, live: name, role, whether and since when (ISO time with offset)
  * someone works, and why as a category (cause, from). No free text,
- * no orders, no results: this is the only part of the Zentrale outside the founder's access.
+ * no orders, no results: this is the only part of HQ outside the founder's access.
  */
 export function publicTeam(): { team: PublicMember[]; paused: boolean } {
   const [, bs] = unitSettingsOf();
@@ -704,13 +704,13 @@ export function settingsView(): Record<string, unknown> {
       to: code in to })) };
 }
 
-/** The CEO's welcome (written at the setup), for the Zentrale's first opening; null for a company without one. */
+/** The CEO's welcome (written at the setup), for HQ's first opening; null for a company without one. */
 export function welcomeView(): { greeting: string; intros: Record<string, string>; seen: boolean } | null {
   const w = readJson<{ greeting?: string; intros?: Record<string, string>; seen?: boolean } | null>(join(paths.state, "welcome.json"), null);
   return w?.greeting ? { greeting: w.greeting, intros: w.intros ?? {}, seen: Boolean(w.seen) } : null;
 }
 
-/** The founder has seen the welcome; the Zentrale opens normally from now on. */
+/** The founder has seen the welcome; HQ opens normally from now on. */
 export function welcomeSeen(): boolean {
   const file = join(paths.state, "welcome.json");
   const w = readJson<Record<string, unknown> | null>(file, null);
@@ -727,7 +727,7 @@ export function situation(): Record<string, unknown> {
     source: m.source === "ceo" ? "ceo" : "you", t: (m.time ?? "").slice(11, 16), day: (m.time ?? "").slice(0, 10), text: long(m.text) }));
   const lastCeo = [...chat].reverse().find((m) => m.source === "ceo");
   return {
-    now: isoLocal(unitNow(), "minutes"), studio: config().studio ?? "", paused: existsSync(join(paths.state, "PAUSE")),
+    now: isoLocal(unitNow(), "minutes"), studio: config().studio ?? "", founder: config().founder ?? "", paused: existsSync(join(paths.state, "PAUSE")),
     signed_out: noneSignedIn(config()),
     welcome: welcomeView(),
     numbers: { reached: (z.person ?? 0) + (z.public ?? 0), replies: z.reply ?? 0, payments: metrics.paying_customers?.value ?? 0,
@@ -778,7 +778,7 @@ export function roleFile(whoId: string): Record<string, unknown> | null {
     weekly_goal: v.self_directed ? weeklyGoalView(whoId) : null };
 }
 
-/** A self-directed unit's weekly goal for the Zentrale: what, measured by, since, who set it, and whether it is old. */
+/** A self-directed unit's weekly goal for HQ: what, measured by, since, who set it, and whether it is old. */
 function weeklyGoalView(whoId: string): Record<string, unknown> {
   const w = weeklyGoal(whoId);
   if (!w.goal) return { goal: null, measured_by: null, since: null, by: null, old: false };
@@ -901,7 +901,7 @@ export function runsView(who: string, n = 15): Record<string, unknown>[] | null 
   });
 }
 
-/** The routines the CEO set, for the Zentrale. */
+/** The routines the CEO set, for HQ. */
 export function routinesView(): Record<string, unknown>[] {
   const [, bs] = unitSettingsOf();
   return Object.entries(allRoutines()).map(([id, r]) => ({ id, unit: r.unit, name: bs[r.unit]?.person ?? r.unit, when: r.when, text: long(r.text),

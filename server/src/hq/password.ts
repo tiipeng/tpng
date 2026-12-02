@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { credentials, paths, readJson, writeJson } from "@avs/core";
 
 /**
- * The Zentrale's password for this Mac itself (the founder's other devices come in through Tailscale). Only a scrypt
+ * HQ's password for this Mac itself (the founder's other devices come in through Tailscale). Only a scrypt
  * fingerprint is kept, in the keychain, which agents cannot use. Five wrong tries lock it for fifteen minutes. A
  * session is a random token in the cookie; only its hash is kept, so reading the state gives nobody a session.
  */
@@ -87,16 +87,16 @@ export function setPassword(password: string): boolean {
 }
 
 export const LOGIN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Zentrale</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F5F5F7;color:#1D1D1F;
+<title>HQ</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F5F5F7;color:#1D1D1F;
 font:15px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}form{width:min(360px,calc(100% - 32px));display:flex;flex-direction:column;gap:12px}
 h1{font-size:28px;margin:0}p{margin:0;color:#6E6E73}input{font:inherit;font-size:16px;padding:12px 14px;border:0;border-radius:12px;background:#fff}
 button{font:inherit;font-weight:600;padding:12px;border:0;border-radius:999px;background:#0066CC;color:#fff}#msg{color:#FF3B30;min-height:1.4em}</style>
-</head><body><form id="f"><h1>Zentrale</h1><p>Here the Zentrale asks for its password.</p>
+</head><body><form id="f"><h1>HQ</h1><p>Here HQ asks for its password.</p>
 <input type="password" id="pw" autocomplete="current-password" placeholder="Password" required autofocus>
 <button type="submit">Sign in</button><p id="msg"></p></form><script>
 document.getElementById('f').onsubmit = async (e) => {
   e.preventDefault();
-  const r = await fetch('/login', { method: 'POST', headers: { 'X-Zentrale': '1', 'Content-Type': 'application/json' },
+  const r = await fetch('/login', { method: 'POST', headers: { 'X-HQ': '1', 'Content-Type': 'application/json' },
     body: JSON.stringify({ password: document.getElementById('pw').value }) });
   if (r.ok) { location.href = '/'; return; }
   document.getElementById('msg').textContent = await r.text();

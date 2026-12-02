@@ -9,7 +9,7 @@ import { hqApp } from "./app.js";
 import { hqKey } from "./auth.js";
 import { assignCompanyKey, keychain, keyLines, keyProjects, keysText, storeKey } from "./keys.js";
 
-// Keys from the Zentrale: into the keychain through standard input, assigned to a project, never shown again.
+// Keys from HQ: into the keychain through standard input, assigned to a project, never shown again.
 
 let t: TestCompany;
 let stored: Record<string, string>;
@@ -47,7 +47,7 @@ afterEach(() => {
   t.restore();
 });
 
-describe("keys from the Zentrale", () => {
+describe("keys from HQ", () => {
   it("stores the key, assigns it to the project, restarts the project servers and shows only names", async () => {
     expect(storeKey({ service: "avs-helper-live", value: " sk_live_x\"y ", project: "invoice-helper", key: "checkout-live" })).toBe(true);
     expect(stored["avs-helper-live"]).toBe('sk_live_x"y');
@@ -77,9 +77,9 @@ describe("keys from the Zentrale", () => {
     expect(instance.values.project_secrets).toEqual({});
   });
 
-  it("refuses other programs' entries, the Zentrale's own, empty or multi-line keys and unknown projects", () => {
+  it("refuses other programs' entries, HQ's own, empty or multi-line keys and unknown projects", () => {
     expect(storeKey({ service: "login-google", value: "x" })).toContain("must start with avs-");
-    expect(storeKey({ service: "avs-hq-password", value: "x" })).toContain("belongs to the Zentrale");
+    expect(storeKey({ service: "avs-hq-password", value: "x" })).toContain("belongs to HQ");
     expect(storeKey({ service: "avs-a1", value: "  " })).toContain("empty");
     expect(storeKey({ service: "avs-a1", value: "a\nb" })).toContain("one line");
     expect(storeKey({ service: "avs-a1", value: "x", project: "nothing", key: "k" })).toContain("no such project");
@@ -92,7 +92,7 @@ describe("keys from the Zentrale", () => {
   it("a second installation on the Mac keeps to its own keychain names", async () => {
     instance.values = { ...instance.values, keychain_prefix: "avsfilm-" };
     expect(storeKey({ service: "avs-stripe-read", value: "x" }), "the first company's entry").toContain("must start with avsfilm-");
-    expect(storeKey({ service: "avsfilm-hq", value: "x" })).toContain("belongs to the Zentrale");
+    expect(storeKey({ service: "avsfilm-hq", value: "x" })).toContain("belongs to HQ");
     expect(storeKey({ service: "avsfilm-stripe-read", value: "rk_x" })).toBe(true);
     expect(Object.keys(stored)).toEqual(["avsfilm-stripe-read"]);
     const signIn = await hqApp().request("/signin?t=secret-123");

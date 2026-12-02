@@ -8,6 +8,13 @@ import type { Run, RuntimeChoice } from "./types.js";
 // Small building blocks shared by the screens.
 
 export const ICONS = {
+  home: "M3.5 10.5L12 3.5l8.5 7M5.5 9.5V20h13V9.5M10 20v-5.5h4V20",
+  work: "M12 3.5l8.5 4.7L12 13 3.5 8.2zM3.5 12.8L12 17.6l8.5-4.8",
+  money: "M3.5 6.5h17v12h-17zM3.5 10.5h17M15.5 15h2.5",
+  settings: "M4 7h9M17 7h3M15 5a2 2 0 1 0 0 4a2 2 0 0 0 0-4M4 17h3M11 17h9M9 15a2 2 0 1 0 0 4a2 2 0 0 0 0-4",
+  search: "M10.5 4.5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M15 15l5 5",
+  plus: "M12 5v14M5 12h14",
+  check: "M5 12.5l4.5 4.5L19 7.5",
   today: "M4 13h4v7H4zM10 8h4v12h-4zM16 4h4v16h-4z",
   team: "M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c1.9.7 3.1 2.4 3.5 5.2",
   ceo: "M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V17A1.5 1.5 0 0 1 4 15.5z",

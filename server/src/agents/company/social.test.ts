@@ -94,7 +94,7 @@ describe("the company's channels", () => {
     expect(JSON.stringify(view)).not.toContain("test-key");
   });
 
-  it("without a key the Zentrale says how to connect it", async () => {
+  it("without a key HQ says how to connect it", async () => {
     credentials.get = () => null;
     expect(await socialView()).toMatchObject({ key: false, channels: null, error: "no key" });
   });

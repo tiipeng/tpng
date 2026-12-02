@@ -28,8 +28,8 @@ const HELP = `tpng: work with your company and set up its installation (the comp
 
   tpng start                 a new company from a few questions (or --answers file.json)
   tpng init                  a new company from the invented example
-  tpng demo [port]           the Zentrale with the invented Example Studio, to show tpng (nothing real is touched)
-  tpng password              the Zentrale's password for this Mac (other devices come in through Tailscale)
+  tpng demo [port]           HQ with the invented Example Studio, to show tpng (nothing real is touched)
+  tpng password              HQ's password for this Mac (other devices come in through Tailscale)
   tpng browser-handoff       open the shared browser profile for a manual step, then close it
   tpng setup                 log in the agents' runtimes and choose a runtime and model per role
   tpng key <name>            store a key of the company (typed hidden, or piped in); it is never shown again
@@ -59,7 +59,7 @@ export function noCompany(): string | null {
 
   tpng         set it up in your browser
   tpng start   set it up in the terminal
-  tpng demo    look at the Zentrale with an invented company first`;
+  tpng demo    look at HQ with an invented company first`;
 }
 
 /** Runs a command; returns the exit code. */
@@ -112,7 +112,7 @@ export async function main(args: string[], print: (line: string) => void = conso
     print("Your CEO is writing you a welcome …");
     await writeWelcome();
     for (const name of wantedServices()) print(installService(name));
-    print("\nThe company runs. Your CEO's welcome waits in the Zentrale: tpng zentrale. Talk to your CEO: tpng.");
+    print("\nThe company runs. Your CEO's welcome waits in HQ: tpng hq. Talk to your CEO: tpng.");
     return 0;
   }
   if (cmd === "demo") return runDemo(print, Number(rest[0]) || 8799);

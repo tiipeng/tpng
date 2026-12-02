@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { setTexts, t } from "./i18n.js";
 import { b64u8, barHeight, buildLine, dayMonth, dayName, firstLine, money, readable, withFiles } from "./text.js";
 
-describe("texts in the Zentrale", () => {
+describe("texts in HQ", () => {
   it("file references become links, other paths stay text", () => {
     expect(withFiles("See units/sales/LEADS.md and ceo/STRATEGY.md.")).toEqual([
       "See ", { ref: "units/sales/LEADS.md", name: "LEADS.md" }, " and ", { ref: "ceo/STRATEGY.md", name: "STRATEGY.md" }, "."]);
@@ -36,7 +36,7 @@ describe("texts in the Zentrale", () => {
   });
 });
 
-describe("the Zentrale in the installation's language", () => {
+describe("HQ in the installation's language", () => {
   it("translates by the English text, fills in values and keeps English for what has no translation", () => {
     setTexts({ locale: "de-DE", texts: { "{n} visits in 7 days": "{n} Besuche in 7 Tagen", "{project}: writing the build plan": "{project}: Bauplan wird geschrieben" } });
     expect(t("{n} visits in 7 days", { n: 3 })).toBe("3 Besuche in 7 Tagen");

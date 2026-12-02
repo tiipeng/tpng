@@ -67,7 +67,7 @@
  "night_rest": true,
  "night_rest_from": 22,
  "night_rest_until": 7,
- "_night_rest_note": "during night rest (local time of the founder) only urgent things: the founder's messages, incoming mail, the CEO's orders and calls to units, mail to units with the mailbox. With status night the company keeps working until morning anyway. Switch in the Zentrale.",
+ "_night_rest_note": "during night rest (local time of the founder) only urgent things: the founder's messages, incoming mail, the CEO's orders and calls to units, mail to units with the mailbox. With status night the company keeps working until morning anyway. Switch in HQ.",
  "conversation_reset": "1",
  "_conversation_reset_note": "A new value starts all conversations fresh at the next block, because running conversations do not re-read their role.",
  "distributable": {

@@ -98,7 +98,7 @@ export const unitOrderFile = z.union([unitOrder, z.looseObject({})]);
 export type UnitOrder = z.infer<typeof unitOrder>;
 
 export const weeklyGoal = z.looseObject({ goal: z.string(), measured_by: z.string(), since: iso,
-  /** "founder" when the founder set it in the Zentrale; then the CEO does not replace it while it is current. */
+  /** "founder" when the founder set it in HQ; then the CEO does not replace it while it is current. */
   by: z.enum(["ceo", "founder"]).optional(),
   /** When the goals of the last week began, oldest first, the current one last. */
   history: z.array(iso).optional() });

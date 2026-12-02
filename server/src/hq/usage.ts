@@ -5,7 +5,7 @@ import { companyProjects } from "@avs/hosting";
 import { settings as unitSettingsOf } from "../agents/units/settings.js";
 import { dayTime, short } from "./text.js";
 
-// Token use of the CEO's and the units' blocks, from their outcome.json and event logs, for the Zentrale.
+// Token use of the CEO's and the units' blocks, from their outcome.json and event logs, for HQ.
 // Codex reports a thread's use cumulatively: a block's own use is the difference to the thread's previous block.
 
 /** What a finished block reported; it never changes, so it is read once. */

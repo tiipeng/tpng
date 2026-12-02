@@ -36,7 +36,7 @@ Scripted instead of asked: `tpng start --answers answers.json` with the same fie
 (`StartAnswers`).
 
 In the browser, the setup goes on by itself: it signs in your AI plan and starts the company, then shows its
-Zentrale. Steps 3 to 5 are the same in the terminal, after `tpng start`.
+HQ. Steps 3 to 5 are the same in the terminal, after `tpng start`.
 
 ## 3. Sign in your AI plan
 
@@ -61,5 +61,5 @@ tpng services --install
 tpng                    # the console: talk to your CEO
 ```
 
-The Zentrale shows the company in a browser; `tpng password` sets its password for this Mac. Everything you
-answered can be changed later in the Zentrale or in the files under `~/tpng/company/config`.
+HQ shows the company in a browser; `tpng password` sets its password for this Mac. Everything you
+answered can be changed later in HQ or in the files under `~/tpng/company/config`.

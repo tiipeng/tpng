@@ -202,8 +202,8 @@ describe("shared knowledge and the history of the configuration", () => {
       expect(keepConfigHistory()).toBe(true);
       expect(keepConfigHistory()).toBe(false);
       writeFileSync(join(config, "GOAL.md"), "# Goal\nMore.\n");
-      expect(keepConfigHistory("Founder in the Zentrale")).toBe(true);
-      expect(configHistory().map((h) => [h.message, h.files])).toEqual([["Founder in the Zentrale", ["GOAL.md"]],
+      expect(keepConfigHistory("Founder in HQ")).toBe(true);
+      expect(configHistory().map((h) => [h.message, h.files])).toEqual([["Founder in HQ", ["GOAL.md"]],
         ["Configuration changed", ["GOAL.md"]]]);
       expect(existsSync(join(config, ".git"))).toBe(true);
     }
@@ -274,7 +274,7 @@ describe("projects come into the company", () => {
   });
 });
 
-describe("what the Zentrale shows about projects, knowledge and blocks", () => {
+describe("what HQ shows about projects, knowledge and blocks", () => {
   it("projects with their stage, progress and sale", () => {
     const club = join(t.tmp, "projects", "club");
     const app = join(t.tmp, "elsewhere", "app");

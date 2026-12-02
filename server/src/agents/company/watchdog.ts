@@ -56,7 +56,7 @@ export function projectRound(): string[] {
     const what = stands ? `is being built (${p.done} of ${p.stories} stories), but nobody has committed to it for ${p.still_days} days`
       : "is for sale, but no plan has an open step for it";
     deliver("shell", "ceo", `Project watch: ${p.name} ${what}. Folder: ${p.folder}\nDecide: continue it (an order or a plan step `
-      + "with who does it), or leave it paused on purpose and say so in your plan. The founder sees it in the Zentrale.", true);
+      + "with who does it), or leave it paused on purpose and say so in your plan. The founder sees it in HQ.", true);
     reported.push(p.name);
   }
   writeJson(projectWatchFile(), next);

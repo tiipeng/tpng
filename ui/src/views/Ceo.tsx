@@ -44,7 +44,7 @@ function Overview() {
         </div>
       </section>
       {L.for_you.length > 0 && (
-        <button className="ccard foryou" onClick={() => go("today")}>
+        <button className="ccard foryou" onClick={() => go("home")}>
           <b>{t(L.for_you.length === 1 ? "1 task for you" : "{n} tasks for you", { n: L.for_you.length })}</b>
           <span>{t(L.for_you[0].title)}</span>
           <Icon d={ICONS.chevron} className="ic chev" />
@@ -67,6 +67,13 @@ function Overview() {
               <div className="track"><i style={{ width: `${(100 * p.ceo_plan!.done) / Math.max(1, p.ceo_plan!.total)}%` }} /></div>
               {p.ceo_plan!.up_now && <span className="lbl">{t("Now")}: {p.ceo_plan!.up_now}</span>}
             </div>
+          ))}
+        </Card>
+      )}
+      {(L.updates ?? []).length > 0 && (
+        <Card title="Updates" label={t("Telegram only gets what needs you")}>
+          {(L.updates ?? []).slice(0, 4).map((u, i) => (
+            <div className="upd2" key={i}><span className="lbl">{u.t}</span><LongText text={u.text} title={u.t} lines={2} /></div>
           ))}
         </Card>
       )}

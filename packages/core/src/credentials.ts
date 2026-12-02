@@ -75,8 +75,8 @@ export const KNOWN: Record<string, string> = {
   "cloudflare-pages": "Cloudflare token (edit Pages only)",
   postiz: "Postiz API key",
   gmail: "Gmail app password of the company mailbox",
-  hq: "sign-in key of the Zentrale (the Zentrale creates it itself)",
-  "hq-push": "key for the Zentrale's phone notifications (the Zentrale creates it itself)",
+  hq: "sign-in key of HQ (HQ creates it itself)",
+  "hq-push": "key for HQ's phone notifications (HQ creates it itself)",
   "cloudflare-zone": "Cloudflare token (read zone, read traffic numbers, purge cache)",
   "claude-token": "Claude Code token for agents from the subscription (claude setup-token)",
   "anthropic-api": "Anthropic API key for Claude Code",
@@ -130,12 +130,12 @@ export const credentials = {
     return store.has(service);
   },
 
-  /** Stores a means' value (keys the shell creates itself, like the Zentrale's sign-in key). */
+  /** Stores a means' value (keys the shell creates itself, like HQ's sign-in key). */
   store(name: string, value: string): boolean {
     return credentials.storeAs(credentials.entry(name), value);
   },
 
-  /** Stores a value under a full entry name (a project's key the founder pastes in the Zentrale). */
+  /** Stores a value under a full entry name (a project's key the founder pastes in HQ). */
   storeAs(service: string, value: string): boolean {
     credentials.storeError = store.write(service, value);
     return credentials.storeError === "";

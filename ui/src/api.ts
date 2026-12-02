@@ -1,6 +1,6 @@
 import type { OpenedFile, Situation } from "./types.js";
 
-// The calls to the hq server. Every change goes as POST with the header X-Zentrale, which a foreign page cannot set.
+// The calls to the hq server. Every change goes as POST with the header X-HQ, which a foreign page cannot set.
 
 export async function situation(): Promise<Situation | null> {
   const r = await fetch("/situation", { cache: "no-store" });
@@ -13,14 +13,14 @@ export async function situation(): Promise<Situation | null> {
 
 export async function send(path: string, data: unknown = {}): Promise<boolean> {
   try {
-    const r = await fetch(path, { method: "POST", headers: { "X-Zentrale": "1", "Content-Type": "application/json" }, body: JSON.stringify(data) });
+    const r = await fetch(path, { method: "POST", headers: { "X-HQ": "1", "Content-Type": "application/json" }, body: JSON.stringify(data) });
     if (!r.ok) {
       const why = r.status === 400 ? (await r.text()).trim() : "";
       alert(r.status === 413 ? "The image is too large" : why || `That did not work (${r.status}).`);
     }
     return r.ok;
   } catch {
-    alert("No connection to the Zentrale");
+    alert("No connection to HQ");
     return false;
   }
 }
@@ -46,9 +46,9 @@ export async function companyFile(ref: string): Promise<OpenedFile> {
   const name = ref.split("/").pop() ?? ref;
   try {
     const r = await fetch("/file?p=" + encodeURIComponent(ref), { cache: "no-store" });
-    return r.ok ? ((await r.json()) as OpenedFile) : { name, text: "The Zentrale cannot show this file." };
+    return r.ok ? ((await r.json()) as OpenedFile) : { name, text: "HQ cannot show this file." };
   } catch {
-    return { name, text: "No connection to the Zentrale" };
+    return { name, text: "No connection to HQ" };
   }
 }
 

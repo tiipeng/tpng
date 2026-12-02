@@ -186,7 +186,7 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
       continue;
     }
     putIdea(n.id, { ceo_note: n.assessment.trim().slice(0, 6000), ceo_note_time: isoLocal(unitNow()) });
-    notify(`New idea "${idea.title}". CEO: ${firstSentence(n.assessment.trim()).slice(0, 300)} Run or discard it in the Zentrale.`, "decide");
+    notify(`New idea "${idea.title}". CEO: ${firstSentence(n.assessment.trim()).slice(0, 300)} Run or discard it in HQ.`, "decide");
     acted++;
   }
   for (const r of a.routines ?? []) {
@@ -252,7 +252,7 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
     const linked = (a.message ?? "").match(LOCAL_PATH) ?? [];
     const text = mask(founderText(parts.join("\n\n———\n\n")));
     archive([{ time: isoLocal(unitNow()), source: "ceo", text }]);
-    // Telegram only when the founder wrote or must act; everything else waits in the CEO chat of the Zentrale
+    // Telegram only when the founder wrote or must act; everything else waits in the CEO chat of HQ
     const needed = (a.means_requests ?? []).some((m) => m.who !== "development");
     if (kind === "founder" || needed) {
       notify(text, "you");

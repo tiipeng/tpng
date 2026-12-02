@@ -9,7 +9,7 @@ import { unitNow, unitSettings, unitToday } from "../units/settings.js";
 
 /**
  * The company's social media through Postiz, as the founder and the agents see it: which connected channels are the
- * company's own (the founder assigns them in the Zentrale), and what Postiz measured on them, read once a day and kept
+ * company's own (the founder assigns them in HQ), and what Postiz measured on them, read once a day and kept
  * in state/social_numbers.json for the weekly report and the agents that post.
  */
 
@@ -78,7 +78,7 @@ export function numbersLines(): string[] {
   });
 }
 
-/** The Zentrale's view of Postiz: where it is, the budget and every connected channel. Never the key. */
+/** HQ's view of Postiz: where it is, the budget and every connected channel. Never the key. */
 export async function socialView(fresh = false): Promise<Record<string, unknown>> {
   const key = Boolean(credentials.get("postiz"));
   let url: string | null = null;
@@ -113,8 +113,8 @@ export async function setCompanyChannel(id: string, on: boolean, edit: (path: st
   if (changed) {
     social.forgetChannels();
     const text = on ? `${line.platform} posts now go to ${value} (connected in Postiz).` : `${line.platform} has no company account any more; posts there go to nobody.`;
-    keepConfigHistory(`Founder in the Zentrale: ${text}`.slice(0, 200));
-    deliver("shell", "ceo", `For your information: ${text} (founder in the Zentrale)`);
+    keepConfigHistory(`Founder in HQ: ${text}`.slice(0, 200));
+    deliver("shell", "ceo", `For your information: ${text} (founder in HQ)`);
   }
   return true;
 }

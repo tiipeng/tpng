@@ -351,7 +351,7 @@ describe("working in the terminal", () => {
     expect(await run("team", "nobody")).toBe(2);
   });
 
-  it("a message, pause and resume reach the company like from the Zentrale", async () => {
+  it("a message, pause and resume reach the company like from HQ", async () => {
     expect(await run("chat", "Please", "start", "with", "the", "club.")).toBe(0);
     const inbox = readFileSync(join(t.tmp, "founder_inbox.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(inbox.at(-1)).toMatchObject({ text: "Please start with the club.", via: "cli" });

@@ -18,7 +18,7 @@ export function allowedFolder(f: string): boolean {
 
 /**
  * The folders an existing project can come from, for the form: the folders in the company's projects folder that are
- * not a project of the company yet. The Zentrale is often opened on another device, so the founder picks from these.
+ * not a project of the company yet. HQ is often opened on another device, so the founder picks from these.
  */
 export function projectFolders(): string[] {
   const base = folder("company_projects");

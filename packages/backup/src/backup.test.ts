@@ -178,7 +178,7 @@ describe.skipIf(!hasGitleaks)("key check before the backup", () => {
     writeFileSync(join(mailbox, "interim.tmp"), "FAKE-TEMP");
     writeFileSync(join(state, "mail_unread.json"), '["fakecase", "pending"]');
     mkdirSync(join(state, "hq-tls"), { recursive: true });
-    writeFileSync(join(state, "hq-tls", "cert.pem"), "FAKE-CERT"); // the Zentrale's certificate stays out
+    writeFileSync(join(state, "hq-tls", "cert.pem"), "FAKE-CERT"); // HQ's certificate stays out
     const copy = join(t, "copy");
     mkdirSync(join(copy, "state", "mailbox"), { recursive: true });
     writeFileSync(join(copy, "state", "mailbox", "old-state.json"), JSON.stringify(content));

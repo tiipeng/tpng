@@ -179,7 +179,7 @@ export function backUpState(goal = join(folder("backups"), backupNames().branch)
     for (const root of libraries(source)) command.push("--exclude", root);
     // hide only on the sending side, so rsync rebuilds the mailbox in the backup folder
     if (name === "state" || name === "queue") command.push("--filter=H /mailbox");
-    // the Zentrale's certificate: Tailscale renews it every day, and its private key belongs in no copy
+    // HQ's certificate: Tailscale renews it every day, and its private key belongs in no copy
     if (name === "state") command.push("--exclude", "/hq-tls");
     const p = backupWorld.run([...command, source + "/", join(goal, name) + "/"]);
     if (p.status !== 0 && p.status !== 24) throw new Aborted(`Copy of ${name}: ${(p.stderr ?? "").trim().slice(-200)}`); // 24: a file vanished

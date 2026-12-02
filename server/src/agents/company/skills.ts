@@ -147,7 +147,7 @@ export function curate(): string[] {
   return archived;
 }
 
-/** All skills for the Zentrale and the console: company ones and learned ones with their use. */
+/** All skills for HQ and the console: company ones and learned ones with their use. */
 export function skillsView(): { name: string; kind: "company" | "learned"; description: string; uses: number | null; last: string | null }[] {
   const usage = skillUsage();
   return [

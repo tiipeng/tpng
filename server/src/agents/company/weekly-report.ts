@@ -14,7 +14,7 @@ import { allSales } from "./gumroad.js";
 /**
  * The founder's weekly report: one short message every Monday morning that can be read in two minutes. It is put
  * together by the shell from what is recorded (sales, ledger, reach, blocks, founder tasks, weekly goals), so it costs
- * no tokens and says nothing the records do not show. It goes to Telegram and the Zentrale's updates and is kept in
+ * no tokens and says nothing the records do not show. It goes to Telegram and HQ's updates and is kept in
  * logs/reports.
  */
 

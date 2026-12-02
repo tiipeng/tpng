@@ -189,7 +189,7 @@ export function tourText(names: string[], bs: Record<string, Unit>, since: strin
 
 /**
  * The shell collects the units' actions reaching the outside for the daily overview to the founder. whom: see WHOM.
- * euro: what it costs; from this the Zentrale shows the budget used.
+ * euro: what it costs; from this HQ shows the budget used.
  */
 export function recordOutside(who: string, text: string, whomKey?: string | null, euro?: number | null): void {
   const entry: OutsideEntry = { time: isoLocal(unitNow()), who, text: mask(text) };

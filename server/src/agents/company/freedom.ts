@@ -12,7 +12,7 @@ import { unitNow } from "../units/settings.js";
 /**
  * The founder's freedom settings: per kind of action that reaches outside, whether the company does it itself, asks
  * first or never does it ("freedom" in ceo.json; what is not set is "self"). An action that has to ask waits as an
- * approval: the founder allows or refuses it in the Zentrale ("For you") or on Telegram ("yes f3"), and only then
+ * approval: the founder allows or refuses it in HQ ("For you") or on Telegram ("yes f3"), and only then
  * does the shell carry it out. Money is spent by the agents themselves, so for it the setting is a rule they are told.
  */
 
@@ -91,7 +91,7 @@ export function askFirst(kind: Approval["kind"], who: string, label: string, sum
   all[id] = { id, kind, who, label, summary, payload, time: isoLocal(unitNow()), status: "open" };
   writeJson(file(), all);
   log(`Approval f${id} asked: ${kind} by ${who}`);
-  notify(`${label} wants to do something you approve first (f${id}): ${summary}\nReply "yes f${id}" or "no f${id}", or decide in the Zentrale.`, "you");
+  notify(`${label} wants to do something you approve first (f${id}): ${summary}\nReply "yes f${id}" or "no f${id}", or decide in HQ.`, "you");
   return `${ACTION_NAMES[kind]} needs ${config().founder}'s approval first: it waits as f${id}, and you hear the decision. Go on with other work meanwhile.`;
 }
 

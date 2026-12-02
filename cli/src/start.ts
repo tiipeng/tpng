@@ -15,7 +15,7 @@ import { HOMES } from "./runtimes.js";
  * tpng start: a new company from a few plain questions instead of edited files. It asks for the company, the founder, a
  * template or an own goal, the budget, how active the team is, the rules it must never break, the AI plan and the team,
  * then writes config/ceo.json, config/GOAL.md, config/instance.json and the founder's files itself. Everything can
- * still be changed later in the Zentrale or in the files.
+ * still be changed later in HQ or in the files.
  */
 
 /**
@@ -82,7 +82,7 @@ export interface StartAnswers {
   stage?: StageName;
   /** The language the team writes to the founder in. */
   language: string;
-  /** The language the Zentrale shows itself in; without it the Zentrale follows language. */
+  /** The language HQ shows itself in; without it HQ follows language. */
   zentrale_language?: string;
   /** The language of what customers and the public read; without it the same as language. */
   public_language?: string;
@@ -267,7 +267,7 @@ export function deadlinesOf(a: StartAnswers, start: Date): { what: string; until
 function goalFile(a: StartAnswers, start: Date): string {
   const stage = STAGES[a.stage ?? "launched"];
   const metrics = stage.metrics.map(([m, meaning]) => `| \`${m}\` | ${meaning} |`).join("\n");
-  // the Zentrale moves a deadline in ceo.json and in this sentence, which it finds by "By DD.MM.YYYY:"
+  // HQ moves a deadline in ceo.json and in this sentence, which it finds by "By DD.MM.YYYY:"
   const deadlines = deadlinesOf(a, start).map((d) => `- By ${strftime(new Date(`${d.until}T12:00:00`), "%d.%m.%Y")}: ${d.what}.`).join("\n");
   const rules = a.rules.map((r) => `- ${r}`).join("\n");
   return `# Goal of the CEO
@@ -379,11 +379,11 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
     `Team: the CEO with ${on}`,
     `Budget: ${a.budget} € a month · activity: ${a.activity} · AI: ${{ claude: "Claude Code", gemini: "Gemini CLI", codex: "Codex (ChatGPT)" }[a.runtime]}`,
     ...(at.ports || at.keychain_prefix ? [`Beside ${others.length === 1 ? "another installation" : `${others.length} other installations`} on this Mac: `
-      + `services ${at.service_prefix}.*${at.ports ? `, Zentrale on port ${at.ports.hq}` : ""}${at.keychain_prefix ? `, keychain entries ${at.keychain_prefix}…` : ""}`] : []), "",
+      + `services ${at.service_prefix}.*${at.ports ? `, HQ on port ${at.ports.hq}` : ""}${at.keychain_prefix ? `, keychain entries ${at.keychain_prefix}…` : ""}`] : []), "",
     "Next:",
     "  1. tpng setup                   sign in your AI plan",
     "  2. tpng check                   see what is still missing (mail, Telegram, website are optional)",
     supervised()
-      ? "  3. tpng serve starts the company by itself as soon as an AI is signed in; tpng zentrale to see it"
-      : "  3. tpng services --install      start the company; then tpng to talk to your CEO, tpng zentrale to see it"];
+      ? "  3. tpng serve starts the company by itself as soon as an AI is signed in; tpng hq to see it"
+      : "  3. tpng services --install      start the company; then tpng to talk to your CEO, tpng hq to see it"];
 }

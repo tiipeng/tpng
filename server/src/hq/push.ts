@@ -39,7 +39,7 @@ export function keyFromPrivate(privateValue: Buffer): { key: KeyObject; publicRa
   return { key: createPrivateKey({ key: jwk, format: "jwk" }), publicRaw };
 }
 
-/** The private key for notifications (avs-hq-push). If it is missing, the Zentrale creates it itself. */
+/** The private key for notifications (avs-hq-push). If it is missing, HQ creates it itself. */
 export function pushKey(): { key: KeyObject; publicRaw: Buffer } {
   let value = credentials.get("hq-push");
   if (!value) {
@@ -70,7 +70,7 @@ export function encryptPush(subscription: Subscription, content: Buffer): Buffer
   return Buffer.concat([salt, rs, Buffer.from([ephemeralRaw.length]), ephemeralRaw, body]);
 }
 
-/** The VAPID header: a JWT for the push service, signed by the Zentrale's key. */
+/** The VAPID header: a JWT for the push service, signed by HQ's key. */
 export function vapid(endpoint: string, key: { key: KeyObject; publicRaw: Buffer }): string {
   const url = new URL(endpoint);
   const head = b64(Buffer.from(JSON.stringify({ typ: "JWT", alg: "ES256" })));
@@ -121,11 +121,11 @@ export const pushSender = {
           keep.push(subscription);
         } else {
           if (![404, 410].includes(r.status)) keep.push(subscription); // 404/410: the device ended the subscription
-          log(`Zentrale: notification to ${new URL(subscription.endpoint).hostname} refused (${r.status})`);
+          log(`HQ: notification to ${new URL(subscription.endpoint).hostname} refused (${r.status})`);
         }
       } catch (e) {
         keep.push(subscription);
-        log(`Zentrale: notification not delivered (${(e as Error).message})`);
+        log(`HQ: notification not delivered (${(e as Error).message})`);
       }
     }
     if (keep.length !== d.subscriptions.length) {

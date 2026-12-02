@@ -155,7 +155,7 @@ export function productForLink(url: string): [ForSale, SaleSetup] | null {
   return null;
 }
 
-/** One line per product for sale, for blocks and the Zentrale. */
+/** One line per product for sale, for blocks and HQ. */
 export const forSaleLines = (): string[] => Object.values(forSale()).map((p) => `${p.name} (${p.folder}), for sale since ${p.since.slice(0, 10)}`);
 
 type Stats = { time: string; visits: Record<string, number>; homepage?: string; linked?: string[]; payable?: Record<string, boolean>; unpayable_since?: Record<string, string> };

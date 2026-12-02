@@ -19,7 +19,7 @@ describe("the setup in the browser", () => {
   });
   const cookie = `z=${tokenMark("k".repeat(32))}`;
   const post = (path: string, body: unknown, header = true) => app.request(path, { method: "POST", body: JSON.stringify(body),
-    headers: { Cookie: cookie, "Content-Type": "application/json", ...(header ? { "X-Zentrale": "1" } : {}) } });
+    headers: { Cookie: cookie, "Content-Type": "application/json", ...(header ? { "X-HQ": "1" } : {}) } });
 
   it("only the key opens it", async () => {
     expect((await app.request("/setup/state")).status).toBe(401);

@@ -341,7 +341,7 @@ describe("messages and results", () => {
   });
 
   it("a reported spend lands in the budget and the week", async () => {
-    // the founder sees in the Zentrale what of the monthly budget is used, and the last seven days
+    // the founder sees in HQ what of the monthly budget is used, and the last seven days
     t.units.sales.outside_actions = true;
     t.config({ units: t.units });
     giveOrder();
@@ -515,7 +515,7 @@ describe("messages and results", () => {
     expect(lastPrompt()).not.toContain("You work on your own");
   });
 
-  it("the founder sets a weekly goal in the Zentrale: the unit starts on it, the CEO keeps it for the week", async () => {
+  it("the founder sets a weekly goal in HQ: the unit starts on it, the CEO keeps it for the week", async () => {
     t.units.sales.self_directed = true;
     t.config({ units: t.units });
     const st = unitState("sales");

@@ -8,7 +8,7 @@ import { credentials, isoLocal, now, outage, outageOver, paths, sleep } from "@a
  *
  * The token is in the keychain (avs-telegram-bot) and is never logged. Only messages from the founder's chat
  * (AVS_TELEGRAM_CHAT) are accepted. The bot itself handles only a few short commands (status, pause, resume, company,
- * Zentrale, post decisions); everything else goes verbatim to the CEO, which understands it itself.
+ * HQ, post decisions); everything else goes verbatim to the CEO, which understands it itself.
  */
 
 // The founder types these commands; they are accepted in English and in German.
@@ -16,7 +16,7 @@ const STATUS_WORDS = /^\/status|\bstatus\b|what'?s up|how is it going|wie ist de
 const PAUSE_WORDS = /^(pause|pausieren|pausiere|stopp|stop|anhalten|halt)[.!]*$/i;
 const GO_WORDS = /^(resume|continue|go on|weiter|fortsetzen|mach weiter|weitermachen|los)[.!]*$/i;
 const COMPANY_WORDS = /^\/?(firma|company)[.!?]*$/i;
-const HQ_WORDS = /^\/?zentrale[.!?]*$/i;
+const HQ_WORDS = /^\/?(hq|zentrale)[.!?]*$/i;
 const POST_WORDS = /^(ja|nein|yes|no)\s+(\d{1,4})\b[.,:!]*\s*([\s\S]*)$/i;
 /** "yes f3": the founder's decision on an action that waits for approval. */
 const APPROVAL_WORDS = /^(ja|nein|yes|no)\s+f(\d{1,4})\b/i;
@@ -160,10 +160,10 @@ export function description(name: string): string {
 export async function registerCommands(): Promise<string[]> {
   const skills = skillCommands();
   const current = (await telegram.api("getMyCommands")) as { command: string; description: string }[];
-  const menu = current.filter((c) => !(c.command in skills) && !["firma", "zentrale"].includes(c.command));
+  const menu = current.filter((c) => !(c.command in skills) && !["firma", "zentrale", "hq"].includes(c.command));
   if (telegram.ceo) {
     menu.push({ command: "firma", description: "Who works on what, who talked to whom, quota" });
-    menu.push({ command: "zentrale", description: "Sign-in link for the Zentrale" });
+    menu.push({ command: "hq", description: "Sign-in link for HQ" });
   }
   for (const [command, name] of Object.entries(skills)) menu.push({ command, description: description(name) });
   await telegram.api("setMyCommands", { commands: menu.slice(0, 100) });

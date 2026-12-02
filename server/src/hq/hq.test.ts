@@ -16,7 +16,7 @@ import { b64, encryptPush, keyFromPrivate, pushData, pushFiles, pushSender, repo
 import { brief } from "./text.js";
 import { BOARD_PASSED, board, budget, channelLines, forgetPublicNumbers, forYou, hqFiles, limits, readFile, replies, settingsView } from "./views.js";
 
-// The Zentrale without a real company.
+// HQ without a real company.
 
 /** A day in November of a year far ahead, written as the request list and the board write dates. */
 const nov = (day: number, year = true) => [day, 11, ...(year ? [2031] : [])].join(".") + (year ? "" : ".");
@@ -73,12 +73,12 @@ afterEach(() => {
 
 const founderInbox = () => readFileSync(join(t.tmp, "founder_inbox.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).text as string);
 
-describe("the Zentrale over HTTP", () => {
+describe("HQ over HTTP", () => {
   const app = () => hqApp();
   async function req(method: string, path: string, body?: unknown, cookie?: string, head = true) {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (cookie) headers.Cookie = cookie;
-    if (head && method === "POST") headers["X-Zentrale"] = "1";
+    if (head && method === "POST") headers["X-HQ"] = "1";
     const r = await app().request(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
     return [r.status, r.headers.get("Set-Cookie"), Buffer.from(await r.arrayBuffer())] as const;
   }
@@ -102,7 +102,7 @@ describe("the Zentrale over HTTP", () => {
     const cookie = await signIn();
     const [status, , body] = await req("GET", "/", undefined, cookie);
     expect(status).toBe(200);
-    expect(body.toString()).toContain("<title>Zentrale</title>");
+    expect(body.toString()).toContain("<title>HQ</title>");
     expect(JSON.parse((await req("GET", "/situation", undefined, cookie))[2].toString())).toEqual({ numbers: { reached: 1 } });
     expect((await req("GET", "/images/../../config/GOAL.md", undefined, cookie))[0]).toBe(404);
   });
@@ -111,7 +111,7 @@ describe("the Zentrale over HTTP", () => {
     const cookie = await signIn();
     expect((await req("POST", "/pause", {}, cookie, false))[0]).toBe(401); // without the header: a foreign page
     expect((await req("POST", "/pause", {}, cookie))[0]).toBe(204);
-    expect(readFileSync(join(t.tmp, "PAUSE"), "utf8")).toContain("Zentrale");
+    expect(readFileSync(join(t.tmp, "PAUSE"), "utf8")).toContain("HQ");
     expect((await req("POST", "/resume", {}, cookie))[0]).toBe(204);
     expect(() => readFileSync(join(t.tmp, "PAUSE"))).toThrow();
     await req("POST", "/message", { text: "How is Fiverr going?" }, cookie);
@@ -134,7 +134,7 @@ describe("the Zentrale over HTTP", () => {
     for (const m of body.team) expect(Object.keys(m).sort()).toEqual(["cause", "from", "id", "name", "role", "since", "working"]);
     const saved = instance.values;
     try {
-      instance.values = { ...instance.values, hq_access: "tailscale" } as never; // the Zentrale only in Tailscale
+      instance.values = { ...instance.values, hq_access: "tailscale" } as never; // HQ only in Tailscale
       expect((await app().request("/public/team")).status).toBe(200);
       expect((await app().request("/situation")).status).toBe(403);
     } finally {
@@ -226,7 +226,7 @@ describe("the Zentrale over HTTP", () => {
   });
 });
 
-describe("what the Zentrale shows", () => {
+describe("what HQ shows", () => {
   it("the founder can read company files named in messages", () => {
     const units = join(t.tmp, "units");
     mkdirSync(join(units, "finance"), { recursive: true });
@@ -244,7 +244,7 @@ describe("what the Zentrale shows", () => {
     expect(Object.fromEntries(forYou()[0].parts)["What for"]).toBe("Put the offer where buyers search. More text.");
   });
 
-  it("done in the Zentrale leaves the list", () => {
+  it("done in HQ leaves the list", () => {
     expect(done({ title: "Finish company sign-up", no: true })).toBe(true);
     expect(forYou().map((x) => x.title)).toEqual(["Fiverr seller access for Example Studio"]);
     expect(done({ title: "Fiverr seller access for Example Studio" })).toBe(true);
@@ -387,7 +387,7 @@ Preface.
 `;
 
 describe("editing", () => {
-  // what the Zentrale shows, the founder can also change there; the CEO (and the unit) learn about it
+  // what HQ shows, the founder can also change there; the CEO (and the unit) learn about it
   let goalPath: string;
   beforeEach(() => {
     goalPath = join(t.tmp, "GOAL.md");

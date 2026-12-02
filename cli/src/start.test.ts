@@ -234,7 +234,7 @@ describe("beside another installation", () => {
     expect(instance.keychain_prefix).toBe("shop2-");
     // 8800-8899: the first installation's project servers; 8900 is busy; 9100-9199 the second one's
     expect(instance.ports).toEqual({ hq: 8910, project_pages: 8911, hq_tailnet: 8912, project_servers_from: 9200 });
-    expect(lines.join("\n")).toContain("Beside 2 other installations on this Mac: services shop2.tpng.*, Zentrale on port 8910, keychain entries shop2-…");
+    expect(lines.join("\n")).toContain("Beside 2 other installations on this Mac: services shop2.tpng.*, HQ on port 8910, keychain entries shop2-…");
   });
 
   it("the defaults stay while nobody uses them, also when only the keychain is taken", () => {

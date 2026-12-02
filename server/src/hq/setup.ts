@@ -18,14 +18,14 @@ export interface SetupSteps {
   read(body: unknown): unknown;
   /** Starts the sign-in of the AI the company uses. */
   signIn(): unknown;
-  /** Starts the company's services; answers where its Zentrale is. */
+  /** Starts the company's services; answers where its HQ is. */
   launch(): Promise<unknown>;
 }
 
 /**
  * The setup in the browser: tpng without a company starts this on 127.0.0.1 with a key of its own and opens the
- * browser with it; the Zentrale's page then shows the setup instead of a company. Without the key's cookie nothing
- * answers, and every change needs the header X-Zentrale, which a foreign page cannot send without asking first.
+ * browser with it; HQ's page then shows the setup instead of a company. Without the key's cookie nothing
+ * answers, and every change needs the header X-HQ, which a foreign page cannot send without asking first.
  */
 export function setupApp(key: string, steps: SetupSteps): Hono {
   const app = new Hono();
@@ -56,7 +56,7 @@ export function setupApp(key: string, steps: SetupSteps): Hono {
     return reply(c, 200, readFileSync(path), MIME[extname(path)] ?? "application/octet-stream");
   });
   app.get("/setup/state", (c) => answer(c, () => steps.state()));
-  app.post("*", async (c, next) => (c.req.header("X-Zentrale") === "1" ? next() : reply(c, 401)));
+  app.post("*", async (c, next) => (c.req.header("X-HQ") === "1" ? next() : reply(c, 401)));
   app.post("/setup/company", async (c) => {
     const body = await c.req.json().catch(() => null);
     return answer(c, () => steps.company(body));

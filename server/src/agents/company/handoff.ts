@@ -133,13 +133,13 @@ const laterTitle = (why: string) => `At the Mac: ${why}`.slice(0, 120);
 /** The note for an agent whose step already waits for the founder as a task; null if none does. */
 function waitsAsTask(who: string, why: string): string | null {
   return openFounderTasks(who).some((t) => t.title === laterTitle(why))
-    ? "This step already waits for the founder under \"For you\" in the Zentrale; you are woken when they answer. Do not ask again."
+    ? "This step already waits for the founder under \"For you\" in HQ; you are woken when they answer. Do not ask again."
     : null;
 }
 
 /**
  * A live request the founder did not take within its 15 minutes becomes a task without a deadline: it waits in the
- * Zentrale until the founder has time, and the answer wakes the agent. So the agent's preparation is not lost and the
+ * HQ until the founder has time, and the answer wakes the agent. So the agent's preparation is not lost and the
  * founder is not asked again and again for the same step.
  */
 function waitForFounder(h: Handoff): string {
@@ -148,7 +148,7 @@ function waitForFounder(h: Handoff): string {
     link: "", steps: [`At this Mac: ${h.reason}`, "Then mark this task done; the agent checks the result itself."], prepared: [],
     done_when: `The step at the Mac is done: ${h.reason}`,
   }, h.id);
-  return "The founder was not at the Mac within 15 minutes. The step now waits for them under \"For you\" in the Zentrale, "
+  return "The founder was not at the Mac within 15 minutes. The step now waits for them under \"For you\" in HQ, "
     + "without a deadline; you are woken when they answer. Do not ask for live help with it again meanwhile; go on with "
     + "what does not need it.";
 }

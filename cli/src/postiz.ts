@@ -38,7 +38,7 @@ export async function setupPostiz(print: (s: string) => void = console.log): Pro
     }
     let app = url === CLOUD_URL ? CLOUD_APP : await ask("Where you connect channels in Postiz, as a web address (empty: none)", instance.values.postiz?.app ?? "");
     if (app && !safeAddress(app)) {
-      print("  Not a safe address; the Zentrale will not link to it.");
+      print("  Not a safe address; HQ will not link to it.");
       app = "";
     }
     editInstance((v) => {
@@ -91,7 +91,7 @@ export async function setupPostiz(print: (s: string) => void = console.log): Pro
     editInstance((v) => {
       v.postiz_accounts = chosen;
     });
-    print(Object.keys(chosen).length ? `\nDone: ${Object.entries(chosen).map(([p, a]) => `${p} → ${a}`).join(", ")}. Change it later in the Zentrale under Means.`
+    print(Object.keys(chosen).length ? `\nDone: ${Object.entries(chosen).map(([p, a]) => `${p} → ${a}`).join(", ")}. Change it later in HQ under Means.`
       : "\nNo company account chosen; nothing will be posted.");
     return 0;
   } finally {

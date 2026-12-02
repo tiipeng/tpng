@@ -9,7 +9,7 @@ import { unitNow } from "../units/settings.js";
 
 /**
  * Tasks for the founder: a step only a human can do that can wait, prepared by the agent so the founder only acts. It
- * waits in the Zentrale under "For you" without a deadline; the founder marks it done or not possible, and the agent is
+ * waits in HQ under "For you" without a deadline; the founder marks it done or not possible, and the agent is
  * woken to check the result itself. Live help at the Mac within minutes is the handoff (handoff.ts).
  */
 
@@ -94,8 +94,8 @@ export function askFounder(who: string, label: string, t: Omit<FounderTaskAnswer
   all[id] = { id, who, label, title, why, link, steps, prepared, done_when: doneWhen, time, asks: 1, status: "open", product,
     ...(fromHandoff ? { from_handoff: fromHandoff } : {}) };
   save(all);
-  if (!fromHandoff) notify(`${label} has a task for you: ${title}. ${why}${link ? `\n${link}` : ""}\nIn the Zentrale under "For you"; no deadline.`, "you");
-  return `The founder has the task "${title}" in the Zentrale, without a deadline. You are woken when they answer; until then do not do it yourself.`;
+  if (!fromHandoff) notify(`${label} has a task for you: ${title}. ${why}${link ? `\n${link}` : ""}\nIn HQ under "For you"; no deadline.`, "you");
+  return `The founder has the task "${title}" in HQ, without a deadline. You are woken when they answer; until then do not do it yourself.`;
 }
 
 /** The founder's answer: closes the task and wakes the agent with it. False if the task is unknown or answered. */

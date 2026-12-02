@@ -32,7 +32,7 @@ const apply = (st: CeoState, a: Record<string, unknown>, id = "b", kind: string 
 const schema = "/schema.json";
 
 describe("what reaches the founder", () => {
-  it("Telegram gets only what needs them, with its kind and the Zentrale; every message is an update in the Zentrale", () => {
+  it("Telegram gets only what needs them, with its kind and HQ; every message is an update in HQ", () => {
     messenger.zentrale = () => "https://hq.example:8790";
     notify("The CEO is stuck.", "problem");
     inform("Jonas got access to Higgsfield.");
@@ -383,7 +383,7 @@ describe("the CEO's answer", () => {
     await apply(st, answer({ message: "There is still no reply to the two mails." }), "a", "continue");
     await apply(st, answer({ message: "There is still no reply to the two e-mails." }), "b", "continue");
     expect(t.told().filter((s) => s.startsWith("CEO: There is still")).length).toBe(1);
-    expect(t.sent, "news without a task stays in the Zentrale").toEqual([]);
+    expect(t.sent, "news without a task stays in HQ").toEqual([]);
     expect(st.notes!.at(-1)).toContain("did not send");
     await apply(st, answer({ message: "There is still no reply to the two e-mails." }), "c", "founder");
     expect(t.sent.length, "an answer to the founder goes to Telegram").toBe(1);

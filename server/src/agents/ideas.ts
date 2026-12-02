@@ -12,7 +12,7 @@ import { deliver } from "./units/messages.js";
  * plan) or waiting (engineering is busy; it starts when the current product is done) or dropped.
  *
  * Ledger: finance books costs and income in its answer (field bookings); the shell appends them to
- * state/ledger.jsonl and sums them up per month for the Zentrale.
+ * state/ledger.jsonl and sums them up per month for HQ.
  */
 
 export const STATUS = ["new", "waiting", "started", "dropped"] as const;
@@ -50,7 +50,7 @@ export function askAssessment(from: string, id: string, title: string): void {
 }
 
 /**
- * The founder brings a project in through the Zentrale: a new one (an idea like research's) or an existing folder.
+ * The founder brings a project in through HQ: a new one (an idea like research's) or an existing folder.
  * Both wait for the CEO's assessment and the founder's "Run". Returns the id or a reason why not.
  */
 export function addProject(title: string, text: string, folder: string | null, nowTime: string): [string | null, string] {

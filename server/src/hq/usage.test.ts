@@ -6,7 +6,7 @@ import { companyProjects } from "@avs/hosting";
 import { setUpCompany, type TestCompany } from "../testing/company.js";
 import { forgetUsage, usageBlocks, usageView } from "./usage.js";
 
-// Token use in the Zentrale: Codex counts per thread cumulatively, so a block's own use is the difference.
+// Token use in HQ: Codex counts per thread cumulatively, so a block's own use is the difference.
 
 let t: TestCompany;
 const savedRoot = companyProjects.root;
@@ -34,7 +34,7 @@ afterEach(() => {
   t.restore();
 });
 
-describe("token use in the Zentrale", () => {
+describe("token use in HQ", () => {
   it("takes a block's own use as the difference to its thread's last reading, also across a block without one", () => {
     block("ceo", `${day(10)}-090000`, "a", { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 10 });
     block("ceo", `${day(1)}-090000`, "a", { input_tokens: 3000, cached_input_tokens: 2600, output_tokens: 30 });

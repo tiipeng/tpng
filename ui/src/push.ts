@@ -33,7 +33,7 @@ export async function pushOn(): Promise<boolean> {
 }
 
 export async function pushProbe(): Promise<void> {
-  const r = await fetch("/push/probe", { method: "POST", headers: { "X-Zentrale": "1", "Content-Type": "application/json" }, body: "{}" });
+  const r = await fetch("/push/probe", { method: "POST", headers: { "X-HQ": "1", "Content-Type": "application/json" }, body: "{}" });
   const d = r.ok ? ((await r.json()) as { devices: number }) : { devices: 0 };
   if (!d.devices) alert("No notification delivered");
 }

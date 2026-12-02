@@ -4,7 +4,7 @@ import { projectAddresses } from "../agents/plans.js";
 
 /**
  * The project pages: every company project's public/ folder and server under its own address, on 127.0.0.1 behind
- * the Zentrale's tunnel. Every hour missing addresses are created again; every few seconds the servers follow their
+ * HQ's tunnel. Every hour missing addresses are created again; every few seconds the servers follow their
  * projects' commits.
  */
 const port = Number(process.argv[2] || 8793);

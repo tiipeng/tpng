@@ -19,7 +19,7 @@ import {
 
 /**
  * The setup in the browser: tpng without a company opens it. The same questions as tpng start, the AI's own sign-in
- * inside the company, then the company's services; at the end the browser goes on to the company's Zentrale.
+ * inside the company, then the company's services; at the end the browser goes on to the company's HQ.
  */
 
 type Runtime = keyof typeof RUNTIME_LABELS;
@@ -78,7 +78,7 @@ export function setupState(): Record<string, unknown> {
     .map((u) => `${u.person ?? ""} (${u.title ?? ""})`) : [];
   return {
     setup: true,
-    // the setup starts in English; the founder switches its language, and the Zentrale takes the same
+    // the setup starts in English; the founder switches its language, and HQ takes the same
     texts: shippedTexts(run.ui) ?? undefined, ui: run.ui, ui_languages: ZENTRALE_LANGUAGES,
     guess: { founder: run.guess.founder ?? "", language: run.ui },
     kinds: (Object.keys(TEMPLATES) as TemplateName[]).map((value) => {
@@ -105,7 +105,7 @@ export function setupState(): Record<string, unknown> {
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
 
-/** The language the setup and later the Zentrale show themselves in. */
+/** The language the setup and later HQ show themselves in. */
 export function chooseLanguage(body: unknown): void {
   const language = text((body as { language?: unknown } | null)?.language);
   if (!ZENTRALE_LANGUAGES.includes(language)) throw new Error("This language is not available yet.");
@@ -192,7 +192,7 @@ export function startSignIn(): void {
   run.login = p;
 }
 
-/** Starts the company's services and waits for its Zentrale; answers the link that signs this browser in there. */
+/** Starts the company's services and waits for its HQ; answers the link that signs this browser in there. */
 export async function launch(wait = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<{ zentrale: string }> {
   if (!signInState()?.ready) throw new Error("Sign in first.");
   startWelcome();
@@ -210,7 +210,7 @@ export async function launch(wait = (ms: number) => new Promise((r) => setTimeou
   return { zentrale: `${base}/signin?t=${encodeURIComponent(hqKey.key())}` };
 }
 
-/** Runs the setup in the browser until the company's Zentrale has taken over or Ctrl+C stops it. */
+/** Runs the setup in the browser until the company's HQ has taken over or Ctrl+C stops it. */
 export function runSetup(print: (line: string) => void): Promise<number> {
   Object.assign(run, { guess: guessStart(), made: null, login: null, url: null, error: null, started: false, page: null, ui: "English" });
   Object.assign(welcome, { writing: null, done: false });
@@ -241,9 +241,9 @@ export function runSetup(print: (line: string) => void): Promise<number> {
       },
       launch: async () => {
         const r = await launch();
-        // the page goes on to the Zentrale; this setup ends a moment later
+        // the page goes on to HQ; this setup ends a moment later
         setTimeout(() => {
-          print("\nYour company runs. Talk to your CEO: tpng. Its Zentrale: tpng zentrale.");
+          print("\nYour company runs. Talk to your CEO: tpng. Its HQ: tpng hq.");
           finish(0);
         }, 3000).unref();
         return r;

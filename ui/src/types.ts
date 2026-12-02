@@ -231,13 +231,15 @@ export interface Service {
 export interface Situation {
   now: string;
   studio: string;
+  /** The founder's first name. */
+  founder?: string;
   paused: boolean;
   /** No AI is signed in for the team yet: nothing starts until tpng setup. */
   signed_out?: boolean;
   /** The CEO's welcome from the setup; shown on the first opening. */
   welcome: { greeting: string; intros: Record<string, string>; seen: boolean } | null;
   numbers: { reached: number; replies: number; payments: number; turnover: string };
-  /** The Zentrale's words in the installation's language, if it has them. */
+  /** HQ's words in the installation's language, if it has them. */
   texts?: { locale?: string; texts?: Record<string, string> } | null;
   /** This month's sales through Stripe. */
   sales: { turnover: string; count: number; items: { t: string; product: string; amount: string; delivery: string }[] };
@@ -258,7 +260,7 @@ export interface Situation {
   quota: { percent: number; reset: string };
   budget: Budget;
   ideas: Idea[];
-  /** What the founder was told; kind "info" stayed in the Zentrale, the others also went to Telegram. */
+  /** What the founder was told; kind "info" stayed in HQ, the others also went to Telegram. */
   updates?: { t: string; kind: string; text: string }[];
   /** Folders on the company's computer an existing project can come from. */
   project_folders?: string[];

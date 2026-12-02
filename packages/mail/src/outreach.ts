@@ -37,7 +37,7 @@ export const FIRST_CONTACT_COUNTRIES: Record<string, string> = {
 /** Two-letter endings used worldwide as generic domains that reveal no country. */
 const GENERIC_ENDINGS = new Set(["io", "co", "ai", "me", "tv", "so", "ly", "gg", "sh", "fm", "to", "cc", "ws", "ac", "vc", "is"]);
 const COUNTRY_ENDING: Record<string, string> = { GB: "uk" };
-/** Only if sender.json names no number (the founder sets it in the Zentrale): quality over volume. */
+/** Only if sender.json names no number (the founder sets it in HQ): quality over volume. */
 const FIRST_CONTACTS_PER_DAY = 10;
 const EU_ENDINGS = "at be bg hr cy cz dk ee fi fr de gr hu ie it lv lt lu mt nl pl pt ro sk si es se eu is li no ch"
   .split(" ").map((e) => "." + e);

@@ -7,7 +7,7 @@ import { isoLocal, paths } from "@avs/core";
 import { PICTURES } from "./start.js";
 
 /**
- * tpng demo: the Zentrale with the invented Example Studio, for showing AVS without an installation. It runs from a
+ * tpng demo: HQ with the invented Example Studio, for showing AVS without an installation. It runs from a
  * temporary folder with a little invented life in it (a team at work, a conversation with the CEO, a project, requests,
  * knowledge, a routine), on 127.0.0.1 only, with its own sign-in key; nothing of a real company is read or written.
  */
@@ -70,7 +70,7 @@ export function makeDemoCompany(root: string): string {
   return home;
 }
 
-/** Starts the demo Zentrale and waits until Ctrl+C. */
+/** Starts the demo HQ and waits until Ctrl+C. */
 export async function runDemo(print: (line: string) => void, port = 8799): Promise<number> {
   const root = mkdtempSync(join(tmpdir(), "avs-demo-"));
   const home = makeDemoCompany(root);
@@ -79,7 +79,7 @@ export async function runDemo(print: (line: string) => void, port = 8799): Promi
     env: { ...process.env, AVS_HOME: home, AVS_FOUNDER: join(root, "founder"), AVS_HQ_PORT: String(port), AVS_HQ_KEY: key, AVS_DEMO: "1" },
     stdio: "inherit",
   });
-  print(`The demo Zentrale with the invented Example Studio runs on http://127.0.0.1:${port}`);
+  print(`The demo HQ with the invented Example Studio runs on http://127.0.0.1:${port}`);
   print(`Open: http://127.0.0.1:${port}/signin?t=${key}`);
   print("Ctrl+C ends it; the demo folder is removed.");
   const stop = () => {

@@ -104,7 +104,7 @@ export function markRoutine(id: string): void {
   save(all);
 }
 
-/** For the CEO's block, the Zentrale and the console. */
+/** For the CEO's block, HQ and the console. */
 export function routineLines(): string[] {
   const [, bs] = settings();
   return Object.entries(allRoutines()).map(([id, r]) => `${id} ${bs[r.unit] ? label(bs[r.unit]) : r.unit}, ${r.when}: ${r.text}`

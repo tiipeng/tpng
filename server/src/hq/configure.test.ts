@@ -104,7 +104,7 @@ describe("the weekly report", () => {
   });
 });
 
-describe("the Zentrale's language", () => {
+describe("HQ's language", () => {
   it("comes with AVS for a German founder; the installation's own words win", () => {
     t.config({ language: "English" });
     expect(zentraleTexts()?.texts?.Add).not.toBe("Hinzufügen");

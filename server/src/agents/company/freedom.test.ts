@@ -112,7 +112,7 @@ describe("freedom per kind of action", () => {
     expect(offerPost("marketing", { platform: "X", text: "Again", image: null }, note)).toBe(0);
   });
 
-  it("the founder decides with yes f1 on Telegram and in the Zentrale's settings", async () => {
+  it("the founder decides with yes f1 on Telegram and in HQ's settings", async () => {
     Object.assign(telegram, { state: t.tmp, ceo: true });
     wire();
     t.config({ freedom: { mail: "ask" } });

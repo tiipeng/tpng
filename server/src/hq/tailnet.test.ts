@@ -6,7 +6,7 @@ import { passwordStore, sessionValid, setPassword, signIn, verifyPassword } from
 import { hqLinkText, hqSettings } from "./auth.js";
 import { forgetTailnet, inLocalNetwork, tailnet, tailnetAllowed, type Self } from "./tailnet.js";
 
-// The Zentrale in the founder's Tailscale network: Tailscale says who asks; this Mac itself never gets in.
+// HQ in the founder's Tailscale network: Tailscale says who asks; this Mac itself never gets in.
 
 let t: TestCompany;
 const saved = { self: tailnet.self, whois: tailnet.whois, cert: tailnet.cert }; // the port follows instance.json
@@ -25,7 +25,7 @@ afterEach(() => {
   t.restore();
 });
 
-describe("the Zentrale over Tailscale", () => {
+describe("HQ over Tailscale", () => {
   it("only the founder's other devices get in, not this Mac and not someone else's", () => {
     expect(tailnetAllowed("100.64.0.2")).toBe(true);
     expect(tailnetAllowed("100.64.0.1")).toBe(false); // the agents run here
@@ -73,7 +73,7 @@ describe("the password for this Mac", () => {
     hqRemote.of = () => ip;
   };
   const login = (password: string) => hqApp({ tailnet: true }).request("/login", { method: "POST",
-    headers: { "X-Zentrale": "1", "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+    headers: { "X-HQ": "1", "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
 
   it("only a fingerprint is kept, and a wrong password does not match", () => {
     expect(setPassword("short")).toBe(false);
@@ -121,7 +121,7 @@ describe("the password for this Mac", () => {
     from("192.168.0.42");
     expect((await lan("/situation")).status).toBe(401);
     expect(await (await lan("/")).text()).toContain("asks for its password");
-    const ok = await lan("/login", { method: "POST", headers: { "X-Zentrale": "1", "Content-Type": "application/json" },
+    const ok = await lan("/login", { method: "POST", headers: { "X-HQ": "1", "Content-Type": "application/json" },
       body: JSON.stringify({ password: "a long enough secret" }) });
     expect(ok.status).toBe(204);
     const cookie = ok.headers.get("Set-Cookie")!.split(";")[0];
@@ -130,7 +130,7 @@ describe("the password for this Mac", () => {
     expect((await lan("/situation", { headers: { Cookie: cookie } })).status).toBe(401);
     from("203.0.113.7"); // nor an address from the internet
     expect((await lan("/situation", { headers: { Cookie: cookie } })).status).toBe(401);
-    expect((await lan("/login", { method: "POST", headers: { "X-Zentrale": "1" }, body: "{}" })).status).toBe(403);
+    expect((await lan("/login", { method: "POST", headers: { "X-HQ": "1" }, body: "{}" })).status).toBe(403);
     expect([inLocalNetwork("10.1.2.3"), inLocalNetwork("172.20.0.1"), inLocalNetwork("172.32.0.1"), inLocalNetwork("::ffff:192.168.1.5"),
       inLocalNetwork("fd7a:115c:a1e0::1"), inLocalNetwork("100.64.0.2")]).toEqual([true, true, false, true, false, false]);
   });

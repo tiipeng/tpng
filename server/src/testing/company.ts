@@ -91,7 +91,7 @@ export interface TestCompany {
   tmp: string;
   /** What went to Telegram. */
   sent: string[];
-  /** Everything the founder was told: Telegram and the updates in the Zentrale. */
+  /** Everything the founder was told: Telegram and the updates in HQ. */
   told: () => string[];
   files: string[];
   keys: Record<string, string>;

@@ -78,11 +78,11 @@ describe("conversation with the CEO through the bot, without real Telegram", () 
       return method === "getMyCommands" ? [{ command: "status", description: "Status" },
         { command: "founder_board", description: "old" }] : true;
     };
-    expect(await registerCommands()).toEqual(["status", "firma", "zentrale", "founder_board"]);
+    expect(await registerCommands()).toEqual(["status", "firma", "hq", "founder_board"]);
     expect(calls[calls.length - 1]).toEqual(["setMyCommands", { commands: [
       { command: "status", description: "Status" },
       { command: "firma", description: "Who works on what, who talked to whom, quota" },
-      { command: "zentrale", description: "Sign-in link for the Zentrale" },
+      { command: "hq", description: "Sign-in link for HQ" },
       { command: "founder_board", description: "Your board of directors" }] }]);
   });
 });

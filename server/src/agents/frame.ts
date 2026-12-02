@@ -27,7 +27,7 @@ export const FIELD_TEXT: Record<string, string> = {
   website: 'website: "preview" or "live" to publish the website from your folder, otherwise null.',
   pipeline: "pipeline: entries of the sales pipeline, as your role describes them.",
   ideas: "ideas: business ideas that survived your own challenge (title, idea, who_pays, why_now, smallest_test, "
-    + "expected_revenue, risks, evidence_links). The founder decides in the Zentrale.",
+    + "expected_revenue, risks, evidence_links). The founder decides in HQ.",
   bookings: "bookings: costs and income (date YYYY-MM-DD, kind income or expense, amount, currency, what, evidence, "
     + "recurring monthly, yearly or null).",
   outside_actions: "outside_actions: what you did yourself that reaches people outside (what, where as a link, evidence, whom: person, "

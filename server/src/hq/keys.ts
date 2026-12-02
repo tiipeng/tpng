@@ -8,16 +8,16 @@ import { inform } from "../agents/ceo/settings.js";
 import { replaceFile } from "./edits.js";
 
 /**
- * Keys from the Zentrale: the founder pastes a key once; the shell puts it into this Mac's keychain and, if asked,
+ * Keys from HQ: the founder pastes a key once; the shell puts it into this Mac's keychain and, if asked,
  * assigns it to a project (project_secrets in instance.json), then restarts the project servers so they read it.
  * The value goes to the keychain through standard input, never as a program argument, and is never logged, shown or
- * sent back; the Zentrale only ever sees names and whether an entry exists.
+ * sent back; HQ only ever sees names and whether an entry exists.
  */
 
 /** Entries the founder may set here: the installation's own prefix, never another program's entries. */
 const isService = (name: string): boolean =>
   name.startsWith(instance.keychainPrefix) && /^[a-z0-9][a-z0-9-]{1,60}$/.test(name.slice(instance.keychainPrefix.length));
-/** Entries the shell creates and checks itself; a pasted value there would break the Zentrale's sign-in. */
+/** Entries the shell creates and checks itself; a pasted value there would break HQ's sign-in. */
 const own = (): string[] => ["hq", "hq-push", "hq-password", "zentrale", "zentrale-push"].map(credentials.entry);
 const KEY = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const MAX_VALUE = 8000;
@@ -71,22 +71,22 @@ export function storeKey(data: Record<string, unknown>): true | string {
   if (!isService(service)) {
     return `The name must start with ${instance.keychainPrefix} and contain only small letters, digits and hyphens.`;
   }
-  if (own().includes(service)) return "This entry belongs to the Zentrale itself and cannot be set here.";
+  if (own().includes(service)) return "This entry belongs to HQ itself and cannot be set here.";
   if (!value) return "The key is empty.";
   if (value.length > MAX_VALUE || /[\r\n]/.test(value)) return "The key must be one line of at most 8000 characters.";
   if (project && !keyProjects().includes(project)) return "There is no such project.";
   if (project && !KEY.test(key)) return "The assignment needs a name of small letters, digits and hyphens.";
   if (!project && key) return "Choose the project for the assignment.";
   if (!keychain.store(service, value)) return "The keychain did not take the key. Is the Mac unlocked?";
-  log(`Zentrale: key ${service} stored${project ? ` for ${project} (${key})` : ""}`);
+  log(`HQ: key ${service} stored${project ? ` for ${project} (${key})` : ""}`);
   if (project) {
     assign(project, key, service);
     keychain.restartProjects();
   }
   const what = project ? `${service}, assigned to ${project} as ${key}; the project servers restarted` : service;
-  deliver("shell", "ceo", `For your information: the founder stored the key ${what} in the Zentrale. Its value is in the keychain; `
+  deliver("shell", "ceo", `For your information: the founder stored the key ${what} in HQ. Its value is in the keychain; `
     + "nobody sees it.");
-  keepConfigHistory(`Founder in the Zentrale: key ${service}${project ? ` for ${project} (${key})` : ""}`.slice(0, 200));
+  keepConfigHistory(`Founder in HQ: key ${service}${project ? ` for ${project} (${key})` : ""}`.slice(0, 200));
   return true;
 }
 

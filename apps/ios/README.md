@@ -1,17 +1,17 @@
 # The iPhone app
 
-A native SwiftUI app that puts a company's Zentrale on the phone. The founder pastes the sign-in link the company's bot
-sends on `/zentrale` (or the bare address of a Zentrale in Tailscale); the app keeps only the address, signs in once with
-the link and stays signed in with the Zentrale's own cookie (90 days). The Zentrale's pages are already made for the
+A native SwiftUI app that puts a company's HQ on the phone. The founder pastes the sign-in link the company's bot
+sends on `/hq` (or the bare address of a HQ in Tailscale); the app keeps only the address, signs in once with
+the link and stays signed in with HQ's own cookie (90 days). HQ's pages are already made for the
 phone, so the app shows them full screen and adds what a browser tab cannot:
 
 - a connect screen, and back to it when the sign-in has ended (401) or the link is refused (403);
 - a screen when the Mac cannot be reached, with "Try again";
-- pull to refresh, other sites in Safari, the Zentrale's `alert` and `confirm` as native dialogs;
-- `tpng://connect?link=…` and `tpng://disconnect` (the Zentrale shows "Connect another company" inside the app).
+- pull to refresh, other sites in Safari, HQ's `alert` and `confirm` as native dialogs;
+- `tpng://connect?link=…` and `tpng://disconnect` (HQ shows "Connect another company" inside the app).
 
-The app names itself in the user agent (`tpng-ios/<version>`), so the Zentrale knows it runs inside it.
-Notifications come through Telegram; the Zentrale's web push does not work inside an app.
+The app names itself in the user agent (`tpng-ios/<version>`), so HQ knows it runs inside it.
+Notifications come through Telegram; HQ's web push does not work inside an app.
 
 ## Build
 

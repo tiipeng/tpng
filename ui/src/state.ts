@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { CeoFile, OpenedFile, Situation, UnitFile } from "./types.js";
 
-export type View = "today" | "team" | "ceo" | "means" | "usage";
+export type View = "home" | "ceo" | "team" | "work" | "money" | "settings";
 
 /** A form that is open: the reply to a request for the founder, or a text the founder changes. */
 export type Sheet =
@@ -43,6 +43,10 @@ export interface Ui {
   setDraft(text: string): void;
   /** Opens the CEO's welcome and the tour again. */
   showWelcome(): void;
+  /** Opens a person's page in Team. */
+  openPerson(id: string): void;
+  /** Opens the search and command palette. */
+  openPalette(): void;
 }
 
 export const UiContext = createContext<Ui | null>(null);
@@ -53,5 +57,12 @@ export function useUi(): Ui {
   return ui;
 }
 
-export const VIEWS: View[] = ["today", "team", "ceo", "means", "usage"];
-export const viewOf = (hash: string): View => (VIEWS.find((v) => v === hash.slice(1)) ?? "today");
+export const VIEWS: View[] = ["home", "ceo", "team", "work", "money", "settings"];
+/** The views' earlier names, so old links and bookmarks still land. */
+const EARLIER: Record<string, View> = { today: "home", means: "settings", usage: "money" };
+export const viewOf = (hash: string): View => {
+  const name = hash.slice(1).split("/")[0];
+  return VIEWS.find((v) => v === name) ?? EARLIER[name] ?? "home";
+};
+/** The person a "#team/<id>" link opens, or null. */
+export const personOf = (hash: string): string | null => (/^#team\/([\w-]+)$/.exec(hash)?.[1] ?? null);

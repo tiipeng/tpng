@@ -1,4 +1,4 @@
-// The Zentrale's own words in the installation's language. The texts come from the installation
+// HQ's own words in the installation's language. The texts come from the installation
 // (config/zentrale-texts.json), keyed by the English text; what has no translation stays English.
 
 export interface Texts {

@@ -56,7 +56,7 @@ describe("the console's commands", () => {
     expect(text()).toContain("Lena (Sales) [sales]: codex");
   });
 
-  it("texts open in the editor and are saved like in the Zentrale", async () => {
+  it("texts open in the editor and are saved like in HQ", async () => {
     mkdirSync(unitSettings.roles, { recursive: true });
     const role = join(unitSettings.roles, "sales.md");
     writeFileSync(role, "# Sales\n\nFind customers for finished products.\n");

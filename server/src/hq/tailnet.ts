@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { findProgram, instance } from "@avs/core";
 
 /**
- * The Zentrale in the founder's Tailscale network instead of on the internet. It listens with its own HTTPS address on
+ * HQ in the founder's Tailscale network instead of on the internet. It listens with its own HTTPS address on
  * this Mac's Tailscale address; who asks is told by Tailscale itself (whois on the connection's address), so there is
  * no link and no password. Only devices of the same Tailscale user get in, never this Mac itself (that is where the
  * agents run).
@@ -77,7 +77,7 @@ export function fromSelf(address: string, self: Self | null): boolean {
 
 const seen = new Map<string, [boolean, number]>();
 
-/** May this address in the tailnet use the Zentrale? A device of the same user, not this Mac. Cached for five minutes. */
+/** May this address in the tailnet use HQ? A device of the same user, not this Mac. Cached for five minutes. */
 export function tailnetAllowed(address: string, self: Self | null = tailnet.self()): boolean {
   const ip = address.replace(/^::ffff:/, "");
   // never this Mac itself, by its addresses and by its node: that is where the agents run
@@ -92,7 +92,7 @@ export function tailnetAllowed(address: string, self: Self | null = tailnet.self
 
 export const forgetTailnet = (): void => seen.clear();
 
-/** Is the Zentrale also open in the local network, with the password (hq_lan in instance.json)? */
+/** Is HQ also open in the local network, with the password (hq_lan in instance.json)? */
 export const hqLan = (): boolean => (instance.values as { hq_lan?: boolean }).hq_lan === true;
 
 /** An address of a private local network (home or office), not Tailscale's 100.64/10 and not this Mac's loopback. */

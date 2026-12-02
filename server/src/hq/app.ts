@@ -17,7 +17,7 @@ import { confirmWaitlist, joinWaitlist, waitlistConfig } from "./waitlist.js";
 import { hqFiles, IMAGE, postImage, publicNumbers, publicTeam, readFile, roleFile, situation, runsView, thread, welcomeSeen } from "./views.js";
 import { socialView } from "../agents/company/social.js";
 
-/** The Zentrale's HTTP interface: the built web app and its API, only for the signed-in founder. */
+/** HQ's HTTP interface: the built web app and its API, only for the signed-in founder. */
 
 const IMAGE_BYTES = 6_000_000;
 
@@ -49,8 +49,8 @@ export const hqPage = {
   folder: join(paths.code, "ui", "dist"),
 };
 
-const FALLBACK = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Zentrale</title></head><body>'
-  + "<p>The Zentrale's web app is not built yet: npm run build.</p></body></html>";
+const FALLBACK = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>HQ</title></head><body>'
+  + "<p>HQ's web app is not built yet: npm run build.</p></body></html>";
 
 export const MIME: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
   ".png": "image/png", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
@@ -80,7 +80,7 @@ export const hqRemote = {
 const remote = (c: Context) => hqRemote.of(c);
 
 /**
- * The Zentrale. With { tailnet: true } it is the app on the Tailscale address: Tailscale says who asks. With { lan: true }
+ * HQ. With { tailnet: true } it is the app on the Tailscale address: Tailscale says who asks. With { lan: true }
  * it is the app on this Mac's address in the local network, where every device signs in with the password. Otherwise it is
  * the app on 127.0.0.1 behind the Cloudflare tunnel with the sign-in link; when the installation chose Tailscale
  * (hq_access), that one only points to the Tailscale address.
@@ -97,7 +97,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
 
   if (options.tailnet || options.lan) {
     app.post("/login", async (c) => {
-      if (!byPassword(c) || c.req.header("X-Zentrale") !== "1") return reply(c, 403);
+      if (!byPassword(c) || c.req.header("X-HQ") !== "1") return reply(c, 403);
       let password: string;
       try {
         password = String(((await c.req.json()) as { password?: unknown }).password ?? "");
@@ -114,7 +114,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
   }
 
   if (!options.tailnet && !options.lan) {
-    // the website's live team line: who works right now and nothing else, without sign-in and also when the Zentrale
+    // the website's live team line: who works right now and nothing else, without sign-in and also when HQ
     // itself is only in Tailscale, but only when the installation switched it on
     app.get("/public/team", (c) => {
       const origin = hqPublic.origin();
@@ -159,14 +159,14 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
   if (!options.tailnet && !options.lan && hqAccess() === "tailscale") {
     app.all("*", (c) => {
       const self = tailnet.self();
-      return reply(c, 403, `The Zentrale is only in your Tailscale network${self ? `: https://${self.dns}:${tailnet.port}` : ""}.`);
+      return reply(c, 403, `HQ is only in your Tailscale network${self ? `: https://${self.dns}:${tailnet.port}` : ""}.`);
     });
     return app;
   }
 
   app.get("/signin", (c) => {
     const t = c.req.query("t") ?? "";
-    if (!same(t, hqKey.key())) return reply(c, 403, "The link is not valid. On this Mac: tpng zentrale; or send /zentrale to your bot.");
+    if (!same(t, hqKey.key())) return reply(c, 403, "The link is not valid. On this Mac: tpng hq; or send /hq to your bot.");
     const secure = c.req.header("X-Forwarded-Proto") === "https" ? "; Secure" : "";
     return reply(c, 303, "", "text/plain; charset=utf-8", { Location: "/",
       "Set-Cookie": `z=${tokenMark(hqKey.key())}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7776000${secure}` });
@@ -186,7 +186,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
     if (options.tailnet) return reply(c, 401, "Not signed in: on this Mac with the password, otherwise only on your own devices in Tailscale.");
     // the app from the home screen has its own cookies: the founder pastes the link there
     if (c.req.path === "/") return reply(c, 401, SIGN_IN, "text/html; charset=utf-8");
-    return reply(c, 401, "Not signed in. On this Mac: tpng zentrale; or send /zentrale to your bot.");
+    return reply(c, 401, "Not signed in. On this Mac: tpng hq; or send /hq to your bot.");
   });
   app.get("/", (c) => {
     const page = join(hqPage.folder, "index.html");
@@ -232,7 +232,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
 
   app.post("*", async (c) => {
     // a foreign form cannot set this header without asking first (protection against requests from foreign pages)
-    if (!signedIn(c) || c.req.header("X-Zentrale") !== "1") return reply(c, 401);
+    if (!signedIn(c) || c.req.header("X-HQ") !== "1") return reply(c, 401);
     const path = c.req.path;
     const limit = path === "/done" ? Math.floor((IMAGE_BYTES * 4) / 3) + 20000 : path === "/text" ? 80000 : 20000;
     const body = await c.req.text();
@@ -248,7 +248,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
     let ok: unknown;
     try {
       if (path === "/pause") {
-        writeFileSync(join(paths.state, "PAUSE"), "Founder via the Zentrale\n");
+        writeFileSync(join(paths.state, "PAUSE"), "Founder via HQ\n");
         ok = true;
       } else if (path === "/resume") {
         rmSync(join(paths.state, "PAUSE"), { force: true });
@@ -288,7 +288,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
         ok = true;
       }
       else if (path === "/push/subscribe") ok = subscribe(d);
-      else if (path === "/push/probe") return reply(c, 200, JSON.stringify({ devices: await pushSender.sendOut("Zentrale", "Notifications are on.") }), "application/json");
+      else if (path === "/push/probe") return reply(c, 200, JSON.stringify({ devices: await pushSender.sendOut("HQ", "Notifications are on.") }), "application/json");
       else ok = false;
     } catch {
       ok = false;

@@ -36,7 +36,7 @@ export function blocksSince(day: string): number {
   return n;
 }
 
-/** How often the founder had to act since a time: live help at the Mac and tasks in the Zentrale. */
+/** How often the founder had to act since a time: live help at the Mac and tasks in HQ. */
 export function founderNeeded(from: string): number {
   return Object.values(handoffs()).filter((h) => h.time >= from).length
     + Object.values(founderTasks()).filter((f) => f.time >= from && !f.from_handoff).length;

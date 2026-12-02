@@ -7,7 +7,7 @@ import { paths, resolvePath } from "./paths.js";
  * Binding of this installation to person, machine and accounts. The code stays generic; what another installation
  * would have differently (folders, domain, account, names of services) is in config/instance.json, the oversight's
  * prohibitions in config/oversight.json. Only the founder changes both. instance.json is read again when it changed (the
- * founder assigns accounts in the Zentrale while the service runs); tests may replace the values, which then stay.
+ * founder assigns accounts in HQ while the service runs); tests may replace the values, which then stay.
  */
 let values: InstanceConfig | undefined;
 let readAt = 0;

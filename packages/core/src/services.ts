@@ -25,7 +25,7 @@ export interface ServiceDefinition {
   env?: Record<string, string>;
   /** Whether this installation needs the service; without it, always. The others are installed only by name. */
   wanted?: () => boolean;
-  /** Shown in the Zentrale. */
+  /** Shown in HQ. */
   title: string;
 }
 
@@ -43,13 +43,13 @@ export const SERVICES: Record<string, ServiceDefinition> = {
   /** The sign-of-life watch, without AI: restarts a hanging service, reports failing blocks and a quiet company. */
   watch: { script: "server/dist/bin/watch.js", log: "watch.log", scheduler: { StartInterval: 900 }, title: "Watch" },
   /** The founder's window, only on 127.0.0.1. */
-  hq: { script: "server/dist/bin/hq.js", log: "hq.log", scheduler: keepAlive, title: "Zentrale" },
-  /** Every project's page and server under its own address, through the Zentrale's tunnel. */
+  hq: { script: "server/dist/bin/hq.js", log: "hq.log", scheduler: keepAlive, title: "HQ" },
+  /** Every project's page and server under its own address, through HQ's tunnel. */
   "project-pages": { script: "server/dist/bin/project-pages.js", get args(): string[] {
     return [String(instance.port("project_pages"))];
   }, log: "project-pages.log", scheduler: keepAlive, title: "Project pages", wanted: () => Boolean(instance.values.domain) },
   /**
-   * The Zentrale's way outside: its own Cloudflare tunnel. Its configuration file is outside the code; instance.json may
+   * HQ's way outside: its own Cloudflare tunnel. Its configuration file is outside the code; instance.json may
    * name it (hq_tunnel.config).
    */
   "hq-tunnel": {
@@ -62,7 +62,7 @@ export const SERVICES: Record<string, ServiceDefinition> = {
   },
 };
 
-/** The services this installation needs: the company, its watch, backup and Zentrale, and the rest once it is configured. */
+/** The services this installation needs: the company, its watch, backup and HQ, and the rest once it is configured. */
 export const wantedServices = (): string[] => Object.entries(SERVICES).filter(([, d]) => !d.wanted || d.wanted()).map(([n]) => n);
 
 /** A program in the usual places of a Mac, or its bare name. */

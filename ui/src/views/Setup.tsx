@@ -3,7 +3,7 @@ import { locale, setTexts, t } from "../i18n.js";
 import type { Texts } from "../i18n.js";
 
 // The setup in the browser: tpng without a company opens this. One question at a time, the company taking shape beside
-// it as the founder answers, then the AI's sign-in and the start; at the end the browser goes on to the Zentrale.
+// it as the founder answers, then the AI's sign-in and the start; at the end the browser goes on to HQ.
 
 interface Choice { value: string; label: string; hint?: string }
 interface Member { unit: string; person: string; title: string; does: string; picture: string | null }
@@ -31,7 +31,7 @@ export interface SetupState {
   welcome?: { writing: boolean; done: boolean };
 }
 
-/** The setup's state, or null when this page is a company's Zentrale. */
+/** The setup's state, or null when this page is a company's HQ. */
 export async function setupState(): Promise<SetupState | null> {
   try {
     const r = await fetch("/setup/state", { cache: "no-store" });
@@ -51,7 +51,7 @@ export function setupTexts(s: SetupState): void {
 }
 
 async function post<T>(path: string, data: unknown = {}): Promise<T> {
-  const r = await fetch(path, { method: "POST", headers: { "X-Zentrale": "1", "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  const r = await fetch(path, { method: "POST", headers: { "X-HQ": "1", "Content-Type": "application/json" }, body: JSON.stringify(data) });
   if (!r.ok) throw new Error((await r.text()).trim() || t("That did not work ({code}).", { code: r.status }));
   return (await r.json()) as T;
 }
@@ -369,7 +369,7 @@ export function Setup({ first }: { first: SetupState }) {
       case "review":
         return (
           <>
-            {ask(t("This is your team."), t("Look it over. You can change anything here, and later in the Zentrale."))}
+            {ask(t("This is your team."), t("Look it over. You can change anything here, and later in HQ."))}
             <div className="sx-summary">
               {([["name", t("Name"), a.company], ["link", t("Page"), s.page?.title ?? a.link], ["kind", t("Kind"), t(kind?.label ?? "")],
                 [a.template === "own" ? "goal" : "what", t("What it is"), a.template === "own" ? a.goal : a.what],
@@ -412,7 +412,7 @@ export function Setup({ first }: { first: SetupState }) {
           <>
             <p className="sx-eyebrow">{t("Ready")}</p>
             <h1 className="sx-h big">{busy ? t("Waking up your team …") : t("Your team is ready.")}</h1>
-            <p className="sx-hint">{busy ? t("Your CEO finishes a welcome for you; this can take up to two minutes. Then you see your company's Zentrale.")
+            <p className="sx-hint">{busy ? t("Your CEO finishes a welcome for you; this can take up to two minutes. Then you see your company's HQ.")
               : t("When you start, the CEO plans the first day and the team gets to work.")}</p>
             {s.welcome?.done ? <p className="sx-ok">✓ {t("Your CEO has written you a welcome.")}</p>
               : s.welcome?.writing && <p className="sx-note"><span className="sx-spin" /> {t("Your CEO is writing you a welcome …")}</p>}

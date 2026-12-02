@@ -46,7 +46,7 @@ export function capReached(c: Partial<CeoConfig> = config()): boolean {
     if (reached) {
       log(`Token cap reached: ${used} of ${cap} in seven days`);
       notify(`The company used ${millions(used)} tokens in the last seven days, your cap is ${millions(cap)}. No agent starts a block `
-        + "until the week's use falls below it; you can still write to the CEO. Raise the cap in the Zentrale if it should go on now.", "problem");
+        + "until the week's use falls below it; you can still write to the CEO. Raise the cap in HQ if it should go on now.", "problem");
     } else inform("The week's token use is below your cap again; the company works again.");
   }
   return reached;

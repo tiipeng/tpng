@@ -355,7 +355,7 @@ export async function apply(_c: CeoConfig, v: Unit, name: string, st: UnitState,
     } else note.push("The field pipeline belongs to sales.");
   }
   for (const i of a.ideas ?? []) {
-    // ideas from research; the founder decides in the Zentrale
+    // ideas from research; the founder decides in HQ
     if (!allowed.includes("ideas")) {
       note.push("The field ideas belongs to research.");
       break;
@@ -363,7 +363,7 @@ export async function apply(_c: CeoConfig, v: Unit, name: string, st: UnitState,
     const id = addIdea(name, i, isoLocal(unitNow()));
     if (id) {
       acted++;
-      inform(`New business idea from ${label(v)}: ${i.title}\n${(i.idea ?? "").slice(0, 500)}\nThe CEO adds an assessment; you can run or discard it in the Zentrale.`);
+      inform(`New business idea from ${label(v)}: ${i.title}\n${(i.idea ?? "").slice(0, 500)}\nThe CEO adds an assessment; you can run or discard it in HQ.`);
       askAssessment(label(v), id, String(i.title));
     } else note.push(`Idea "${i.title ?? ""}" not taken: without a title or already open.`);
   }

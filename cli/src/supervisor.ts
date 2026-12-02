@@ -5,7 +5,7 @@ import { service } from "./services.js";
 
 /**
  * tpng serve: the installation's services under one process in the foreground, where there is no launchd (a Linux server,
- * a container). It keeps the company, the Zentrale and the project pages alive, runs the watch and the backup on their
+ * a container). It keeps the company, HQ and the project pages alive, runs the watch and the backup on their
  * schedule, writes each one's output to its log and tells the others through state/supervisor.json what runs. A stop
  * signal ends every service, then the supervisor.
  */

@@ -146,7 +146,7 @@ export async function planNext(c: { founder: string }, v: Unit, name: string, st
 }
 
 /**
- * The founder pressed "Run" in the Zentrale. The shell creates the project, puts the idea into it and hands it to the
+ * The founder pressed "Run" in HQ. The shell creates the project, puts the idea into it and hands it to the
  * requirements engineer; if engineering is building something else, it waits. Returns a sentence or null.
  */
 export async function runIdea(k: string, builder = "product", free = false): Promise<string | null> {

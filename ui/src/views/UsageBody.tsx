@@ -5,7 +5,7 @@ import { Empty, Section, Segmented } from "../parts.js";
 import { useUi } from "../state.js";
 import type { Usage as UsageData } from "../types.js";
 
-// Usage: how many tokens the CEO and the units used, for which project, on which day, and the largest blocks.
+// Usage, inside Money: how many tokens the CEO and the units used, for which project, on which day, and the largest blocks.
 
 const PERIODS: [string, string][] = [["1", "Today"], ["7", "7 days"], ["30", "30 days"]];
 
@@ -34,7 +34,8 @@ function Days({ days }: { days: UsageData["per_day"] }) {
   );
 }
 
-export function Usage() {
+/** Who and what used the AI, by tokens; part of Money. */
+export function UsageBody() {
   const { situation } = useUi();
   const [days, setDays] = useState("7");
   const [u, setU] = useState<UsageData | null>(null);
@@ -54,8 +55,7 @@ export function Usage() {
   const shown = u && String(u.days) === days ? u : null;
   return (
     <>
-      <div><h1 className="h1">{t("Usage")}</h1><p className="date">{t("Tokens of the CEO and the team")}</p></div>
-      <div style={{ display: "flex" }}><Segmented options={PERIODS} value={days} put={setDays} /></div>
+      <div className="sh"><h2 className="h2">{t("Who uses the AI")}</h2><Segmented options={PERIODS} value={days} put={setDays} /></div>
       {!shown ? <p className="lbl">{loading ? t("Loading …") : t("No usage readable")}</p> : !shown.blocks ? <Empty>{t("No blocks in this time")}</Empty> : (
         <>
           <section className="card" style={{ padding: "18px 20px" }}>

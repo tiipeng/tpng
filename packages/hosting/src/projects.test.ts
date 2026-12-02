@@ -77,7 +77,7 @@ describe("addresses in Cloudflare", () => {
     instance.values = { ...savedValues, domain: "example.de", hq_url: "https://hq.example.de" };
   });
 
-  it("a new project gets a DNS name pointing where the Zentrale points", async () => {
+  it("a new project gets a DNS name pointing where HQ points", async () => {
     const dns: Record<string, Record<string, unknown>[]> = { "hq.example.de": [{ type: "CNAME", content: "tunnel.example" }] };
     const created: unknown[] = [];
     const api: pages.CloudflareApi = async (method, path, data) => {

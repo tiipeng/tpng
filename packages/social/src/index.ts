@@ -182,7 +182,7 @@ export const forgetChannels = (): void => {
 export const platformOf = (identifier: string): string | null =>
   Object.entries(IDENTS).find(([, ids]) => ids.includes(identifier))?.[0] ?? null;
 
-/** One line of the Zentrale's channel list. */
+/** One line of HQ's channel list. */
 export interface ChannelLine {
   id: string;
   platform: string;

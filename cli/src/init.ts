@@ -8,7 +8,7 @@ import { DEFAULT_FOLDERS, expandHome, paths } from "@avs/core";
  */
 
 const NEXT = `Next:
-  1. {config}/instance.json: your domain, a service prefix, the Telegram chat, the Zentrale's address
+  1. {config}/instance.json: your domain, a service prefix, the Telegram chat, HQ's address
   2. {config}/ceo.json: the studio's name, your name, the team (switch on whom you want)
   3. {config}/GOAL.md: the goal, the budget and the limits
   4. {founder}/FOUNDER.md: how you think and decide; sender.json: the company's mail sender

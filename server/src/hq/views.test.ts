@@ -15,7 +15,7 @@ import { setSwitch } from "./edits.js";
 import { ideasView, monthTurnover, projectsView, salesView, roleFile, tasks, team } from "./views.js";
 import { markForSale } from "../agents/company/products.js";
 
-// What the Zentrale shows of the company's work.
+// What HQ shows of the company's work.
 
 let t: TestCompany;
 const savedSkills = { ...buildplanFiles };
@@ -36,7 +36,7 @@ afterEach(() => {
 const plan = (m1: string[]) => "# Build plan: Club\n\n## M1 Core flow\nReviewed: no\n\n"
   + m1.map((s, i) => `### S-00${i + 1} Something\nAcceptance:\n- [browser] works.\nStatus: ${s}\n\n`).join("");
 
-describe("the Zentrale and the build plan", () => {
+describe("HQ and the build plan", () => {
   beforeEach(() => {
     expect(buildProduct("product")).toContain("Your order is with");
   });
@@ -112,8 +112,8 @@ describe("the Zentrale and the build plan", () => {
   });
 });
 
-describe("ideas and roles in the Zentrale", () => {
-  it("the Zentrale runs or drops an idea", async () => {
+describe("ideas and roles in HQ", () => {
+  it("HQ runs or drops an idea", async () => {
     t.units.requirements = { active: true, person: "Ida", title: "Requirements", memory: join(t.tmp, "b_requirements"), projects: true, priority: 3 };
     t.config({ units: t.units });
     const k = addIdea("ventures", { title: "Menu translator", idea: "Translate menus." }, new Date().toISOString())!;

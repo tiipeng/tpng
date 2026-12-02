@@ -54,7 +54,7 @@ export function setWeeklyGoal(asked: string, goal: string, measuredBy: string): 
   return `The weekly goal of ${label(bs[name])} is set.`;
 }
 
-/** From the founder in the Zentrale: replaces the weekly goal; the unit starts on it right away if it is free. */
+/** From the founder in HQ: replaces the weekly goal; the unit starts on it right away if it is free. */
 export function setFounderWeeklyGoal(name: string, goal: string, measuredBy: string): boolean {
   if (!ownUnits().includes(name) || goal.trim().length < 5) return false;
   writeGoal(name, goal.slice(0, 2000), measuredBy.slice(0, 1000), "founder");

@@ -42,6 +42,6 @@ describe("effort by channel", () => {
     expect(line).toContain("social: 2 actions reaching humans, founder needed 0 times");
     expect(line).toContain("Blocks: CEO 0, Lena (Sales) 0");
     expect(ceoSection(ceoState())).toContain("Last 7 days by channel");
-    expect(channelEffort()[0]).toEqual({ channel: "market", actions: 1, needed: 3, expired: 1 }); // the Zentrale shows the same
+    expect(channelEffort()[0]).toEqual({ channel: "market", actions: 1, needed: 3, expired: 1 }); // HQ shows the same
   });
 });
