@@ -1,0 +1,25 @@
+# tpng on one server: docker compose -f container/compose.yaml up -d --build
+# The host must allow user namespaces, which Codex' sandbox (bubblewrap) needs for every agent. Debian 12 does; on
+# Ubuntu 24.04 set kernel.apparmor_restrict_unprivileged_userns=0 (in /etc/sysctl.d/ to keep it).
+services:
+  tpng:
+    build: ..
+    image: tpng
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${TPNG_PORT:-8790}:8790" # the Zentrale; a reverse proxy or tunnel on the host decides who reaches it
+    volumes:
+      - tpng-data:/data
+    environment:
+      TZ: ${TZ:-UTC} # the company's day: night rest, deadlines and the backup's time
+    # no capabilities and no way to gain any; the seccomp rule allows the namespaces bubblewrap needs and blocks
+    # what no service or agent uses (kernel modules, ptrace, keyrings, reboot …); Docker's AppArmor profile would
+    # forbid the sandbox's own mounts
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges
+      - seccomp=seccomp.json
+      - apparmor=unconfined
+    stop_grace_period: 30s
+volumes:
+  tpng-data:

@@ -1,11 +1,11 @@
 # tpng in a container: the company's services under one process (tpng serve), for a Linux server.
 # The company, its memory and its secrets live in the volume /data; the code stays in the image.
 #
-#   docker build -t tpng .
-#   docker run -d --name tpng -v tpng-data:/data -p 127.0.0.1:8790:8790 tpng
-#   docker exec -it tpng tpng start          # a new company, then: docker restart tpng
-#   docker exec -it tpng tpng setup          # sign in the AI
-#   docker exec tpng tpng zentrale           # the sign-in link of the Zentrale
+# Start it with container/compose.yaml: it carries the security options the agents' sandbox needs.
+#   docker compose -f container/compose.yaml up -d --build
+#   docker compose -f container/compose.yaml exec tpng tpng start      # a new company; tpng serve starts it
+#   docker compose -f container/compose.yaml exec tpng tpng setup      # sign in the AI
+#   docker compose -f container/compose.yaml exec tpng tpng zentrale   # the sign-in link of the Zentrale
 FROM node:22-bookworm-slim
 
 # git for the agents' work, bubblewrap for Codex' sandbox on Linux

@@ -257,6 +257,9 @@ then one file per entry, mode 0600, in `secrets/` under the installation root (`
 The `Dockerfile` builds that version: the installation in the volume `/data`, the Zentrale on port 8790
 (`TPNG_HQ_HOST=0.0.0.0` inside the container, so the port mapping decides who reaches it), `tpng serve` as its command
 and waiting until `tpng start` made a company. Codex limits each agent to its folders with bubblewrap, which needs user
-namespaces: the host must allow them (on Ubuntu 24.04 `kernel.apparmor_restrict_unprivileged_userns=0`) and the
-container must be allowed to create them (a seccomp profile that permits it); without that every block fails at its
-start, and nothing runs unsandboxed. Project servers are still macOS only (`sandbox-exec`).
+namespaces: the host must allow them (Debian 12 does; on Ubuntu 24.04 `kernel.apparmor_restrict_unprivileged_userns=0`),
+and `container/compose.yaml` starts the container so it may create them: no capabilities, `no-new-privileges`, the
+seccomp rule `container/seccomp.json` (everything but kernel modules, ptrace, keyrings, reboot and the like) and no
+Docker AppArmor profile, which would forbid the sandbox's mounts. Inside, an agent writes only in its folders, cannot
+list or read `secrets/`, and cannot reach the shell's processes through `/proc`. Without the namespaces every block
+fails at its start, and nothing runs unsandboxed. Project servers are still macOS only (`sandbox-exec`).
