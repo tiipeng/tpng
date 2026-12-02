@@ -41,6 +41,8 @@ export interface Ui {
   setBoard(open: boolean): void;
   draft: string;
   setDraft(text: string): void;
+  /** Opens the CEO's welcome and the tour again. */
+  showWelcome(): void;
 }
 
 export const UiContext = createContext<Ui | null>(null);

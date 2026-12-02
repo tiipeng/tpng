@@ -9,6 +9,8 @@ import { launchd } from "./services.js";
 import { askStart, goalOf, startCompany, type StartAnswers } from "./start.js";
 import { scriptedPrompter } from "./prompt.js";
 import { chooseLanguage, launch, makeCompany, readPage } from "./wizard.js";
+import { writeWelcome } from "./welcome.js";
+import { RUNTIMES } from "@avs/runtimes";
 import { ceoFiles } from "@avs/server/agents/ceo/settings";
 
 // A newcomer answers a few questions and gets a working company, without editing a single file.
@@ -173,6 +175,28 @@ describe("avs start", () => {
     await expect(readPage("not an address", get)).rejects.toThrow("That does not look like a web address.");
     const down = (async () => ({ ok: false, status: 404 })) as unknown as typeof fetch;
     await expect(readPage("sample-invoices.example", down)).rejects.toThrow("The page answered with 404");
+  });
+
+  it("the CEO's welcome stands in prepared, in the founder's language, when the AI cannot write it, and is written once", async () => {
+    const home = join(root, "company");
+    startCompany(home, { ...answers, language: "Deutsch" }, new Date(2031, 0, 1));
+    const saved = { config: paths.config, state: paths.state, files: { ...ceoFiles }, ready: RUNTIMES.codex.ready };
+    Object.assign(paths, { config: join(home, "config"), state: join(home, "state") });
+    Object.assign(ceoFiles, { config: join(home, "config", "ceo.json"), goal: join(home, "config", "GOAL.md"),
+      founderArchive: join(home, "state", "founder_archive.jsonl") });
+    RUNTIMES.codex.ready = () => [false, "not signed in"];
+    onTestFinished(() => {
+      Object.assign(paths, { config: saved.config, state: saved.state });
+      Object.assign(ceoFiles, saved.files);
+      RUNTIMES.codex.ready = saved.ready;
+    });
+    const w = await writeWelcome();
+    expect(w.by).toBe("prepared");
+    expect(w.greeting).toContain(`Hallo ${answers.founder}, ich bin der CEO von ${answers.company}.`);
+    expect(Object.keys(w.intros)).toContain("sales");
+    expect(json(join(home, "state", "welcome.json"))).toMatchObject({ by: "prepared" });
+    expect(readFileSync(join(home, "state", "founder_archive.jsonl"), "utf8")).toContain(`ich bin der CEO von ${answers.company}`);
+    expect((await writeWelcome()).written).toBe(w.written); // once
   });
 
   it("a business that already sells measures new customers", () => {

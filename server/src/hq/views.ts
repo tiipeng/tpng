@@ -5,7 +5,7 @@ import { tokenCap, weekTokens } from "../agents/company/token-cap.js";
 import { conversationLimit } from "../agents/company/conversation.js";
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, extname, join, sep } from "node:path";
-import { addDays, folder, isoLocal, localDate, parseIso, paths, readJson, serviceLabel, SERVICES, strftime, today } from "@avs/core";
+import { addDays, folder, isoLocal, localDate, parseIso, paths, readJson, serviceLabel, SERVICES, strftime, today, writeJson } from "@avs/core";
 import { companyProjects } from "@avs/hosting";
 import { inbox, mailFiles, outreach } from "@avs/mail";
 import { DEFAULT_RUNTIME, mask, RUNTIMES } from "@avs/runtimes";
@@ -692,6 +692,21 @@ export function settingsView(): Record<string, unknown> {
       to: code in to })) };
 }
 
+/** The CEO's welcome (written at the setup), for the Zentrale's first opening; null for a company without one. */
+export function welcomeView(): { greeting: string; intros: Record<string, string>; seen: boolean } | null {
+  const w = readJson<{ greeting?: string; intros?: Record<string, string>; seen?: boolean } | null>(join(paths.state, "welcome.json"), null);
+  return w?.greeting ? { greeting: w.greeting, intros: w.intros ?? {}, seen: Boolean(w.seen) } : null;
+}
+
+/** The founder has seen the welcome; the Zentrale opens normally from now on. */
+export function welcomeSeen(): boolean {
+  const file = join(paths.state, "welcome.json");
+  const w = readJson<Record<string, unknown> | null>(file, null);
+  if (!w) return false;
+  writeJson(file, { ...w, seen: true });
+  return true;
+}
+
 export function situation(): Record<string, unknown> {
   const k = quota();
   const z = humansCounts(today());
@@ -702,6 +717,7 @@ export function situation(): Record<string, unknown> {
   return {
     now: isoLocal(unitNow(), "minutes"), studio: config().studio ?? "", paused: existsSync(join(paths.state, "PAUSE")),
     signed_out: noneSignedIn(config()),
+    welcome: welcomeView(),
     numbers: { reached: (z.person ?? 0) + (z.public ?? 0), replies: z.reply ?? 0, payments: metrics.paying_customers?.value ?? 0,
       turnover: monthTurnover() },
     history: history(), for_you: forYou(), replies: replies(), board: board(),

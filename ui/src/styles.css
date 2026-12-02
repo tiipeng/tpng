@@ -523,3 +523,29 @@ kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 
   .sx-line i{display:none}
 }
 @media (prefers-reduced-motion:reduce){.sx-q,.sx-member,.sx-page{animation:none}.sx-progress i{transition:none}}
+/* the first opening: the CEO's welcome, the team, a short tour */
+.wl{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:rgba(245,245,247,.72);backdrop-filter:blur(14px) saturate(1.2);
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);animation:wlfade .4s var(--ease) both}
+.wl.tour{place-items:end center;background:rgba(245,245,247,.12);backdrop-filter:none;-webkit-backdrop-filter:none;padding-bottom:28px}
+@keyframes wlfade{from{opacity:0}to{opacity:1}}
+.wl-card{width:min(600px,100%);background:#fff;border-radius:28px;padding:32px;border:1px solid var(--line);display:flex;flex-direction:column;gap:18px;
+  box-shadow:0 2px 4px rgba(0,0,0,.04),0 24px 64px -16px rgba(0,0,0,.18);animation:sxin .45s var(--ease) both;max-height:calc(100vh - 40px);overflow:auto}
+.wl.tour .wl-card{width:min(520px,100%);padding:24px 26px}
+.wl-who{display:flex;align-items:center;gap:14px}
+.wl-who b{display:block;font-weight:600}
+.wl-who small{display:block;color:var(--mut);font-size:13px}
+.wl-text{font-size:21px;line-height:1.5;letter-spacing:-.01em;white-space:pre-wrap;min-height:4.5em;cursor:default}
+.wl-caret{display:inline-block;width:2px;height:1.1em;margin-left:2px;vertical-align:-.15em;background:var(--blue);animation:blink 1s steps(2) infinite}
+.wl-h{font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.02em}
+.wl-tip{font-size:17px;line-height:1.5;color:var(--mut)}
+.wl-team{display:flex;flex-direction:column;gap:14px}
+.wl-member{display:flex;gap:14px;align-items:flex-start;animation:sxin .45s var(--ease) both}
+.wl-member b{font-weight:600}
+.wl-member b i{font-style:normal;font-weight:400;color:var(--mut)}
+.wl-member small{display:block;font-size:14px;line-height:1.4;color:var(--ink);margin-top:2px}
+.wl-actions{display:flex;align-items:center;gap:14px;margin-top:6px}
+.wl-dots{display:flex;gap:6px}
+.wl-dots i{width:6px;height:6px;border-radius:50%;background:var(--line);transition:background .3s,width .3s}
+.wl-dots i.on{background:var(--blue);width:18px;border-radius:3px}
+@media (max-width:640px){.wl-card{padding:24px;border-radius:24px}.wl-text{font-size:18px}.wl.tour{padding-bottom:88px}}
+@media (prefers-reduced-motion:reduce){.wl,.wl-card,.wl-member{animation:none}.wl-caret{animation:none}}

@@ -14,6 +14,7 @@ import { init } from "./init.js";
 import { askStart, guessStart, startCompany, type StartAnswers } from "./start.js";
 import { terminalPrompter } from "./prompt.js";
 import { runSetup, setupOpen } from "./wizard.js";
+import { writeWelcome } from "./welcome.js";
 import { requestRestart } from "@avs/server/restart";
 import { passwordCommand } from "./password.js";
 import { browserHandoff } from "@avs/runtimes";
@@ -105,8 +106,10 @@ export async function main(args: string[], print: (line: string) => void = conso
       print("Start it later with tpng services --install; then tpng to talk to your CEO.");
       return 0;
     }
+    print("Your CEO is writing you a welcome …");
+    await writeWelcome();
     for (const name of wantedServices()) print(installService(name));
-    print("\nThe company runs. Talk to your CEO: tpng. Open the Zentrale: tpng zentrale.");
+    print("\nThe company runs. Your CEO's welcome waits in the Zentrale: tpng zentrale. Talk to your CEO: tpng.");
     return 0;
   }
   if (cmd === "demo") return runDemo(print, Number(rest[0]) || 8799);

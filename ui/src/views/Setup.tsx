@@ -28,6 +28,7 @@ export interface SetupState {
   company: { name: string; goal: string | null; team: string[] } | null;
   sign_in: { runtime: string; title: string; ready: boolean; busy: boolean; url: string | null; error: string | null; terminal: boolean } | null;
   started: boolean;
+  welcome?: { writing: boolean; done: boolean };
 }
 
 /** The setup's state, or null when this page is a company's Zentrale. */
@@ -179,7 +180,7 @@ export function Setup({ first }: { first: SetupState }) {
   }, []);
   // while the sign-in runs in another window, the page looks every two seconds whether it is done
   useEffect(() => {
-    if (!s.company || s.sign_in?.ready) return;
+    if (!s.company || (s.sign_in?.ready && (s.welcome?.done || !s.welcome?.writing))) return;
     const timer = setInterval(() => void reload(), 2000);
     return () => clearInterval(timer);
   }, [s.company, s.sign_in?.ready, reload]);
@@ -410,8 +411,10 @@ export function Setup({ first }: { first: SetupState }) {
           <>
             <p className="sx-eyebrow">{t("Ready")}</p>
             <h1 className="sx-h big">{busy ? t("Waking up your team …") : t("Your team is ready.")}</h1>
-            <p className="sx-hint">{busy ? t("This takes a few seconds. Then you see your company's Zentrale.")
+            <p className="sx-hint">{busy ? t("Your CEO finishes a welcome for you; this can take up to two minutes. Then you see your company's Zentrale.")
               : t("When you start, the CEO plans the first day and the team gets to work.")}</p>
+            {s.welcome?.done ? <p className="sx-ok">✓ {t("Your CEO has written you a welcome.")}</p>
+              : s.welcome?.writing && <p className="sx-note"><span className="sx-spin" /> {t("Your CEO is writing you a welcome …")}</p>}
           </>
         );
     }

@@ -195,7 +195,7 @@ function Keys() {
 }
 
 export function Means() {
-  const { situation: L, post, open, sheet, setSheet } = useUi();
+  const { situation: L, post, open, sheet, setSheet, showWelcome } = useUi();
   const k = L.quota;
   const b = L.budget;
   const e = L.settings;
@@ -228,6 +228,9 @@ export function Means() {
       <Keys />
       <Section title="Settings">
         <div className="list">
+          {L.welcome && (
+            <Row label={t("Welcome and tour")}><button className="pillbtn" onClick={showWelcome}>{t("Show again")}</button></Row>
+          )}
           <Row label={t("Language of the Zentrale")}>
             <Segmented options={e.zentrale_languages.map((l) => [l, l])} value={e.zentrale_language}
               put={(w) => put({ what: "zentrale_language", value: w })} />

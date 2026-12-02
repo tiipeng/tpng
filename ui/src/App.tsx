@@ -11,6 +11,7 @@ import { Means } from "./views/Means.js";
 import { Team } from "./views/Team.js";
 import { Today } from "./views/Today.js";
 import { Usage } from "./views/Usage.js";
+import { Welcome } from "./views/Welcome.js";
 
 // The Zentrale: five views (Today, Team, CEO, Means, Usage), refreshed every 30 seconds.
 
@@ -61,6 +62,8 @@ export function App() {
   const [file, setFile] = useState<OpenedFile | null>(null);
   const [push, setPush] = useState<PushState>("checking");
   const loaded = useRef<Record<string, boolean>>({});
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const welcomed = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -116,8 +119,17 @@ export function App() {
     window.scrollTo(0, 0);
   }, []);
 
+  // the first opening after the setup starts with the CEO's welcome
+  useEffect(() => {
+    if (situation?.welcome && !situation.welcome.seen && !welcomed.current) {
+      welcomed.current = true;
+      setWelcomeOpen(true);
+    }
+  }, [situation]);
+
   const ui = useMemo<Ui | null>(() => situation && {
     situation, view, go, sel, sheet, setSheet, open, files, loadFile, file, post, refresh, push, setPush, tick, board, setBoard, draft, setDraft,
+    showWelcome: () => setWelcomeOpen(true),
     choose: (id) => {
       setSel(id);
       if (id && id !== "ceo") void loadFile(id);
@@ -156,6 +168,11 @@ export function App() {
           <Screen />
           <p className="foot">{t("As of {time} · refreshes every 30 seconds", { time: situation.now.slice(11, 16) })}</p>
           {file && <FileSheet file={file} close={() => setFile(null)} />}
+          {welcomeOpen && situation.welcome && <Welcome close={() => {
+            setWelcomeOpen(false);
+            go("today");
+            void post("/welcome");
+          }} />}
         </main>
         <nav className="tabbar" aria-label={t("Views")}><Tabs view={view} go={go} bar /></nav>
       </div>

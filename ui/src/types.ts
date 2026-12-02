@@ -228,6 +228,8 @@ export interface Situation {
   paused: boolean;
   /** No AI is signed in for the team yet: nothing starts until tpng setup. */
   signed_out?: boolean;
+  /** The CEO's welcome from the setup; shown on the first opening. */
+  welcome: { greeting: string; intros: Record<string, string>; seen: boolean } | null;
   numbers: { reached: number; replies: number; payments: number; turnover: string };
   /** The Zentrale's words in the installation's language, if it has them. */
   texts?: { locale?: string; texts?: Record<string, string> } | null;

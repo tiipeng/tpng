@@ -10,6 +10,7 @@ import { hqKey, hqSettings } from "@avs/server/hq/auth";
 import { serveSetup } from "@avs/server/hq/setup";
 import { shippedTexts, ZENTRALE_LANGUAGES } from "@avs/server/hq/views";
 import { HOMES, saveRuntime } from "./runtimes.js";
+import { writeWelcome } from "./welcome.js";
 import { differences, installService } from "./services.js";
 import {
   BUDGETS, CUSTOMERS_OWN, DOES, goalOf, guessStart, LANGUAGES, PRESET_CHOICES, RUNTIME_LABELS, STAGES, startCompany, TEMPLATES, webAddress,
@@ -42,6 +43,13 @@ const run: { guess: StartGuesses; made: { goal: string } | null; login: ChildPro
   error: string | null; started: boolean; page: Page | null; ui: string } = { guess: {}, made: null, login: null, url: null, error: null,
   started: false, page: null, ui: "English" };
 
+/** The CEO's welcome while it is being written (it starts once the AI is signed in), and when it is done. */
+const welcome: { writing: Promise<unknown> | null; done: boolean } = { writing: null, done: false };
+function startWelcome(): void {
+  if (welcome.writing) return;
+  welcome.writing = writeWelcome().then(() => (welcome.done = true), () => (welcome.done = true));
+}
+
 /** What the product's own page says about it. */
 export interface Page { url: string; title: string; description: string; site: string }
 
@@ -55,6 +63,8 @@ function signInState() {
   const c = config();
   const runtime = (c.runtime || "codex") as Runtime;
   const ready = RUNTIMES[runtime].ready(c)[0];
+  // the CEO starts writing its welcome as soon as it can: while the founder is still on the last screens
+  if (ready) startWelcome();
   // Claude Code and Gemini CLI sign in with their own window or a token: the page points to the terminal for them
   return { runtime, title: RUNTIMES[runtime].title, ready, busy: Boolean(run.login) && !ready, url: run.url, error: run.error,
     terminal: runtime !== "codex" };
@@ -87,6 +97,7 @@ export function setupState(): Record<string, unknown> {
     runtimes: installed.map((value) => ({ value, label: RUNTIME_LABELS[value] })),
     company: c ? { name: c.studio, goal: run.made?.goal ?? null, team } : null,
     sign_in: signInState(),
+    welcome: { writing: Boolean(welcome.writing) && !welcome.done, done: welcome.done },
     started: run.started,
   };
 }
@@ -184,6 +195,8 @@ export function startSignIn(): void {
 /** Starts the company's services and waits for its Zentrale; answers the link that signs this browser in there. */
 export async function launch(wait = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<{ zentrale: string }> {
   if (!signInState()?.ready) throw new Error("Sign in first.");
+  startWelcome();
+  await Promise.race([welcome.writing, wait(150_000)]);
   for (const name of wantedServices()) {
     const r = installService(name);
     if (!r.endsWith(" installed")) throw new Error(r);
@@ -200,6 +213,7 @@ export async function launch(wait = (ms: number) => new Promise((r) => setTimeou
 /** Runs the setup in the browser until the company's Zentrale has taken over or Ctrl+C stops it. */
 export function runSetup(print: (line: string) => void): Promise<number> {
   Object.assign(run, { guess: guessStart(), made: null, login: null, url: null, error: null, started: false, page: null, ui: "English" });
+  Object.assign(welcome, { writing: null, done: false });
   const key = randomBytes(24).toString("base64url");
   return new Promise((resolve) => {
     let finished = false;

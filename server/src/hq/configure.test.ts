@@ -11,7 +11,7 @@ import { weeklyReportRound } from "../agents/company/weekly-report.js";
 import { readInbox } from "../agents/units/messages.js";
 import { settings, unitSettings } from "../agents/units/settings.js";
 import { newRole, retireRole, setSwitch } from "./edits.js";
-import { roleFile, settingsView, zentraleTexts } from "./views.js";
+import { roleFile, settingsView, welcomeSeen, welcomeView, zentraleTexts } from "./views.js";
 
 // The founder configures means, limits and rhythm, never single steps: first contacts, presets, the weekly report and
 // the roles of the team.
@@ -124,6 +124,17 @@ describe("the Zentrale's language", () => {
     expect(await setSwitch({ what: "zentrale_language", value: "Deutsch" })).toBe(true);
     expect(zentraleTexts()?.texts?.Add).toBe("Hinzufügen");
     expect(await setSwitch({ what: "zentrale_language", value: "Klingon" })).toBeNull();
+  });
+});
+
+describe("the welcome", () => {
+  it("is shown until the founder has seen it; a company without one opens normally", () => {
+    expect(welcomeView()).toBeNull();
+    expect(welcomeSeen()).toBe(false);
+    writeFileSync(join(paths.state, "welcome.json"), JSON.stringify({ greeting: "Hi Sam.", intros: { sales: "Lena finds buyers." }, by: "prepared" }));
+    expect(welcomeView()).toEqual({ greeting: "Hi Sam.", intros: { sales: "Lena finds buyers." }, seen: false });
+    expect(welcomeSeen()).toBe(true);
+    expect(welcomeView()?.seen).toBe(true);
   });
 });
 

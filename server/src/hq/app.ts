@@ -14,7 +14,7 @@ import { done, newProject, newRole, renamePerson, retireRole, setDeadline, setLi
 import { keyLines, keyProjects, storeKey } from "./keys.js";
 import { usageView } from "./usage.js";
 import { confirmWaitlist, joinWaitlist, waitlistConfig } from "./waitlist.js";
-import { hqFiles, IMAGE, postImage, publicNumbers, publicTeam, readFile, roleFile, situation, runsView, thread } from "./views.js";
+import { hqFiles, IMAGE, postImage, publicNumbers, publicTeam, readFile, roleFile, situation, runsView, thread, welcomeSeen } from "./views.js";
 import { socialView } from "../agents/company/social.js";
 
 /** The Zentrale's HTTP interface: the built web app and its API, only for the signed-in founder. */
@@ -263,6 +263,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
         ok = true;
       }
       else if (path === "/setting") ok = await setSwitch(d);
+      else if (path === "/welcome") ok = welcomeSeen();
       else if (path === "/limit") ok = setLimit(d);
       else if (path === "/deadline") ok = setDeadline(d);
       else if (path === "/text") ok = setText(d);
