@@ -700,7 +700,7 @@ export function settingsView(): Record<string, unknown> {
     zentrale_language: ZENTRALE_LANGUAGES.find((l) => shippedTexts(l)?.locale === zentraleTexts()?.locale) ?? "English",
     zentrale_languages: ZENTRALE_LANGUAGES,
     ceo_picture: typeof c.picture === "string" ? c.picture : null, ceo_tone: typeof c.tone === "string" ? c.tone : "",
-    pictures: pictures(), tones: TONES,
+    pictures: pictures(), tones: TONES, model_plan: typeof c.model_plan === "string" ? c.model_plan : "best",
     token_cap_week: Math.round((tokenCap(c) ?? 0) / 1_000_000), week_tokens: Math.round(weekTokens() / 100_000) / 10,
     runtimes: runtimeList(c), countries: Object.entries(outreach.FIRST_CONTACT_COUNTRIES).map(([code, v]) => ({ code, name: v.split(" (")[0],
       to: code in to })) };

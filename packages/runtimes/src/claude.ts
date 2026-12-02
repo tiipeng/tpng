@@ -137,6 +137,10 @@ export const claude: Runtime = {
     return [...CLAUDE_MODELS];
   },
 
+  tierModel(_c, tier) {
+    return tier === "light" ? "sonnet" : "haiku";
+  },
+
   ready(c) {
     if (runtimeSettings(c, "claude").login === "api") {
       return credentials.get("anthropic-api") ? [true, "API key"] : [false, credentials.setupHint("anthropic-api")];

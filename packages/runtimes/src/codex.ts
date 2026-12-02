@@ -299,6 +299,10 @@ export const codex: CodexRuntime = {
   watcher(c, thread) {
     return new Oversight(thread, codex.sessions(c));
   },
+  tierModel(c, tier) {
+    // Codex names its families: terra is the efficient one, luna the fast and affordable one; the newest listed comes first
+    return codex.models(c).find((m) => m.includes(tier === "light" ? "terra" : "luna")) ?? null;
+  },
   models(c) {
     let cache = join(codex.configDir(c), "models_cache.json");
     if (!existsSync(cache)) cache = join(homedir(), ".codex", "models_cache.json");

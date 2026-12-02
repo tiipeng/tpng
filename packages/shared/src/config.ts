@@ -68,6 +68,12 @@ export const ceoConfig = z.looseObject({
   founder: z.string(),
   /** The language the team writes to the founder and among itself in. */
   language: z.string().optional(),
+  /**
+   * Which models the team uses where nobody chose one: "best" (the runtime's default everywhere, also without a plan),
+   * "balanced" (the CEO and the roles that build and check keep the default, routine roles a lighter model) or "lean"
+   * (the CEO and those roles a lighter model, routine roles the most affordable one).
+   */
+  model_plan: z.enum(["best", "balanced", "lean"]).optional(),
   /** The CEO's picture from the team gallery and how the CEO writes, like a unit's picture and tone. */
   picture: z.string().optional(),
   tone: z.string().optional(),

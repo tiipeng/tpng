@@ -24,6 +24,11 @@ export interface Runtime {
   usage(events: Record<string, unknown>[], runDir: string): Usage;
   watcher(c: Partial<CeoConfig>, thread: string | null, runDir: string): Watcher;
   models(c: Partial<CeoConfig>): string[];
+  /**
+   * A cheaper model of this runtime for work that does not need the strongest one: "light" (efficient, for routine work
+   * that still needs judgment) or "lean" (fast and affordable, for easy work); null when the runtime offers none.
+   */
+  tierModel?(c: Partial<CeoConfig>, tier: "light" | "lean"): string | null;
   /** [ready, reason]: can an agent log in with this runtime? */
   ready(c: Partial<CeoConfig>): [boolean, string];
   configDir?(c: Partial<CeoConfig>): string;

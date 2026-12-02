@@ -167,6 +167,7 @@ export interface Settings extends RuntimeChoice {
   /** The team gallery's pictures and the tones with what each means. */
   pictures: string[];
   tones: Record<string, string>;
+  model_plan: string;
   token_cap_week: number;
   week_tokens: number;
   countries: { code: string; name: string; to: boolean }[];

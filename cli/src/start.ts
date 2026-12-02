@@ -6,6 +6,7 @@ import { configFiles, founderFiles } from "@avs/shared";
 import { init } from "./init.js";
 import { which } from "@avs/runtimes";
 import { PRESETS } from "@avs/server/agents/company/freedom";
+import { planTier } from "@avs/server/agents/company/model-plan";
 import { neighbours, placement, type Placement } from "./neighbours.js";
 import type { Prompter } from "./prompt.js";
 import { HOMES } from "./runtimes.js";
@@ -327,11 +328,13 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
     if (unit.startsWith("_") || typeof v !== "object") continue;
     v.active = team.has(unit);
     if (PICTURES[unit] && !v.picture) v.picture = PICTURES[unit];
+    // routine work thinks at medium depth; building and checking keep the deep reasoning
+    v.reasoning = planTier("balanced", unit) ? "medium" : "high";
     delete v.connections;
     if (typeof v.work_folder === "string") v.work_folder = work;
   }
   Object.assign(ceo, {
-    studio: a.company, founder: a.founder, product: a.company, picture: "penguin", ...(a.link ? { product_url: webAddress(a.link) } : {}), language: a.language, public_language: a.public_language || a.language,
+    studio: a.company, founder: a.founder, product: a.company, picture: "penguin", model_plan: "balanced", ...(a.link ? { product_url: webAddress(a.link) } : {}), language: a.language, public_language: a.public_language || a.language,
     activity: a.activity, runtime: a.runtime, ...(a.preset ? { freedom: { ...PRESETS[a.preset].freedom } } : {}),
     ...(a.zentrale_language ? { zentrale_language: a.zentrale_language } : {}),
     // each runtime signs in inside the company (tpng setup); without a home Codex would use the founder's own ~/.codex

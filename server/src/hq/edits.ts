@@ -23,6 +23,13 @@ import { short } from "./text.js";
 import { ACTIVITY, isActivity } from "../agents/company/activity.js";
 import { BUDGET, goalText, LIMIT_LINE, limitsSection, pictures, raw, ZENTRALE_LANGUAGES } from "./views.js";
 import { TONES } from "../agents/company/tone.js";
+import { MODEL_PLANS } from "../agents/company/model-plan.js";
+
+const MODEL_PLAN_TEXT: Record<string, string> = {
+  best: "everyone works with the runtime's default model.",
+  balanced: "you and the roles that build and check keep the default model; routine roles use a lighter one.",
+  lean: "you and the roles that build and check use a lighter model; routine roles the most affordable one.",
+};
 
 /**
  * The founder's switches and texts from the Zentrale: always one field or one passage, the rest of a file stays
@@ -190,6 +197,10 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
     const who = unit ? label(bs[unit]) : "The CEO";
     if (addField(cfg, unit ? ["units", unit, "tone"] : ["tone"], value.trim())) {
       forInformation(`${who} ${value.trim() ? `writes in this voice from now on: ${TONES[value.trim()] ?? value.trim()}` : "writes in its own voice again"}.`);
+    }
+  } else if (what === "model_plan" && typeof value === "string" && (MODEL_PLANS as readonly string[]).includes(value)) {
+    if (addField(cfg, ["model_plan"], value)) {
+      forInformation(`The team works with the model plan "${value}" from the next block on: ${MODEL_PLAN_TEXT[value]}`);
     }
   } else if (what === "zentrale_language" && typeof value === "string" && ZENTRALE_LANGUAGES.includes(value)) {
     // only the founder's view changes; the team keeps writing in its own language

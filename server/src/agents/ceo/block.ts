@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { plannedModel } from "../company/model-plan.js";
 import { basename, join } from "node:path";
 import { addMinutes, gitLines, isoLocal, log, outage, outageOver, parseIso, paths, secondsBetween, sleep, strftime, writeJson, writeJsonLines } from "@avs/core";
 import { inbox, mailFiles } from "@avs/mail";
@@ -56,6 +57,7 @@ export async function runCeoBlock(kind: string, trigger: string): Promise<void> 
   const preferred = c.runtime || DEFAULT_RUNTIME;
   const usableNow = usableRuntime(c, preferred, unitSettings.ceoStop, (st.errors ?? 0) >= 3);
   if (usableNow && usableNow.name !== preferred) Object.assign(c, { runtime: usableNow.name, model: null });
+  c.model = plannedModel(c, "ceo", c.runtime || DEFAULT_RUNTIME, c.model);
   switchThread(st, preferred, c.runtime || DEFAULT_RUNTIME);
   if (preferred === DEFAULT_RUNTIME) noteFallback(c.runtime !== preferred, preferred, c.runtime as string);
   const thread = st.thread ?? null;

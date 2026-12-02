@@ -144,6 +144,14 @@ describe("pictures and voices", () => {
     expect(toneSection("")).toBe("");
     expect(readInbox("ceo").map((m) => m.text).join("\n")).toContain("writes in this voice from now on");
   });
+
+  it("the model plan is the founder's switch, and the CEO hears of it", async () => {
+    expect(settingsView().model_plan).toBe("best");
+    expect(await setSwitch({ what: "model_plan", value: "lean" })).toBe(true);
+    expect(await setSwitch({ what: "model_plan", value: "cheapest" })).toBeNull();
+    expect(config().model_plan).toBe("lean");
+    expect(readInbox("ceo").map((m) => m.text).join("\n")).toContain('model plan "lean"');
+  });
 });
 
 describe("the welcome", () => {

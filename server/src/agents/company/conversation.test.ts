@@ -39,8 +39,9 @@ describe("the size of a conversation", () => {
     afterBlock(st, 100, 1_000, 10); // 100 per call is not more than the limit
     expect(st.conversation_full).toBeUndefined();
     afterBlock(st, 100, 1_010, 10);
-    expect(st.conversation_full).toBe(101);
-    expect(lastBlockNote({ conversation_full: 101 }, null)).toBeNull(); // already fresh
+    expect(st).toEqual({ conversation_full: 101 }); // ended right away
+    expect(lastBlockNote({ conversation_full: 101 }, null)).toContain("previous conversation grew to about 0k tokens per step");
+    expect(lastBlockNote({}, null)).toBeNull();
   });
 });
 
@@ -53,24 +54,19 @@ describe("a conversation that grew too large", () => {
   const lastPrompt = () => t.calls().at(-1)!.at(-1)!;
   const resumed = () => t.calls().at(-1)!.includes("resume");
 
-  it("ends a role's conversation after one more block, in which the role writes down what it needs", async () => {
+  it("ends a role's conversation right after the block that grew too large; the next block starts fresh and is told why", async () => {
     expect(assign("marketing", "Post about the launch.")).toContain("Your order is with");
     t.plan({ answer: unitAnswer(), usage: { input_tokens: 300_000, output_tokens: 10 } });
     await runBlock("marketing", "order", "New order");
     expect(unitState("marketing").conversation_full).toBe(300_000);
-
-    t.plan({ answer: unitAnswer(), usage: { input_tokens: 310_000, output_tokens: 10 } });
-    await runBlock("marketing", "continue", "Continue");
-    expect(resumed()).toBe(true);
-    expect(lastPrompt()).toContain("This is its last block");
-    expect(lastPrompt()).toContain("300k tokens per step");
     expect(unitState("marketing").thread).toBeUndefined();
 
     t.plan({ answer: unitAnswer() });
     await runBlock("marketing", "continue", "Continue");
     expect(resumed()).toBe(false);
-    expect(lastPrompt()).not.toContain("This is its last block");
     expect(lastPrompt()).toContain("This conversation starts fresh");
+    expect(lastPrompt()).toContain("previous conversation grew to about 300k tokens per step");
+    expect(lastPrompt()).toContain("keep in your files what you need to carry on");
   });
 
   it("keeps a conversation within the limit, and a role may set its own", async () => {
@@ -90,12 +86,9 @@ describe("a conversation that grew too large", () => {
     t.plan({ answer: answer(), usage: { input_tokens: 200_000, output_tokens: 10 } });
     await runCeoBlock("wake_up", "Wake-up call");
     expect(ceoState().conversation_full).toBe(200_000);
-    t.plan({ answer: answer(), usage: { input_tokens: 205_000, output_tokens: 10 } });
-    await runCeoBlock("wake_up", "Wake-up call");
-    expect(resumed()).toBe(true);
-    expect(lastPrompt()).toContain("This is its last block");
     t.plan({ answer: answer() });
     await runCeoBlock("wake_up", "Wake-up call");
     expect(resumed()).toBe(false);
+    expect(lastPrompt()).toContain("previous conversation grew to about 200k tokens per step");
   });
 });

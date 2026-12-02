@@ -1,5 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { toneSection } from "../company/tone.js";
+import { plannedModel } from "../company/model-plan.js";
+import { KEEP_FILES } from "../company/conversation.js";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { addDays, isoLocal, strftime, writeJson } from "@avs/core";
@@ -86,7 +88,8 @@ export function agentConfig(c: CeoConfig, v: Unit): AgentConfig {
   return {
     ...c, work_folder: work, memory: v.memory, more_folders: [], memory_only: false,
     test_keys: v.test_keys ? (c.test_keys ?? {}) : {}, docker: false, block_minutes: v.block_minutes, reasoning: v.reasoning,
-    no_subagents: true, runtime: v.runtime || DEFAULT_RUNTIME, model: v.model ?? null, connections: withAccesses(v),
+    no_subagents: true, runtime: v.runtime || DEFAULT_RUNTIME, model: plannedModel(c, v.name, v.runtime || DEFAULT_RUNTIME, v.model),
+    connections: withAccesses(v),
     write_dirs: [...browserProfile(v), ...(v.projects ? companyProjects.projectFolders() : []), ensureKnowledge(), ensureSkillLibrary()],
   } as AgentConfig;
 }
@@ -204,14 +207,14 @@ export function firstPrompt(c: CeoConfig, v: Unit, bs: Record<string, Unit>): st
   if (hasFrame(v)) {
     const colleagues = Object.keys(bs).filter((n) => n !== v.name && bs[n].active).map((n) => `${n} (${label(bs[n])})`);
     return frameFirstPrompt(c, v, a, colleagues, roleFile(v.name, values), tools(), companyTools(), companyProjects.root(), extraMeans(v))
-      + toneSection(v.tone);
+      + toneSection(v.tone) + "\n" + KEEP_FILES + "\n";
   }
   const role = fill(ROLE, { person: label(v), product: c.product, studio: c.studio, founder: c.founder, folder: v.memory,
     ceo_folder: c.memory, role_file: roleFile(v.name, values), credentials: unitMeansText(a, v),
     name_list: Object.keys(bs).filter((n) => n !== v.name && bs[n].active).join(", "), language: c.language ?? "English",
     public_language: publicLanguage(c) });
   return role + toneSection(v.tone) + "\n# Start\nThis conversation starts fresh. First read ORDER.md and FOUNDER.md in your folder, then "
-    + "HANDBOOK.md and DECISIONS.md in the CEO's folder. Older notes are reference and do not bind you.\n\n";
+    + "HANDBOOK.md and DECISIONS.md in the CEO's folder. Older notes are reference and do not bind you. " + KEEP_FILES + "\n\n";
 }
 
 /** A resumed conversation must also see role edits made since it started. */

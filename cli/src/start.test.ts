@@ -168,6 +168,9 @@ describe("avs start", () => {
     const ceo = json(join(home, "config", "ceo.json")) as { picture: string; units: Record<string, { picture?: string; active?: boolean }> };
     expect(ceo.picture).toBe("penguin");
     expect(ceo.units.sales.picture).toBe("fox");
+    // a new company starts balanced: routine roles think at medium depth with a lighter model, building and checking deep
+    expect(json(join(home, "config", "ceo.json"))).toMatchObject({ model_plan: "balanced", units: { sales: { reasoning: "medium" },
+      product: { reasoning: "high" }, review: { reasoning: "high" } } });
   });
 
   it("the setup reads the product's page for what the team will find there", async () => {

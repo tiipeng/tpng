@@ -194,6 +194,13 @@ function Keys() {
   );
 }
 
+const MODEL_PLANS: [string, string][] = [["best", "Best quality"], ["balanced", "Balanced"], ["lean", "Economical"]];
+const MODEL_PLAN_HINT: Record<string, string> = {
+  best: "Everyone works with the strongest model. Highest quality, highest cost.",
+  balanced: "The CEO and the roles that build and check use the strongest model; routine work a lighter one. A fraction of the cost.",
+  lean: "Lighter models everywhere, the most affordable for routine work. Lowest cost; check the results now and then.",
+};
+
 export function Means() {
   const { situation: L, post, open, sheet, setSheet, showWelcome } = useUi();
   const k = L.quota;
@@ -241,6 +248,9 @@ export function Means() {
               put={(w) => put({ what: "token_cap_week", value: w })} />
           </Row>
           <Row label={t("Used in the last seven days")}><span className="lbl">{t("{n} million tokens", { n: e.week_tokens })}</span></Row>
+          <Row label={<>{t("AI for the team")}<span className="lbl" style={{ display: "block", whiteSpace: "normal" }}>{t(MODEL_PLAN_HINT[e.model_plan] ?? "")}</span></>}>
+            <Segmented options={MODEL_PLANS} value={e.model_plan} put={(w) => put({ what: "model_plan", value: w })} />
+          </Row>
           <RuntimeRows e={e} apply={put} />
           {(e.runtimes ?? []).map((l) => (
             <Row key={l.id} label={t("Sign-in {name}", { name: l.title })}>

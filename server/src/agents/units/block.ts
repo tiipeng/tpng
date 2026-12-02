@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { plannedModel } from "../company/model-plan.js";
 import { basename, join } from "node:path";
 import { addHours, addMinutes, addSeconds, gitLines, isoLocal, log, paths, sleep, strftime, writeJson } from "@avs/core";
 import { ceoPublish } from "@avs/hosting";
@@ -99,7 +100,7 @@ export async function runBlock(name: string, kind: string, trigger: string): Pro
   // the other runtime takes over while the preferred one cannot work
   const preferred = a.runtime || DEFAULT_RUNTIME;
   const usableNow = usableRuntime(c, preferred, v.quota_stop, (st.errors ?? 0) >= 3);
-  if (usableNow && usableNow.name !== preferred) Object.assign(a, { runtime: usableNow.name, model: null });
+  if (usableNow && usableNow.name !== preferred) Object.assign(a, { runtime: usableNow.name, model: plannedModel(c, name, usableNow.name, null) });
   const using = a.runtime || DEFAULT_RUNTIME;
   switchThread(st, preferred, using);
   if (preferred === DEFAULT_RUNTIME) noteFallback(using !== preferred, preferred, using);

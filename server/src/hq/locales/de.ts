@@ -720,4 +720,10 @@ export const de: Record<string, string> = {
   "Crow": "Krähe",
   "Capybara": "Wasserschwein",
   "Turtle": "Schildkröte",
+  "AI for the team": "KI für das Team",
+  "Best quality": "Beste Qualität",
+  "Economical": "Sparsam",
+  "Everyone works with the strongest model. Highest quality, highest cost.": "Alle arbeiten mit dem stärksten Modell. Höchste Qualität, höchste Kosten.",
+  "The CEO and the roles that build and check use the strongest model; routine work a lighter one. A fraction of the cost.": "Der CEO und die Rollen, die bauen und prüfen, nutzen das stärkste Modell; Routinearbeit ein leichteres. Ein Bruchteil der Kosten.",
+  "Lighter models everywhere, the most affordable for routine work. Lowest cost; check the results now and then.": "Überall leichtere Modelle, für Routine das günstigste. Niedrigste Kosten; schau ab und zu auf die Ergebnisse.",
 };

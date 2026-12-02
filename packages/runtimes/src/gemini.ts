@@ -148,6 +148,11 @@ export const gemini: Runtime = {
     return [...GEMINI_MODELS];
   },
 
+  tierModel(_c, tier) {
+    const flash = GEMINI_MODELS.filter((m) => m.includes("flash"));
+    return (tier === "light" ? flash[0] : flash.at(-1)) ?? null;
+  },
+
   ready(c) {
     if (runtimeSettings(c, "gemini").login === "api") {
       return credentials.get("gemini-api") ? [true, "API key"] : [false, credentials.setupHint("gemini-api")];

@@ -1,5 +1,6 @@
 import { strftime } from "@avs/core";
 import { toneSection } from "../company/tone.js";
+import { KEEP_FILES } from "../company/conversation.js";
 import { inbox, mailFiles, sender } from "@avs/mail";
 import type { CeoState, FounderMessage } from "@avs/shared";
 import { nightRest } from "../../scheduler/rules.js";
@@ -106,7 +107,7 @@ export function firstPrompt(c: CeoConfig): string {
   return role + toneSection(c.tone) + "\n# Takeover\nThis conversation starts fresh. First read GOAL.md, FOUNDER.md, DECISIONS.md and "
     + "HANDBOOK.md in your memory folder and look at what really runs today. STRATEGY.md, LESSONS.md, "
     + "JOURNAL.md, the folder archiv and the planning documents in the work folder are reference: they show what your "
-    + "predecessor thought necessary, and they do not bind you. Decide anew.\n\nLast messages between "
+    + "predecessor thought necessary, and they do not bind you. Decide anew. " + KEEP_FILES + "\n\nLast messages between "
     + `${c.founder} and the CEO:\n${(talk.length ? talk : ["- none yet"]).join("\n")}\n\n`;
 }
 
