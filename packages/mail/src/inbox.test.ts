@@ -57,6 +57,7 @@ function setUp() {
     requested.push(path);
     return path.includes("limit") ? LIST : FULL[path.slice(path.lastIndexOf("/") + 1)];
   };
+  inbox.mailNetwork.receiving = () => true;
   outreach.transport.postResend = async (body) => {
     sent.push(JSON.parse(JSON.stringify(body)));
     return "sent-1";
@@ -115,6 +116,12 @@ describe.each([["Resend only", false], ["with Gmail", true]])("mailbox (%s)", (_
     }
   });
   afterEach(tearDown);
+
+  it("without a Resend key there is nothing to fetch there, and no outage", async () => {
+    inbox.mailNetwork.receiving = () => false;
+    expect(await inbox.fetchMail(quiet)).toBe(0);
+    expect(t.requested).toEqual([]);
+  });
 
   it("only the allowed domain is read and archived", async () => {
     expect(await inbox.fetchMail(quiet)).toBe(1);

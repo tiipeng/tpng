@@ -44,6 +44,10 @@ export interface Attachment {
 
 /** The network side of the mailbox; tests replace it. */
 export const mailNetwork = {
+  /** Whether the company receives mail through Resend at all: without its key there is nothing to fetch, which is no outage. */
+  receiving(): boolean {
+    return credentials.get("resend") !== null;
+  },
   async get(path: string): Promise<Record<string, unknown>> {
     const key = credentials.get("resend");
     if (!key) throw new Error(credentials.setupHint("resend"));
@@ -187,6 +191,10 @@ export async function fetchMail(log: Log = console.log): Promise<number> {
     outageOver("gmail", "Gmail mailbox");
   } catch (e) {
     outage("gmail", `Gmail mailbox not reachable (${(e as Error).name})`); // short network gaps are normal
+  }
+  if (!mailNetwork.receiving()) {
+    if (added) log(`Mailbox: ${added} new mail(s)`);
+    return added;
   }
   const list = ((await mailNetwork.get("/emails/receiving?limit=50")).data ?? []) as Record<string, unknown>[];
   for (const m of [...list].reverse()) {

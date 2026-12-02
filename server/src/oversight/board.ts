@@ -156,7 +156,7 @@ export async function boardRound(nowTime: Date): Promise<boolean> {
   }
   if (!text) {
     if (firstTry && !extra) {
-      inform("The board did not come about today (usually the Claude subscription's limit is reached). The shell tries again "
+      inform("The board did not come about today (neither Claude nor the team's AI could answer). The shell tries again "
         + `every ${boardSettings.retryHours} hours.`);
     }
     return false;
