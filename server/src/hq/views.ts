@@ -220,9 +220,15 @@ export function zentraleTexts(): { locale?: string; texts?: Record<string, strin
   } catch {
     // without a readable ceo.json only the installation's own words count
   }
-  const shipped = SHIPPED.find(([re]) => re.test(language));
+  const shipped = shippedTexts(language);
   if (!shipped) return own;
-  return { locale: own?.locale ?? shipped[1], texts: { ...shipped[2], ...(own?.texts ?? {}) } };
+  return { locale: own?.locale ?? shipped.locale, texts: { ...shipped.texts, ...(own?.texts ?? {}) } };
+}
+
+/** The words AVS ships for a language as founders name it ("Deutsch", "German"), or null when it stays English. */
+export function shippedTexts(language: string): { locale: string; texts: Record<string, string> } | null {
+  const hit = SHIPPED.find(([re]) => re.test(language.trim()));
+  return hit ? { locale: hit[1], texts: hit[2] } : null;
 }
 
 /** An amount in cents as the founder reads it: "19 €", "28.50 €", "35 USD". */

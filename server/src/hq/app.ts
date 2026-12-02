@@ -52,12 +52,12 @@ export const hqPage = {
 const FALLBACK = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Zentrale</title></head><body>'
   + "<p>The Zentrale's web app is not built yet: npm run build.</p></body></html>";
 
-const MIME: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+export const MIME: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
   ".png": "image/png", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 
 const BASE_HEADERS = { "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" };
 
-function reply(c: Context, code: number, body: string | Uint8Array = "", mime = "text/plain; charset=utf-8", extra: Record<string, string> = {}) {
+export function reply(c: Context, code: number, body: string | Uint8Array = "", mime = "text/plain; charset=utf-8", extra: Record<string, string> = {}) {
   const empty = code === 204 || code === 304;
   return c.body((empty ? null : body) as never, code as never, { ...(empty ? {} : { "Content-Type": mime }), ...BASE_HEADERS, ...extra });
 }

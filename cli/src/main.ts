@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { folder, instance, paths, SERVICES, serviceLabel, wantedServices } from "@avs/core";
@@ -12,11 +11,12 @@ import { setupPostiz } from "./postiz.js";
 import { publishPublic, publishSettings } from "./publish.js";
 import { runDemo } from "./demo.js";
 import { init } from "./init.js";
-import { askStart, startCompany, type StartAnswers, type StartGuesses } from "./start.js";
+import { askStart, guessStart, startCompany, type StartAnswers } from "./start.js";
 import { terminalPrompter } from "./prompt.js";
+import { runSetup, setupOpen } from "./wizard.js";
 import { requestRestart } from "@avs/server/restart";
 import { passwordCommand } from "./password.js";
-import { browserHandoff, which } from "@avs/runtimes";
+import { browserHandoff } from "@avs/runtimes";
 import "./console/commands.js";
 import { runConsole } from "./console/console.js";
 import { findCommand, helpText } from "./console/registry.js";
@@ -41,7 +41,8 @@ const HELP = `tpng: work with your company and set up its installation (the comp
   tpng folders               creates missing folders
   tpng migrate [--apply]     moves an installation of the Python shell to the new names (without --apply: dry run)
 
-tpng without anything else opens the console: type to the CEO, /help lists the commands.
+tpng without anything else opens the setup in your browser while there is no company, then the console: type to the CEO,
+/help lists the commands.
 `;
 
 /** Commands that work on a company; without one they say how to make one instead of failing on a missing file. */
@@ -52,19 +53,9 @@ export function noCompany(): string | null {
   if (existsSync(join(paths.config, "ceo.json"))) return null;
   return `No company in ${paths.home} yet.
 
-  tpng start   set up your company from a few questions
+  tpng         set it up in your browser
+  tpng start   set it up in the terminal
   tpng demo    look at the Zentrale with an invented company first`;
-}
-
-const LOCALES: Record<string, string> = { en: "English", de: "Deutsch", es: "Español", fr: "Français", it: "Italiano", pt: "Português", nl: "Nederlands" };
-
-/** What this Mac already says: the user's first name, their language and the AI tools that are installed. */
-function guesses(): StartGuesses {
-  const full = spawnSync("id", ["-F"], { encoding: "utf8" }).stdout?.trim() ?? "";
-  const locale = (process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || "").slice(0, 2).toLowerCase();
-  const runtimes = (["codex", "claude", "gemini"] as const).filter((n) => which(n) !== n);
-  const first = full.split(/\s+/)[0] ?? "";
-  return { founder: first ? first[0].toUpperCase() + first.slice(1) : undefined, language: LOCALES[locale], runtimes };
 }
 
 /** Runs a command; returns the exit code. */
@@ -88,7 +79,7 @@ export async function main(args: string[], print: (line: string) => void = conso
     if (rest.includes("--answers") && file) {
       answers = JSON.parse(readFileSync(file, "utf8")) as StartAnswers;
     } else if (p) {
-      answers = await askStart(p, print, guesses());
+      answers = await askStart(p, print, guessStart());
     } else {
       print("Run tpng start in a terminal, or pass the answers: tpng start --answers answers.json");
       return 1;
@@ -119,6 +110,8 @@ export async function main(args: string[], print: (line: string) => void = conso
     return 0;
   }
   if (cmd === "demo") return runDemo(print, Number(rest[0]) || 8799);
+  // tpng alone in a terminal on a Mac: the setup opens in the browser until the company runs
+  if (!cmd && process.stdin.isTTY && print === console.log && process.platform === "darwin" && setupOpen()) return runSetup(print);
   const c = cmd && cmd !== "help" ? findCommand(cmd) : undefined;
   const missing = !cmd || NEEDS_COMPANY.has(cmd) || c ? noCompany() : null;
   if (missing) {

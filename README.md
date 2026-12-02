@@ -16,8 +16,8 @@ macOS with Node.js 22.12 or newer and git:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tiipeng/tpng/main/install.sh | sh
-tpng demo     # the Zentrale with an invented company, on http://127.0.0.1:8799
-tpng start    # your own company from a few questions
+tpng          # set up your company in the browser
+tpng demo     # first look at the Zentrale with an invented company, on http://127.0.0.1:8799
 ```
 
 The installer only puts the code in `~/.tpng/code`, builds it and adds the command `tpng` to `~/.local/bin`; run it
@@ -45,8 +45,14 @@ again to update. Read it first if you like: [install.sh](install.sh).
 tpng runs on macOS (launchd for the services, the keychain for credentials) with Node 22 and one of Codex, Claude
 Code or Gemini CLI.
 
+`tpng` opens the setup in your browser: a few questions (name, kind of business, where it stands, budget, how free
+the team is, AI plan), then the sign-in of your AI plan and the start. At the end the browser shows the company's
+Zentrale; later `tpng zentrale` opens it again and `tpng` is the console where you type to your CEO.
+
+The same in the terminal:
+
 ```bash
-tpng start           # a few questions: name, kind of business, where it stands, goal, budget, rules, AI plan
+tpng start           # the questions, then sign-in and start after a yes each
 tpng setup           # sign in the runtimes and choose a model per role
 tpng check           # what is still missing; optional means are marked "later"
 tpng services --install

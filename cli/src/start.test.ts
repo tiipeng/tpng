@@ -1,13 +1,15 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { strftime } from "@avs/core";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { paths, strftime } from "@avs/core";
 import { machine, neighbours, placement, type Neighbour } from "./neighbours.js";
 import { toPlist } from "./plist.js";
 import { launchd } from "./services.js";
 import { askStart, goalOf, startCompany, type StartAnswers } from "./start.js";
 import { scriptedPrompter } from "./prompt.js";
+import { launch, makeCompany } from "./wizard.js";
+import { ceoFiles } from "@avs/server/agents/ceo/settings";
 
 // A newcomer answers a few questions and gets a working company, without editing a single file.
 
@@ -123,6 +125,25 @@ describe("avs start", () => {
     expect(json(join(home, "config", "ceo.json")).runtimes).toEqual({ codex: { home: "agent/codex", login: "subscription" },
       claude: { home: "agent/claude", login: "subscription" }, gemini: { home: "agent/gemini", login: "subscription" } });
     expect(goalOf(a)).toBe("Build and sell an app to plan shifts for small clinics.");
+  });
+
+  it("the setup in the browser makes the same company and starts nothing before the AI is signed in", async () => {
+    const home = join(root, "company");
+    const saved = { home: paths.home, config: paths.config, ceo: ceoFiles.config };
+    Object.assign(paths, { home, config: join(home, "config") });
+    ceoFiles.config = join(home, "config", "ceo.json");
+    onTestFinished(() => {
+      Object.assign(paths, { home: saved.home, config: saved.config });
+      ceoFiles.config = saved.ceo;
+    });
+    expect(() => makeCompany({ company: " " })).toThrow("The company needs a name.");
+    makeCompany({ company: "Sample Bakery", template: "shop", what: "sourdough bread", preset: "careful", runtime: "codex", budget: 50,
+      language: "Deutsch" });
+    expect(json(join(home, "config", "ceo.json"))).toMatchObject({ studio: "Sample Bakery", activity: "calm", language: "Deutsch",
+      public_language: "Deutsch", runtime: "codex", freedom: { spend: "never" } });
+    expect(readFileSync(join(home, "config", "GOAL.md"), "utf8")).toContain("Sell sourdough bread online");
+    expect(() => makeCompany({ company: "Again" })).toThrow("There is a company here already.");
+    await expect(launch(async () => undefined)).rejects.toThrow("Sign in first.");
   });
 
   it("a business that already sells measures new customers", () => {

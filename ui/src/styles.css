@@ -433,3 +433,29 @@ button{transition:background-color .14s var(--ease),color .14s var(--ease)}
 .keyform label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}
 .keyform input,.keyform select{font:inherit;font-size:16px;color:var(--ink);padding:10px 12px;border:0;border-radius:12px;background:var(--bg)}
 .warnt{color:#FF3B30}
+/* the setup (tpng without a company) */
+.setup{max-width:720px;gap:20px}
+.steps{display:flex;gap:8px;list-style:none;margin:0;padding:0;font-size:13px;color:var(--mut);flex-wrap:wrap}
+.steps li{padding:6px 12px;border-radius:999px;background:var(--fill)}
+.steps li.on{background:var(--ink);color:#fff}
+.steps li.ok{color:var(--ink)}
+.form{display:flex;flex-direction:column;gap:20px}
+.field{display:flex;flex-direction:column;gap:8px}
+.fl{font-weight:500}
+.field input,.field select{font:inherit;font-size:16px;padding:12px 14px;border:0;border-radius:12px;background:var(--bg);color:var(--ink);width:100%}
+.field input:focus-visible,.field select:focus-visible,.choice:focus-visible{outline:3px solid rgba(0,102,204,.45);outline-offset:2px}
+.choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.choices.wide{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.choices.tight{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}
+.choice{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;background:var(--bg);min-height:48px;justify-content:center}
+.choice b{font-weight:500}
+.choice span{font-size:13px;color:var(--mut);line-height:1.3}
+.choice.on{background:var(--card);box-shadow:0 0 0 2px var(--blue)}
+.signin{display:flex;flex-direction:column;gap:12px;align-items:flex-start;padding:20px;border-radius:16px;background:var(--bg)}
+.okline{color:#248A3D;font-weight:500}
+.err{color:#C93400}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pillbtn.big{min-height:44px;padding:0 24px;font-size:15px}
+.pillbtn:disabled{opacity:.45;cursor:default}
+@media (max-width:640px){.setup{padding:24px 16px 48px}.choices.wide{grid-template-columns:1fr}}
+.bar.setupbar{display:flex;justify-content:space-between;align-items:center}

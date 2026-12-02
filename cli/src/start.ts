@@ -1,8 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { addDays, localDate, strftime } from "@avs/core";
 import { configFiles, founderFiles } from "@avs/shared";
 import { init } from "./init.js";
+import { which } from "@avs/runtimes";
 import { PRESETS } from "@avs/server/agents/company/freedom";
 import { neighbours, placement, type Placement } from "./neighbours.js";
 import type { Prompter } from "./prompt.js";
@@ -89,8 +91,27 @@ export interface StartAnswers {
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 40) || "company";
 
 /** Languages offered as a choice; any other can be typed. */
-const LANGUAGES = ["English", "Deutsch", "Español", "Français", "Italiano", "Português", "Nederlands"];
-const CUSTOMERS_OWN = "the language each customer writes in";
+export const LANGUAGES = ["English", "Deutsch", "Español", "Français", "Italiano", "Português", "Nederlands"];
+export const CUSTOMERS_OWN = "the language each customer writes in";
+/** Monthly budgets offered; any other can be typed. */
+export const BUDGETS = [0, 50, 100, 250, 500];
+/** The freedom presets with what they mean in one line. */
+export const PRESET_CHOICES = [
+  { value: "careful", label: "Careful", hint: "mails, posts and the website wait for your yes; spends nothing; works calmly" },
+  { value: "balanced", label: "Balanced", hint: "mails and posts itself; first contacts, the website and spending ask you" },
+  { value: "free", label: "Free", hint: "does everything itself and works as much as it can" }] as const;
+export const RUNTIME_LABELS = { codex: "ChatGPT (Codex)", claude: "Claude (Claude Code)", gemini: "Google (Gemini CLI)" } as const;
+
+const LOCALES: Record<string, string> = { en: "English", de: "Deutsch", es: "Español", fr: "Français", it: "Italiano", pt: "Português", nl: "Nederlands" };
+
+/** What this Mac already says: the user's first name, their language and the AI tools that are installed. */
+export function guessStart(): StartGuesses {
+  const full = spawnSync("id", ["-F"], { encoding: "utf8" }).stdout?.trim() ?? "";
+  const locale = (process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || "").slice(0, 2).toLowerCase();
+  const runtimes = (["codex", "claude", "gemini"] as const).filter((n) => which(n) !== n);
+  const first = full.split(/\s+/)[0] ?? "";
+  return { founder: first ? first[0].toUpperCase() + first.slice(1) : undefined, language: LOCALES[locale], runtimes };
+}
 
 /** What start knows about this Mac before asking: the user's first name, their language, the AI tools installed. */
 export interface StartGuesses {
@@ -135,22 +156,19 @@ export async function askStart(p: Prompter, print: (line: string) => void, guess
   const public_language = publicPick;
 
   const budgetPick = await p.select("Monthly budget for tools and ads (the AI plan is extra)", [
-    { value: "0", label: "0 €", hint: "spends nothing" }, { value: "50", label: "50 €" }, { value: "100", label: "100 €" },
-    { value: "250", label: "250 €" }, { value: "500", label: "500 €" }, { value: "other", label: "Another amount …" }], "100");
+    ...BUDGETS.map((b) => ({ value: String(b), label: `${b} €`, hint: b ? undefined : "spends nothing" })),
+    { value: "other", label: "Another amount …" }], "100");
   const budget = budgetPick === "other"
     ? Math.max(0, Number((await p.text("How many euros a month?", { example: "150" })).replace(",", ".")) || 0) : Number(budgetPick);
 
-  const preset = await p.select("How free should the team be?", [
-    { value: "careful", label: "Careful", hint: "mails, posts and the website wait for your yes; spends nothing; works calmly" },
-    { value: "balanced", label: "Balanced", hint: "mails and posts itself; first contacts, the website and spending ask you" },
-    { value: "free", label: "Free", hint: "does everything itself and works as much as it can" }], "balanced");
+  const preset = await p.select("How free should the team be?", PRESET_CHOICES.map((c) => ({ ...c })), "balanced");
   const activity = PRESETS[preset].activity as StartAnswers["activity"];
 
   const never = await p.text("Anything the team must never do?", { optional: true });
   const rules = never ? [never] : [];
 
   const installed = guess.runtimes?.length ? guess.runtimes : (["codex", "claude", "gemini"] as const);
-  const runtimeChoices = ([["codex", "ChatGPT (Codex)"], ["claude", "Claude (Claude Code)"], ["gemini", "Google (Gemini CLI)"]] as const)
+  const runtimeChoices = (Object.entries(RUNTIME_LABELS) as [keyof typeof RUNTIME_LABELS, string][])
     .filter(([v]) => installed.includes(v)).map(([value, label]) => ({ value, label }));
   const runtime = runtimeChoices.length === 1 ? runtimeChoices[0].value
     : await p.select("Which AI plan should the team use?", runtimeChoices, runtimeChoices[0].value);

@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/tiipeng/tpng/main/install.sh | sh
 #
 # It puts the code in ~/.tpng/code, builds it and adds the command tpng to ~/.local/bin. It changes nothing else on
-# this Mac: no system settings, no shell files, no services; those come later with "tpng start" and
+# this Mac: no system settings, no shell files, no services; those come later with "tpng" (or "tpng start") and
 # "tpng services --install", when you ask for them. Settings: TPNG_DIR, TPNG_BIN, TPNG_REPO, TPNG_REF.
 set -eu
 
@@ -61,7 +61,7 @@ case ":$PATH:" in
   *) say "Add $TPNG_BIN to your PATH first, for example: echo 'export PATH=\"$TPNG_BIN:\$PATH\"' >> ~/.zshrc && exec zsh" ;;
 esac
 say ""
-say "  tpng demo     look at the Zentrale with an invented company"
-say "  tpng start    set up your own company with a few questions"
+say "  tpng         set up your company in the browser"
+say "  tpng demo    look at the Zentrale with an invented company first"
 say ""
 say "Your company will live in ~/tpng/company (another place with TPNG_HOME)."
