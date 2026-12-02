@@ -34,6 +34,10 @@ company finds them.
   A message from a colleague wakes every unit, whatever its wake mode: one with wake right away, the others once the oldest
   has waited 15 minutes (not at night), so work handed from one unit to the next never waits for a wake-up call. A unit blocked on a colleague's answer
   to a request it opened for its order keeps the order open and is woken by the answer; only other obstacles wake the CEO.
+- **Conversation length** (`server/src/agents/company/conversation.ts`): a resumed conversation sends its whole history
+  with every model call, so cost per step grows with it. When a block's calls carried more than `conversation_tokens` on
+  average (ceo.json for everyone, 80k by default, a role's own value in its config, 0 for never; both in the Zentrale),
+  the next block is told it is the conversation's last and writes down what it needs; the block after starts fresh.
 - **Build loop** (`server/src/agents/buildplan.ts`): `docs/STORIES.md` in the project drives engineering story by story;
   review checks every milestone, at most twice (whether a review is done the shell reads in the plan itself): the second round records only what stops a customer and puts the rest
   under "## Later"; once that round is over and engineering has fixed what it recorded, the shell counts the milestone as
@@ -57,7 +61,7 @@ right place. `state/PAUSE` stops everything; at night only urgent things run. Th
 (`activity` in `config/ceo.json`, in the Zentrale under Means, `server/src/agents/company/activity.ts`): agents with a
 wake-up call choose their pause after a block themselves ("calm"), or work again at the latest two hours ("active") or
 half an hour ("full") after it. A new mail to the studio address wakes one unit only, the first active one by
-priority with the company mailbox; the others read it in their next block and leave reporting it to that one. A restart after a build goes through `avs restart`
+priority with the company mailbox; the others read it in their next block and leave reporting it to that one. A restart after a build goes through `tpng restart`
 (`state/RESTART`): the service starts no new block and ends itself once none runs, and launchd starts the new code.
 A restart from outside could cut off a block that began a moment after the check.
 
@@ -135,7 +139,7 @@ day.
 Telegram to the founder, mail through Resend and Gmail, the website through Cloudflare Pages, posts through Postiz on
 the company's own accounts (Threads, Facebook, Instagram, TikTok, YouTube; an MP4 video becomes a Reel on Instagram,
 TikTok and YouTube take only videos; `packages/social/src/index.ts`). Postiz is on this Mac or Postiz Cloud
-(`postiz` in instance.json, set up with `avs setup postiz`); the shell keeps an hourly budget of calls, reads the
+(`postiz` in instance.json, set up with `tpng setup postiz`); the shell keeps an hourly budget of calls, reads the
 channel list at most every ten minutes and the company accounts' numbers once a day (`server/src/agents/company/social.ts`:
 weekly report, the agents that post, and the metrics `postiz_metrics` in instance.json names, which the CEO then cannot set). The founder makes a connected channel the company's account in the Zentrale;
 other connected accounts are never used, project pages under `https://<project>.<domain>`, the Zentrale behind a Cloudflare tunnel or in the founder's Tailscale
@@ -172,7 +176,7 @@ shell itself wakes the next one at every handoff; the founder only presses "run"
 
 Every project has a phase the shell derives itself: building (brief, build plan, build, review, acceptance) or selling
 (accepted and for sale). The project overview (`projectStatuses` in `products.ts`) is in the CEO's block, in the block of
-every unit with a strand, in the Zentrale and in `avs projects`: per project its phase and progress, and once it sells
+every unit with a strand, in the Zentrale and in `tpng projects`: per project its phase and progress, and once it sells
 its page, its visits of the last seven days from Cloudflare (HTML requests, bots included, read hourly), its sales
 through its payment link, the posts that name its page, whether the homepage links it and whether its page, or a page
 it links, shows a way to pay (a checkout, a payment link or an order page, read hourly; if not, since when). When a product has been for
@@ -226,16 +230,16 @@ The iPhone app (`apps/ios/`, SwiftUI) shows a company's Zentrale full screen: th
 `/zentrale`, the app keeps only the address and stays signed in with the Zentrale's cookie, and handles what a browser
 tab cannot (connect screen, unreachable Mac, links to other sites in Safari). See `apps/ios/README.md`.
 
-`avs init` creates a company from the example, `avs setup` signs in the runtimes, `avs check` names what is missing,
-`avs services --install` writes the launchd services, `avs` opens the console. `avs migrate` moves an installation of
+`tpng init` creates a company from the example, `tpng setup` signs in the runtimes, `tpng check` names what is missing,
+`tpng services --install` writes the launchd services, `tpng` opens the console. `tpng migrate` moves an installation of
 the earlier Python shell to today's names.
 
 A second company on the same Mac is a second installation (its own root and `AVS_HOME`) that runs from the same code.
 In its `config/instance.json` it names its own `service_prefix` (launchd labels), `keychain_prefix` (keychain entries:
 its own bot, mail keys and Zentrale sign-in), `ports` (`hq`, `hq_tailnet`, `project_pages`, `project_servers_from`;
-defaults 8790, 8790, 8793, 8800), `backup_branch` and, behind Cloudflare, `hq_tunnel.config`. `avs start` finds the
+defaults 8790, 8790, 8793, 8800), `backup_branch` and, behind Cloudflare, `hq_tunnel.config`. `tpng start` finds the
 other installations through their launchd files and sets these itself where the defaults are taken (`cli/src/neighbours.ts`).
-`avs services --install` never replaces a launchd file that runs another company.
+`tpng services --install` never replaces a launchd file that runs another company.
 
 A company can report on another one on the same Mac: `observes.home` in its `config/instance.json` names the other's
 `AVS_HOME`. Before each block (at most hourly) the shell reads that installation's records, read only, and writes one

@@ -50,7 +50,7 @@ export async function createDns(name: string, api: CloudflareApi = cloudflare): 
   const template = result(await api("GET", `/zones/${zone}/dns_records?name=${templateHost(domain)}`));
   if (!template.length || template[0].type !== "CNAME") return false;
   const r = await api("POST", `/zones/${zone}/dns_records`, { type: "CNAME", name, content: template[0].content, proxied: true,
-    comment: "AVS project page" });
+    comment: "tpng project page" });
   return Boolean(r.success);
 }
 
@@ -67,7 +67,7 @@ export async function createMailRoute(name: string, goal: string | null | undefi
   if (rules.some((r) => ((r.matchers ?? []) as Rows).some((m) => m.value === address))) return true;
   const targets = result(await api("GET", `/accounts/${zone.account.id}/email/routing/addresses`));
   if (!targets.some((z) => String(z.email).toLowerCase() === goal.toLowerCase() && z.verified)) return false;
-  const r = await api("POST", `/zones/${zone.id}/email/routing/rules`, { name: `AVS ${name}`, enabled: true,
+  const r = await api("POST", `/zones/${zone.id}/email/routing/rules`, { name: `tpng ${name}`, enabled: true,
     matchers: [{ type: "literal", field: "to", value: address }], actions: [{ type: "forward", value: [goal] }] });
   return Boolean(r.success);
 }

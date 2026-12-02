@@ -48,7 +48,7 @@ describe("avs start", () => {
     const home = join(root, "company");
     const lines = startCompany(home, answers, new Date(2031, 0, 1))!;
     expect(lines.join("\n")).toContain("Sample Bakery is set up");
-    expect(lines.join("\n")).toContain("avs setup");
+    expect(lines.join("\n")).toContain("tpng setup");
 
     const ceo = json(join(home, "config", "ceo.json"));
     expect(ceo).toMatchObject({ studio: "Sample Bakery", founder: "Kim", activity: "active", runtime: "claude", language: "English", product: "" });
@@ -75,7 +75,7 @@ describe("avs start", () => {
     expect(goal).not.toContain("invoice helper");
 
     const instance = json(join(home, "config", "instance.json"));
-    expect(instance).toMatchObject({ domain: "", service_prefix: "samplebakery.avs", telegram_chat: "" });
+    expect(instance).toMatchObject({ domain: "", service_prefix: "samplebakery.tpng", telegram_chat: "" });
     expect(instance.keychain_prefix).toBeUndefined(); // alone on this Mac: the defaults
     expect(instance.ports).toBeUndefined();
     expect(readFileSync(join(root, "founder", "FOUNDER.md"), "utf8")).toContain("How I decide: Small bets, fast decisions.");
@@ -125,23 +125,23 @@ describe("beside another installation", () => {
 
   it("a new company gets free service names, keychain entries and ports, and the others stay as they are", () => {
     installation("studio.avs", {});
-    installation("shop.avs", { keychain_prefix: "shop-", ports: { hq: 8800, hq_tailnet: 8802, project_pages: 8801, project_servers_from: 9100 } });
+    installation("shop.tpng", { keychain_prefix: "shop-", ports: { hq: 8800, hq_tailnet: 8802, project_pages: 8801, project_servers_from: 9100 } });
     busy = [8900];
     const home = join(root, "company");
     const lines = startCompany(home, { ...answers, company: "Shop" }, new Date(2031, 0, 1))!;
     const instance = json(join(home, "config", "instance.json"));
-    expect(instance.service_prefix).toBe("shop2.avs");
+    expect(instance.service_prefix).toBe("shop2.tpng");
     expect(instance.keychain_prefix).toBe("shop2-");
     // 8800-8899: the first installation's project servers; 8900 is busy; 9100-9199 the second one's
     expect(instance.ports).toEqual({ hq: 8910, project_pages: 8911, hq_tailnet: 8912, project_servers_from: 9200 });
-    expect(lines.join("\n")).toContain("Beside 2 other installations on this Mac: services shop2.avs.*, Zentrale on port 8910, keychain entries shop2-…");
+    expect(lines.join("\n")).toContain("Beside 2 other installations on this Mac: services shop2.tpng.*, Zentrale on port 8910, keychain entries shop2-…");
   });
 
   it("the defaults stay while nobody uses them, also when only the keychain is taken", () => {
     const alone = placement("bakery", [], machine);
-    expect(alone).toEqual({ service_prefix: "bakery.avs" });
+    expect(alone).toEqual({ service_prefix: "bakery.tpng" });
     keychain = ["avs-"];
-    expect(placement("2fast", [], machine)).toEqual({ service_prefix: "c2fast.avs", keychain_prefix: "c2fast-" });
+    expect(placement("2fast", [], machine)).toEqual({ service_prefix: "c2fast.tpng", keychain_prefix: "c2fast-" });
     const other: Neighbour = { home: "/x", prefix: "a.avs", keychain: "a-", ports: { hq: 8790, hq_tailnet: 8790, project_pages: 8793, project_servers_from: 8800 } };
     expect(placement("bakery", [other], machine).ports?.hq).toBe(8900);
   });

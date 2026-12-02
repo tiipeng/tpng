@@ -19,7 +19,7 @@ export function keepConfigHistory(message = "Configuration changed"): boolean {
   if (!existsSync(join(configRepo.folder(), ".git"))) git("init", "-q");
   if (!git("status", "--porcelain").stdout.trim()) return false;
   git("add", "-A");
-  return git("-c", "user.name=AVS", "-c", "user.email=avs@localhost", "commit", "-q", "-m", message).status === 0;
+  return git("-c", "user.name=tpng", "-c", "user.email=tpng@localhost", "commit", "-q", "-m", message).status === 0;
 }
 
 /** The last changes: [date, message, files]. */

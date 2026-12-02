@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { DEFAULT_FOLDERS, expandHome, paths } from "@avs/core";
 
 /**
- * avs init: a new company from the example. It copies the example's configuration (team, roles, goal, limits) and the
+ * tpng init: a new company from the example. It copies the example's configuration (team, roles, goal, limits) and the
  * founder's files into AVS_HOME and the folders next to it, and says what to fill in. An existing company stays as it is.
  */
 
@@ -12,9 +12,9 @@ const NEXT = `Next:
   2. {config}/ceo.json: the studio's name, your name, the team (switch on whom you want)
   3. {config}/GOAL.md: the goal, the budget and the limits
   4. {founder}/FOUNDER.md: how you think and decide; sender.json: the company's mail sender
-  5. avs setup        sign in the agents' runtimes (Codex, optionally Claude Code)
-  6. avs check        what is still missing on this machine
-  7. avs services --install, then avs: talk to your CEO`;
+  5. tpng setup        sign in the agents' runtimes (Codex, optionally Claude Code)
+  6. tpng check        what is still missing on this machine
+  7. tpng services --install, then tpng: talk to your CEO`;
 
 /** Creates the company in home (AVS_HOME); returns the lines to show, or null if a company is already there. */
 export function init(home: string): string[] | null {

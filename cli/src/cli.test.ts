@@ -160,7 +160,7 @@ describe("the services", () => {
   it("an unknown command shows the help", async () => {
     const out: string[] = [];
     expect(await main(["nonsense"], (l) => out.push(l))).toBe(2);
-    expect(out[0]).toContain("avs migrate");
+    expect(out[0]).toContain("tpng migrate");
   });
 });
 
@@ -383,8 +383,21 @@ describe("a new company and the demo", () => {
     }
     expect(existsSync(join(root, "founder", "FOUNDER.md"))).toBe(true);
     expect(existsSync(join(root, "units"))).toBe(true);
-    expect(lines.join("\n")).toContain("avs setup");
+    expect(lines.join("\n")).toContain("tpng setup");
     expect(init(home)).toBeNull();
+  });
+
+  it("without a company the console and the company commands say how to make one", async () => {
+    const before = { home: paths.home, config: paths.config };
+    Object.assign(paths, { home: join(root, "company"), config: join(root, "company", "config") });
+    onTestFinished(() => {
+      Object.assign(paths, before);
+    });
+    for (const args of [[], ["status"], ["check"], ["setup"]]) {
+      const out: string[] = [];
+      expect(await main(args, (l) => out.push(l)), args.join(" ")).toBe(1);
+      expect(out.join("\n")).toContain("tpng start");
+    }
   });
 
   it("the demo company has an invented team at work, a project, a request, a routine, an idea and knowledge", () => {

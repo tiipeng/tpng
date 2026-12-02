@@ -138,7 +138,7 @@ describe("the password for this Mac", () => {
   it("without a password it says how to set one", async () => {
     from("100.64.0.1");
     const r = await login("whatever it is");
-    expect([r.status, await r.text()]).toEqual([403, "No password set yet. In the terminal on this Mac: avs password"]);
+    expect([r.status, await r.text()]).toEqual([403, "No password set yet. In the terminal on this Mac: tpng password"]);
   });
 });
 

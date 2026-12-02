@@ -72,6 +72,8 @@ const PRESET_HINT: Record<string, string> = {
   balanced: "Mails and posts itself, asks before first contacts, going live and spending",
   free: "Does everything itself within the limits, works at full pace",
 };
+const CONVERSATION_HINT = "Tokens per step on average. Lower costs less, higher remembers more.";
+
 const WEEKDAYS: [string, string][] = [["1", "Monday"], ["2", "Tuesday"], ["3", "Wednesday"], ["4", "Thursday"], ["5", "Friday"], ["6", "Saturday"],
   ["0", "Sunday"]];
 
@@ -106,7 +108,7 @@ function SocialMedia() {
     <Section title="Social media" label={v?.host ? (v.cloud ? t("through Postiz Cloud") : t("through Postiz on {host}", { host: v.host })) : t("through Postiz")}>
       <div className="list">
         {!v ? <Empty>{t("Loading …")}</Empty> : !v.key ? (
-          <Row label={t("Postiz is not connected")}><span className="lbl" style={{ whiteSpace: "normal" }}>{t("in the terminal: avs setup postiz")}</span></Row>
+          <Row label={t("Postiz is not connected")}><span className="lbl" style={{ whiteSpace: "normal" }}>{t("in the terminal: tpng setup postiz")}</span></Row>
         ) : <>
           {v.error && <Row label={t("Postiz does not answer")}><span className="lbl warnt" style={{ whiteSpace: "normal" }}>{v.error}</span></Row>}
           {(v.channels ?? []).map((c) => (
@@ -235,12 +237,16 @@ export function Means() {
           <RuntimeRows e={e} apply={put} />
           {(e.runtimes ?? []).map((l) => (
             <Row key={l.id} label={t("Sign-in {name}", { name: l.title })}>
-              <span style={{ whiteSpace: "normal" }}>{l.ready ? t("ready") + " (" + t(l.hint) + ")" : t("missing, in the terminal: avs setup")}</span>
+              <span style={{ whiteSpace: "normal" }}>{l.ready ? t("ready") + " (" + t(l.hint) + ")" : t("missing, in the terminal: tpng setup")}</span>
             </Row>
           ))}
           <Row label={t("CEO reasoning effort")}><Segmented options={LEVELS} value={e.reasoning} put={(w) => put({ what: "reasoning", value: w })} /></Row>
           <Row label={t("CEO block at most")}>
             <Stepper value={e.block_minutes} suffix="min" step={15} min={15} max={240} put={(w) => put({ what: "ceo_block_minutes", value: w })} />
+          </Row>
+          <Row label={<>{t("Fresh conversation from")}<span className="lbl" style={{ display: "block", whiteSpace: "normal" }}>{t(CONVERSATION_HINT)}</span></>}>
+            <Stepper value={e.conversation_k} suffix="k" zero={t("never")} step={10} min={0} max={500}
+              put={(w) => put({ what: "conversation_tokens", value: w })} />
           </Row>
           <Row label={<>{t("Activity of the company")}<span className="lbl" style={{ display: "block", whiteSpace: "normal" }}>{t(ACTIVITY_HINT[e.activity] ?? "")}</span></>}>
             <Segmented options={ACTIVITY} value={e.activity} put={(w) => put({ what: "activity", value: w })} />

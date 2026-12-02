@@ -122,7 +122,7 @@ export function codexChromeArgs(name: string, agentHome: string): string[] {
  * Nobody can answer the plugin's question whether a site may be opened during a block in the background; for the agents
  * sites and uploads are allowed, the browsing history and downloads stay closed. Written into the agents' Codex home.
  */
-export const BROWSER_APPROVALS = `# Written by AVS; changes are overwritten before every block.
+export const BROWSER_APPROVALS = `# Written by tpng; changes are overwritten before every block.
 approval_mode = "never_ask"
 upload_approval_mode = "never_ask"
 `;

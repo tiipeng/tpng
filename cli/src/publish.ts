@@ -5,7 +5,7 @@ import { join, relative } from "node:path";
 import { Aborted, findings, nameFindings } from "@avs/backup";
 
 /**
- * avs publish: brings the checked state of this code into a public repository, for those who publish AVS under their
+ * tpng publish: brings the checked state of this code into a public repository, for those who publish AVS under their
  * own name. Only when the tree is committed and `npm run check` passes; then it exports the tracked files (no history),
  * lets gitleaks and a list of private words look at every file, and commits them on top of the public repository as one
  * commit with the publisher's name. It never forces a push. The settings are in publish.local.json next to the code

@@ -6,7 +6,7 @@ import { credentials, instance, paths } from "@avs/core";
 import { channelLines, CLOUD_APP, CLOUD_URL, forgetChannels, LOCAL_URL, PostizError, safeAddress } from "@avs/social";
 
 /**
- * avs setup postiz: connects the company's Postiz for social media. Where it is (Postiz Cloud, Postiz on this Mac or
+ * tpng setup postiz: connects the company's Postiz for social media. Where it is (Postiz Cloud, Postiz on this Mac or
  * another address), its key straight into the keychain through macOS' own prompt (this command never sees it), and
  * which connected channel is the company's account per platform. Other accounts connected in Postiz are never used.
  */
@@ -50,7 +50,7 @@ export async function setupPostiz(print: (s: string) => void = console.log): Pro
       print("In Postiz: Settings, Public API, copy the key. macOS now asks for it; it goes straight into the keychain.");
       const ok = spawnSync("security", ["add-generic-password", "-U", "-a", "avs", "-s", credentials.entry("postiz"), "-w"], { stdio: "inherit" }).status === 0;
       if (!ok) {
-        print("The key was not stored. Run avs setup postiz again.");
+        print("The key was not stored. Run tpng setup postiz again.");
         return 1;
       }
     }
@@ -60,11 +60,11 @@ export async function setupPostiz(print: (s: string) => void = console.log): Pro
       lines = await channelLines(true);
     } catch (e) {
       if (!(e instanceof PostizError)) throw e;
-      print(`Postiz does not answer: ${e.message}. Check the address and the key, then run avs setup postiz again.`);
+      print(`Postiz does not answer: ${e.message}. Check the address and the key, then run tpng setup postiz again.`);
       return 1;
     }
     if (!lines.length) {
-      print(`Postiz answers, but no channel is connected yet.${app ? ` Connect the company's accounts at ${app},` : " Connect the company's accounts in Postiz,"} then run avs setup postiz again.`);
+      print(`Postiz answers, but no channel is connected yet.${app ? ` Connect the company's accounts at ${app},` : " Connect the company's accounts in Postiz,"} then run tpng setup postiz again.`);
       return 0;
     }
     print("\nConnected in Postiz:");

@@ -13,7 +13,7 @@ import { ACTIVE_NOW, channelLine, chatCount, newChat } from "./commands.js";
 import { commands, findCommand, words, type Ctx } from "./registry.js";
 
 /**
- * The console: `avs` without anything else. A line without a slash goes to the CEO; /commands do the rest. The CEO's
+ * The console: `tpng` without anything else. A line without a slash goes to the CEO; /commands do the rest. The CEO's
  * answers appear as they come, the company channel too after /follow. A status line shows how the company is.
  */
 
@@ -73,7 +73,7 @@ export async function runConsole(): Promise<number> {
     edit: async (text, name) => editInEditor(text, name, rl),
   };
 
-  out(color(BOLD, "AVS console") + " · type to the CEO, /help for commands, /quit to leave");
+  out(color(BOLD, "tpng console") + " · type to the CEO, /help for commands, /quit to leave");
   await findCommand("status")!.run([], ctx);
 
   let chatSeen = chatCount();

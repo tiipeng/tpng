@@ -338,7 +338,7 @@ export function guardProtected(before: string): string[] {
     committed ||= byRound;
   }
   if (committed) {
-    git("-c", "user.name=AVS", "-c", "user.email=avs@localhost", "commit", "-q", "-m", "Protected files restored after the maintenance round", "--", ...touched);
+    git("-c", "user.name=tpng", "-c", "user.email=tpng@localhost", "commit", "-q", "-m", "Protected files restored after the maintenance round", "--", ...touched);
   }
   return touched;
 }

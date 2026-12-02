@@ -188,7 +188,7 @@ export const workDir = (c: AgentConfig): string => (c.memory_only ? c.memory : c
  * Codex' own rule for the agents: the keychain program is forbidden, so no agent reads the shell's credentials. Written
  * into the agents' Codex home (never into the founder's own) before every block.
  */
-export const KEYCHAIN_RULES = `# Written by AVS; changes are overwritten before every block.
+export const KEYCHAIN_RULES = `# Written by tpng; changes are overwritten before every block.
 prefix_rule(pattern = ["security"], decision = "forbidden", justification = "The keychain belongs to the shell; agents never read credentials.")
 prefix_rule(pattern = ["/usr/bin/security"], decision = "forbidden", justification = "The keychain belongs to the shell; agents never read credentials.")
 `;

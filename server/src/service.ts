@@ -13,7 +13,7 @@ import { restartRound } from "./restart.js";
 
 /**
  * The permanent service: starts the Telegram bot, the CEO and the units and keeps them running.
- * Pause: create the file state/PAUSE; deleting it resumes. Restart: `avs restart` (state/RESTART) once no block runs.
+ * Pause: create the file state/PAUSE; deleting it resumes. Restart: `tpng restart` (state/RESTART) once no block runs.
  */
 
 const alive = (pid: number) => {

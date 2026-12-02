@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { isoLocal, paths } from "@avs/core";
 
 /**
- * avs demo: the Zentrale with the invented Example Studio, for showing AVS without an installation. It runs from a
+ * tpng demo: the Zentrale with the invented Example Studio, for showing AVS without an installation. It runs from a
  * temporary folder with a little invented life in it (a team at work, a conversation with the CEO, a project, requests,
  * knowledge, a routine), on 127.0.0.1 only, with its own sign-in key; nothing of a real company is read or written.
  */

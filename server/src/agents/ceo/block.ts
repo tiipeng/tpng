@@ -12,6 +12,7 @@ import { unitNow, unitSettings } from "../units/settings.js";
 import { applyAnswer } from "./answer.js";
 import { agentEnv, fileHash, holdPaidApps, progressMark, workFolders } from "./means.js";
 import { commitMemory, ensureCeoMemory, newConversation } from "./memory.js";
+import { afterBlock, conversationLimit, lastBlockNote, ownInput } from "../company/conversation.js";
 import { blockPrompt, firstPrompt } from "./prompt.js";
 import { commitKnowledge, ensureKnowledge } from "../company/knowledge.js";
 import { announceSkills, countSkillUse, ensureSkillLibrary, provideAllSkills } from "../company/skills.js";
@@ -58,6 +59,8 @@ export async function runCeoBlock(kind: string, trigger: string): Promise<void> 
   switchThread(st, preferred, c.runtime || DEFAULT_RUNTIME);
   if (preferred === DEFAULT_RUNTIME) noteFallback(c.runtime !== preferred, preferred, c.runtime as string);
   const thread = st.thread ?? null;
+  const lastNote = lastBlockNote(st, thread);
+  if (lastNote) (st.notes ??= []).push(lastNote);
   if (kind === "founder" && st.stopped) {
     (st.notes ??= []).push(`The shell had stopped you: ${st.stopped}. ${c.founder} has written now.`);
     delete st.stopped;
@@ -163,6 +166,9 @@ async function finish(c: CeoConfig, blockId: string, runDir: string, thread: str
   }
   const events = readEvents(join(runDir, "events.jsonl"));
   const usage = runtimeOf(c).usage(events, runDir);
+  const own = ownInput(usage, st.tokens_total);
+  st.tokens_total = usage?.input_tokens ?? 0;
+  afterBlock(st, conversationLimit(c), own, usage?.turns);
   const note = (st.notes ??= []);
   if (stop) {
     st.stopped = stop;

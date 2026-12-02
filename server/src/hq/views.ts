@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { ACTION_NAMES, ACTIONS, freedom, openApprovals, presetOf } from "../agents/company/freedom.js";
 import { de } from "./locales/de.js";
 import { tokenCap, weekTokens } from "../agents/company/token-cap.js";
+import { conversationLimit } from "../agents/company/conversation.js";
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, extname, join, sep } from "node:path";
 import { addDays, folder, isoLocal, localDate, parseIso, paths, readJson, serviceLabel, SERVICES, strftime, today } from "@avs/core";
@@ -666,7 +667,8 @@ export function settingsView(): Record<string, unknown> {
   const c = config();
   const s = (existsSync(mailFiles.sender) ? JSON.parse(readFileSync(mailFiles.sender, "utf8")) : {}) as Record<string, unknown>;
   const to = outreach.firstContactCountries();
-  return { reasoning: c.reasoning ?? "high", block_minutes: c.block_minutes ?? 90, board_active: c.board_active !== false, activity: activity(c),
+  return { reasoning: c.reasoning ?? "high", block_minutes: c.block_minutes ?? 90, conversation_k: Math.round(conversationLimit(c) / 1000),
+    board_active: c.board_active !== false, activity: activity(c),
     night_rest: Boolean(c.night_rest), night_rest_from: c.night_rest_from ?? 22, night_rest_until: c.night_rest_until ?? 7,
     first_contacts_per_day: s.first_contacts_per_day ?? 10, runtime: c.runtime || DEFAULT_RUNTIME, model: c.model ?? null,
     freedom: Object.fromEntries(ACTIONS.map((k) => [k, freedom(k, c)])), preset: presetOf(c),
@@ -723,7 +725,7 @@ export function roleFile(whoId: string): Record<string, unknown> | null {
   return { id: whoId, name: v.person || v.title, title: v.title, active: Boolean(v.active),
     role: existsSync(role) ? long(readFileSync(role, "utf8"), 12000) : null, role_raw: raw(role),
     settings: { reasoning: v.reasoning, block_minutes: v.block_minutes, quota_stop: v.quota_stop, model: v.model ?? null,
-      minutes_per_day: v.minutes_per_day ?? 0, wake: v.wake,
+      minutes_per_day: v.minutes_per_day ?? 0, wake: v.wake, conversation_k: v.conversation_tokens ? Math.round(v.conversation_tokens / 1000) : 0,
       runtime: v.runtime || DEFAULT_RUNTIME, runtimes: runtimeList(c) },
     results: jsonlTail<{ time: string; what: string }>(join(home(), whoId + "_results.jsonl"), 5).reverse()
       .map((e) => ({ t: dayTime(e.time), what: short(e.what, 200) })),

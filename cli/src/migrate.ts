@@ -5,7 +5,7 @@ import { expandHome, folder, instance, now, paths, strftime } from "@avs/core";
 import { instanceConfig } from "@avs/shared";
 
 /**
- * avs migrate: moves an installation of the Python shell to the names of this code. A dry run (the default) only says
+ * tpng migrate: moves an installation of the Python shell to the names of this code. A dry run (the default) only says
  * what would happen; --apply does it. Every file whose content changes is copied into backups/migration-<time>/
  * first, next to a list of every step (manifest.json). Running it again does nothing.
  *

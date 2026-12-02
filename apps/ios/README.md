@@ -19,7 +19,7 @@ Notifications come through Telegram; the Zentrale's web push does not work insid
 xcodebuild -project apps/ios/tpng.xcodeproj -scheme tpng -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
 
-To try it against the invented example company: `bin/avs demo`, then paste the printed link into the app in the
+To try it against the invented example company: `tpng demo`, then paste the printed link into the app in the
 simulator (the simulator reaches the Mac at 127.0.0.1).
 
 For a real phone or the App Store, put your signing team and bundle id into `apps/ios/Config/Local.xcconfig`

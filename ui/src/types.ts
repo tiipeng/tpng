@@ -144,6 +144,8 @@ export interface RuntimeChoice {
 export interface Settings extends RuntimeChoice {
   reasoning: string;
   block_minutes: number;
+  /** Thousands of tokens per step before a conversation starts fresh; 0: never. */
+  conversation_k: number;
   board_active: boolean;
   activity: string;
   night_rest: boolean;
@@ -313,7 +315,9 @@ export interface UnitFile {
   active: boolean;
   role: string | null;
   role_raw: string | null;
-  settings: RuntimeChoice & { reasoning: string; block_minutes: number; quota_stop: number; minutes_per_day: number; wake: string };
+  settings: RuntimeChoice & { reasoning: string; block_minutes: number; quota_stop: number; minutes_per_day: number; wake: string;
+    /** This role's own limit in thousands of tokens per step; 0: the company's. */
+    conversation_k: number };
   results: { t: string; what: string }[];
   accesses: { name: string; to: boolean; fixed: boolean }[];
   /** Only for self-directed people; goal null when none is set. */

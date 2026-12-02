@@ -6,15 +6,16 @@ ideal), Node 22, Git and a paid AI plan: ChatGPT with Codex, Claude with Claude 
 ## 1. Install
 
 ```bash
-git clone <this repository> ~/avs && cd ~/avs
-npm install && npm run build
-export AVS_HOME=~/AVS/company      # add this line to ~/.zshrc as well
+curl -fsSL https://raw.githubusercontent.com/tiipeng/tpng/main/install.sh | sh
 ```
+
+The installer puts the code in `~/.tpng/code`, builds it and adds the command `tpng` to `~/.local/bin`. Your company
+will live in `~/tpng/company`; to put it somewhere else, set `TPNG_HOME` (and add that line to `~/.zshrc` as well).
 
 ## 2. Answer a few questions
 
 ```bash
-bin/avs start
+tpng start
 ```
 
 It asks for the company's name, your first name, what kind of company it is (a shop, a newsletter, a software
@@ -25,19 +26,19 @@ writes the whole company: the CEO's settings, the goal with metrics and first de
 team that fits the kind of company, and your founder file. Nothing to edit by hand. If another company already runs on
 this Mac, the new one gets its own service names, keychain entries and ports by itself.
 
-Scripted instead of asked: `bin/avs start --answers answers.json` with the same fields as in `cli/src/start.ts`
+Scripted instead of asked: `tpng start --answers answers.json` with the same fields as in `cli/src/start.ts`
 (`StartAnswers`).
 
 ## 3. Sign in your AI plan
 
 ```bash
-bin/avs setup
+tpng setup
 ```
 
 ## 4. See what is missing
 
 ```bash
-bin/avs check
+tpng check
 ```
 
 `MISSING` lines are needed to start. `later` lines are optional and can come any time: a mailbox for the company, a
@@ -47,9 +48,9 @@ step.
 ## 5. Start
 
 ```bash
-bin/avs services --install
-bin/avs                 # the console: talk to your CEO
+tpng services --install
+tpng                    # the console: talk to your CEO
 ```
 
-The Zentrale shows the company in a browser; `bin/avs password` sets its password for this Mac. Everything you
-answered can be changed later in the Zentrale or in the files under `$AVS_HOME/config`.
+The Zentrale shows the company in a browser; `tpng password` sets its password for this Mac. Everything you
+answered can be changed later in the Zentrale or in the files under `~/tpng/company/config`.

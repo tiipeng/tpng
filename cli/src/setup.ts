@@ -9,7 +9,7 @@ import type { RuntimeName } from "@avs/shared";
 import { checkRuntimes, HOMES, roles, saveRuntime, setField } from "./runtimes.js";
 
 /**
- * avs setup: which runtimes the agents use, how they log in (subscription or API key) and which model each role uses.
+ * tpng setup: which runtimes the agents use, how they log in (subscription or API key) and which model each role uses.
  * Logins run the runtime's own login inside the company's agent home, so agents never use the founder's personal
  * setup. Secrets go straight into the keychain through macOS' own prompt; this command never sees or prints them.
  */
@@ -96,7 +96,7 @@ async function chooseModels(usable: Set<string>, ask: Ask): Promise<void> {
 }
 
 export async function setup(): Promise<number> {
-  console.log(`AVS setup for the company in ${paths.home}\n`);
+  console.log(`tpng setup for the company in ${paths.home}\n`);
   const [ask, close] = asker();
   try {
     const usable = new Set<string>();
@@ -108,6 +108,6 @@ export async function setup(): Promise<number> {
   }
   console.log("\nChecking every runtime with a short real run …");
   const ok = await checkRuntimes(true, console.log);
-  console.log(ok ? "\nDone." : "\nSomething is not ready yet; run `avs setup` again or see above.");
+  console.log(ok ? "\nDone." : "\nSomething is not ready yet; run `tpng setup` again or see above.");
   return ok ? 0 : 1;
 }

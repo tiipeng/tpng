@@ -190,6 +190,10 @@ function PersonnelFile({ p }: { p: Person }) {
           <Stepper value={s.minutes_per_day} suffix="min" zero={t("no limit")} step={30} min={0} max={1440}
             put={(w) => put({ what: "minutes_per_day", value: w || null })} />
         </Row>
+        <Row label={t("Fresh conversation from")}>
+          <Stepper value={s.conversation_k} suffix="k" zero={t("like the company")} step={10} min={0} max={500}
+            put={(w) => put({ what: "conversation_tokens", value: w || null })} />
+        </Row>
       </div>
       <WeeklyGoal a={a} />
       <ThreadView id={a.id} />

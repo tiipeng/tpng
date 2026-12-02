@@ -53,7 +53,7 @@ const unknown = (ctx: Ctx, text: string | undefined) => {
   return 2;
 };
 const usage = (ctx: Ctx, u: string) => {
-  ctx.print("Usage: avs " + u);
+  ctx.print("Usage: tpng " + u);
   return 2;
 };
 async function switched(ctx: Ctx, data: Row, text: string): Promise<number> {
@@ -265,7 +265,7 @@ define({ name: "project", group: "Your work", usage: "project new <name> <what> 
     const [kind, name, ...more] = a;
     const existing = kind === "add";
     if (!["new", "add"].includes(kind) || !name || more.length < (existing ? 2 : 1)) {
-      return usage(ctx, 'project new "<name>" <what it should be>\n       avs project add "<name>" <folder> <what it is>');
+      return usage(ctx, 'project new "<name>" <what it should be>\n       tpng project add "<name>" <folder> <what it is>');
     }
     // in the terminal a relative folder means one from where the command runs
     const r = newProject({ title: name, folder: existing ? resolve(expandHome(more[0])) : null, text: (existing ? more.slice(1) : more).join(" ") });
@@ -587,9 +587,9 @@ define({ name: "doctor", group: "Info", usage: "doctor", help: "checks tools, fo
   return missing || !ok ? 1 : 0;
 } });
 
-define({ name: "version", group: "Info", usage: "version", help: "the version of AVS", run(_a, ctx) {
+define({ name: "version", group: "Info", usage: "version", help: "the version of tpng", run(_a, ctx) {
   const r = spawnSync("git", ["-C", paths.code, "log", "-1", "--format=%h %cd %s", "--date=format:%Y-%m-%d %H:%M"], { encoding: "utf8" });
-  ctx.print(`AVS ${r.stdout.trim() || "(no git)"} · code in ${paths.code} · company in ${paths.home}`);
+  ctx.print(`tpng ${r.stdout.trim() || "(no git)"} · code in ${paths.code} · company in ${paths.home}`);
   return 0;
 } });
 

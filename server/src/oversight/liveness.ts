@@ -117,7 +117,7 @@ export function watchRound(): string[] {
   const lastN = blocks.slice(0, livenessSettings.failedBlocks);
   if (lastN.length === livenessSettings.failedBlocks && lastN.every((b) => !b.reply) && minutesSince(mem.failed_told) > livenessSettings.failedHours * 60) {
     notify(`The last ${lastN.length} blocks in the company ended without an answer (newest in ${lastN[0].dir}). The runtime may be logged `
-      + "out or unreachable; `avs check` shows it.", "problem");
+      + "out or unreachable; `tpng check` shows it.", "problem");
     mem.failed_told = isoLocal(unitNow());
     done.push("blocks failing");
   }

@@ -54,14 +54,14 @@ export function checkMachine(): [number, string] {
   const tools = [...TOOLS.filter((t) => t !== "codex"), runtime];
   for (const t of tools) line(which(t, searchPath()) !== t, `tool ${t}`, "install it (for example with Homebrew)", LATER_TOOLS.has(t));
   if (runtime === "codex" && which("codex", searchPath()) !== "codex") line(machine.codexSignedIn(), "Codex signed in", "codex login");
-  for (const name of Object.keys(DEFAULT_FOLDERS)) line(isDir(folder(name)), `folder ${name} (${folder(name)})`, "avs folders");
+  for (const name of Object.keys(DEFAULT_FOLDERS)) line(isDir(folder(name)), `folder ${name} (${folder(name)})`, "tpng folders");
   for (const [name, what] of Object.entries(KNOWN)) {
     line(machine.hasCredential(name), `credential ${what}`, credentials.setupHint(name).split("Set up: ").at(-1), true);
   }
   for (const name of Object.keys(SERVICES)) {
     const label = serviceLabel(name);
     const d = differences(name);
-    line(!d.length, `service ${label} set up`, "avs services --install");
+    line(!d.length, `service ${label} set up`, "tpng services --install");
     if (!d.length) lines.push("      " + (loaded(label) ? "running" : `unloaded (launchctl bootstrap gui/$(id -u) ${plistPath(label)})`));
   }
   lines.push("\n" + (missing ? `${missing} points missing.` : "Everything needed is set up.")

@@ -220,6 +220,16 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
     if (addField(cfg, [...parts, "model"], value)) {
       forInformation(`${unit ? label(bs[unit]) : "The CEO"} uses ${value ? "the model " + value : "the default model"} from the next block on.`);
     }
+  } else if (what === "conversation_tokens" && (value === null || value === 0 || number(value, 10, 1000))) {
+    // in thousands of tokens per step; 0: never; null: the default, for a role the company's value
+    if ("unit" in data && !unit) return null;
+    const parts = unit ? ["units", unit] : [];
+    if (addField(cfg, [...parts, "conversation_tokens"], value === null ? null : (value as number) * 1000)) {
+      const who = unit ? label(bs[unit]) : "The company";
+      forInformation(value === null ? `${who} keeps conversations as long as ${unit ? "the company does" : "the shell's default"}.`
+        : value ? `${who} starts a fresh conversation once its steps carry more than ${value}k tokens on average.`
+          : `${who} never starts a fresh conversation because of its size.`);
+    }
   } else if (typeof what === "string" && Object.hasOwn(UNIT_SWITCHES, what) && unit && UNIT_SWITCHES[what][0](value)) {
     if (addField(cfg, ["units", unit, what], value)) forInformation(UNIT_SWITCHES[what][1](label(bs[unit]), value));
   } else if (what === "country" && typeof data.country === "string" && data.country in outreach.FIRST_CONTACT_COUNTRIES

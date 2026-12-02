@@ -141,6 +141,17 @@ describe("roles", () => {
     expect(await setSwitch({ unit: "customer-care", what: "minutes_per_day", value: null })).toBe(true);
     expect(settings()[1]["customer-care"].minutes_per_day).toBeNull();
     expect(await setSwitch({ unit: "customer-care", what: "wake", value: "sometimes" })).toBeNull();
+    // how large a conversation may grow before it starts fresh: for the company, and a role's own
+    expect(settingsView().conversation_k).toBe(80);
+    expect(await setSwitch({ what: "conversation_tokens", value: 50 })).toBe(true);
+    expect(config().conversation_tokens).toBe(50_000);
+    expect(await setSwitch({ unit: "customer-care", what: "conversation_tokens", value: 120 })).toBe(true);
+    expect(roleFile("customer-care")!.settings).toMatchObject({ conversation_k: 120 });
+    expect(await setSwitch({ unit: "customer-care", what: "conversation_tokens", value: null })).toBe(true);
+    expect(roleFile("customer-care")!.settings).toMatchObject({ conversation_k: 0 });
+    expect(await setSwitch({ what: "conversation_tokens", value: 5 })).toBeNull(); // too small to work with
+    expect(await setSwitch({ what: "conversation_tokens", value: 0 })).toBe(true);
+    expect(settingsView().conversation_k).toBe(0);
     expect(retireRole("customer-care")).toBe(true);
     expect(settings()[1]["customer-care"]).toBeUndefined();
     expect(existsSync(join(unitSettings.roles, "customer-care.md"))).toBe(true);

@@ -9,7 +9,7 @@ A company folder holds everything that belongs to one company and not to the pro
 - `logs/`: logs (created while running)
 - `history/`: the company's history (decisions, roadmap, lessons)
 
-Point `AVS_HOME` to your own company folder. Without `AVS_HOME`, AVS uses this example (tests rely on it).
+`tpng start` makes your own company in `~/tpng/company` (or in `TPNG_HOME`). Inside the code that folder is `AVS_HOME`; without it, the code uses this example (tests rely on it).
 
 `firma/` is the same example in the layout of the older Python shell; it goes away together with that shell.
 

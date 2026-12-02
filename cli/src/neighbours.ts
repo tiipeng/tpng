@@ -77,7 +77,7 @@ function firstFree(base: string, taken: (candidate: string) => boolean, join2: (
  */
 export function placement(name: string, others: Neighbour[], world = machine): Placement {
   const compact = /^[a-z]/.test(name.replace(/-/g, "")) ? name.replace(/-/g, "") : "c" + name.replace(/-/g, "");
-  const service_prefix = firstFree(`${compact}.avs`, (p) => others.some((o) => o.prefix === p), (b, n) => b.replace(/\.avs$/, `${n}.avs`));
+  const service_prefix = firstFree(`${compact}.tpng`, (p) => others.some((o) => o.prefix === p), (b, n) => b.replace(/\.tpng$/, `${n}.tpng`));
   const out: Placement = { service_prefix };
   const keychainTaken = (k: string) => others.some((o) => o.keychain === k) || world.keychainUsed(k);
   if (keychainTaken(DEFAULT_KEYCHAIN_PREFIX)) out.keychain_prefix = firstFree(`${compact}-`, keychainTaken, (b, n) => b.replace(/-$/, `${n}-`));

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { folder, instance, paths, SERVICES, serviceLabel } from "@avs/core";
 import { checkMachine, createFolders } from "./machine.js";
@@ -20,26 +20,38 @@ import { runConsole } from "./console/console.js";
 import { findCommand, helpText } from "./console/registry.js";
 import { wire } from "@avs/server/wiring";
 
-const HELP = `avs: work with your company and set up its installation (the company in AVS_HOME, default ~/AVS/company)
+const HELP = `tpng: work with your company and set up its installation (the company in TPNG_HOME, default ~/tpng/company)
 
-  avs start                  a new company in AVS_HOME from a few questions (or --answers file.json)
-  avs init                   a new company in AVS_HOME, from the invented example
-  avs demo [port]            the Zentrale with the invented Example Studio, to show AVS (nothing real is touched)
-  avs password               the Zentrale's password for this Mac (other devices come in through Tailscale)
-  avs browser-handoff        open the shared browser profile for a manual step, then close it
-  avs setup                  log in the agents' runtimes and choose a runtime and model per role
-  avs setup postiz           connect Postiz (Cloud or on this Mac) for social media and choose the company's accounts
-  avs check [--no-run]       tools, folders, credentials, services and logins; a short real run per runtime in use
-  avs services               what differs between this code's services and the installed ones
-  avs services --install [name ...]
+  tpng start                 a new company from a few questions (or --answers file.json)
+  tpng init                  a new company from the invented example
+  tpng demo [port]           the Zentrale with the invented Example Studio, to show tpng (nothing real is touched)
+  tpng password              the Zentrale's password for this Mac (other devices come in through Tailscale)
+  tpng browser-handoff       open the shared browser profile for a manual step, then close it
+  tpng setup                 log in the agents' runtimes and choose a runtime and model per role
+  tpng setup postiz          connect Postiz (Cloud or on this Mac) for social media and choose the company's accounts
+  tpng check [--no-run]      tools, folders, credentials, services and logins; a short real run per runtime in use
+  tpng services              what differs between this code's services and the installed ones
+  tpng services --install [name ...]
                              writes the services to ~/Library/LaunchAgents and (re)loads them
-  avs services --stop-old    stops the services of the Python shell and archives their launchd files
-  avs restart                the service restarts with the built code as soon as no block runs
-  avs folders                creates missing folders
-  avs migrate [--apply]      moves an installation of the Python shell to the new names (without --apply: dry run)
+  tpng services --stop-old   stops the services of the Python shell and archives their launchd files
+  tpng restart               the service restarts with the built code as soon as no block runs
+  tpng folders               creates missing folders
+  tpng migrate [--apply]     moves an installation of the Python shell to the new names (without --apply: dry run)
 
-avs without anything else opens the console: type to the CEO, /help lists the commands.
+tpng without anything else opens the console: type to the CEO, /help lists the commands.
 `;
+
+/** Commands that work on a company; without one they say how to make one instead of failing on a missing file. */
+const NEEDS_COMPANY = new Set(["password", "browser-handoff", "setup", "check", "services", "restart"]);
+
+/** The hint for a folder without a company, or null when there is one. */
+export function noCompany(): string | null {
+  if (existsSync(join(paths.config, "ceo.json"))) return null;
+  return `No company in ${paths.home} yet.
+
+  tpng start   set up your company from a few questions
+  tpng demo    look at the Zentrale with an invented company first`;
+}
 
 /** Runs a command; returns the exit code. */
 export async function main(args: string[], print: (line: string) => void = console.log): Promise<number> {
@@ -69,7 +81,7 @@ export async function main(args: string[], print: (line: string) => void = conso
         rl.close();
       }
     } else {
-      print("Run avs start in a terminal, or pass the answers: avs start --answers answers.json");
+      print("Run tpng start in a terminal, or pass the answers: tpng start --answers answers.json");
       return 1;
     }
     const lines = startCompany(paths.home, answers);
@@ -77,11 +89,17 @@ export async function main(args: string[], print: (line: string) => void = conso
     return lines ? 0 : 1;
   }
   if (cmd === "demo") return runDemo(print, Number(rest[0]) || 8799);
+  const c = cmd && cmd !== "help" ? findCommand(cmd) : undefined;
+  const missing = !cmd || NEEDS_COMPANY.has(cmd) || c ? noCompany() : null;
+  if (missing) {
+    print(missing);
+    return 1;
+  }
   if (cmd === "password") return passwordCommand(print);
   if (cmd === "browser-handoff") {
     if (macOnly()) return 1;
     if (!process.stdin.isTTY || rest.length) {
-      print("Run avs browser-handoff without arguments in an interactive terminal on this Mac.");
+      print("Run tpng browser-handoff without arguments in an interactive terminal on this Mac.");
       return 1;
     }
     return browserHandoff(print);
@@ -130,7 +148,7 @@ export async function main(args: string[], print: (line: string) => void = conso
     return 0;
   }
   if (cmd === "restart") {
-    requestRestart("avs restart");
+    requestRestart("tpng restart");
     print("Restart requested: the service starts no new block and restarts as soon as none runs.");
     return 0;
   }
@@ -145,7 +163,7 @@ export async function main(args: string[], print: (line: string) => void = conso
       const running = [...oldServices().filter((n) => loaded(`${instance.servicePrefix}.${n}`)),
         ...Object.keys(SERVICES).filter((n) => loaded(serviceLabel(n)))];
       if (running.length) {
-        print(`Stop the services first (avs services --stop-old): ${running.join(", ")} still run.`);
+        print(`Stop the services first (tpng services --stop-old): ${running.join(", ")} still run.`);
         return 1;
       }
     }
@@ -171,11 +189,10 @@ export async function main(args: string[], print: (line: string) => void = conso
     const mentions = oldPublicMentions();
     if (mentions.length) print("\nThese project files still name the old public folder:\n  " + mentions.join("\n  "));
     if (steps.length) print(apply ? `\nDone: ${steps.length} steps. Copies of changed files and the list are in the backups folder (migration-…).`
-      : `\nDry run: ${steps.length} steps. Nothing changed; avs migrate --apply carries them out.`);
+      : `\nDry run: ${steps.length} steps. Nothing changed; tpng migrate --apply carries them out.`);
     return 0;
   }
   if (!cmd && process.stdin.isTTY && print === console.log) return runConsole();
-  const c = cmd && cmd !== "help" ? findCommand(cmd) : undefined;
   if (c) {
     wire();
     return c.run(rest, { print, interactive: false, edit: async () => null });

@@ -6,24 +6,36 @@ export interface Usage {
   cached_input_tokens?: number;
   output_tokens?: number;
   cost_usd?: number | null;
+  /** How many times the model was called in the block: every tool call needs one more. */
   turns?: number | null;
+  /** The counts are the conversation's totals so far (Codex), not the block's own. */
+  cumulative?: boolean;
 }
 
 type Event = Record<string, unknown>;
 const num = (v: unknown): number => (typeof v === "number" ? v : 0);
 const obj = (v: unknown): Event => (v && typeof v === "object" && !Array.isArray(v) ? (v as Event) : {});
 
-/** Session, answer and token use of a Codex block; Codex writes the answer itself into last_message.txt. */
+/** Items of a Codex block that are no tool call: the model writes them within a call. */
+const CODEX_TEXT = new Set(["agent_message", "reasoning"]);
+
+/**
+ * Session, answer and token use of a Codex block; Codex writes the answer itself into last_message.txt. Codex reports
+ * the conversation's totals so far, and no number of model calls: that is one plus the tool calls.
+ */
 export function codexParse(events: Event[], attemptDir: string): [string | null, unknown, Usage] {
   let session: string | null = null;
-  const usage = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 };
+  const totals = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 };
+  let tools = 0;
   for (const e of events) {
     if (e.type === "thread.started") session = (e.thread_id as string) ?? null;
+    if (e.type === "item.completed" && !CODEX_TEXT.has(String(obj(e.item).type))) tools++;
     if (e.type === "turn.completed") {
       const u = obj(e.usage);
-      for (const k of Object.keys(usage) as (keyof typeof usage)[]) usage[k] += num(u[k]);
+      for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += num(u[k]);
     }
   }
+  const usage: Usage = { ...totals, turns: tools + 1, cumulative: true };
   let result: unknown = null;
   const last = join(attemptDir, "last_message.txt");
   if (existsSync(last)) {
@@ -89,14 +101,18 @@ export function geminiParse(events: Event[]): [string | null, unknown, Usage] {
   let session: string | null = null;
   let last = "";
   let usage: Usage = {};
+  let tools = 0;
   for (const e of events) {
     if (e.type === "init") session = (e.session_id as string) || session;
-    else if (e.type === "tool_use" || e.type === "tool_result") last = "";
+    else if (e.type === "tool_use" || e.type === "tool_result") {
+      last = "";
+      if (e.type === "tool_use") tools++;
+    }
     else if (e.type === "message" && e.role === "assistant") last += String(e.content ?? "");
     else if (e.type === "result") {
       const s = obj(e.stats);
       usage = { input_tokens: num(s.input_tokens), cached_input_tokens: num(s.cached), output_tokens: num(s.output_tokens),
-        cost_usd: null, turns: null };
+        cost_usd: null, turns: tools + 1 };
     }
   }
   return [session, last ? jsonIn(last) : null, usage];

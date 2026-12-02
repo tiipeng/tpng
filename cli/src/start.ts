@@ -6,7 +6,7 @@ import { init } from "./init.js";
 import { neighbours, placement, type Placement } from "./neighbours.js";
 
 /**
- * avs start: a new company from a few plain questions instead of edited files. It asks for the company, the founder, a
+ * tpng start: a new company from a few plain questions instead of edited files. It asks for the company, the founder, a
  * template or an own goal, the budget, how active the team is, the rules it must never break, the AI plan and the team,
  * then writes config/ceo.json, config/GOAL.md, config/instance.json and the founder's files itself. Everything can
  * still be changed later in the Zentrale or in the files.
@@ -247,7 +247,7 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
     ...(at.ports || at.keychain_prefix ? [`Beside ${others.length === 1 ? "another installation" : `${others.length} other installations`} on this Mac: `
       + `services ${at.service_prefix}.*${at.ports ? `, Zentrale on port ${at.ports.hq}` : ""}${at.keychain_prefix ? `, keychain entries ${at.keychain_prefix}…` : ""}`] : []), "",
     "Next:",
-    "  1. avs setup                   sign in your AI plan",
-    "  2. avs check                   see what is still missing (mail, Telegram, website are optional)",
-    "  3. avs services --install      start the company; then avs to talk to your CEO"];
+    "  1. tpng setup                   sign in your AI plan",
+    "  2. tpng check                   see what is still missing (mail, Telegram, website are optional)",
+    "  3. tpng services --install      start the company; then tpng to talk to your CEO"];
 }

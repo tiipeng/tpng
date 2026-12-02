@@ -26,8 +26,8 @@ Clone the state branch and copy its folders back while the services are stopped:
 ```bash
 git clone -b state https://github.com/<account>/<repository>.git /tmp/state
 launchctl bootout gui/$(id -u)/<prefix>.service   # stop the company first
-rsync -a /tmp/state/state/ ~/AVS/company/state/
-rsync -a /tmp/state/config/ ~/AVS/company/config/
+rsync -a /tmp/state/state/ ~/tpng/company/state/
+rsync -a /tmp/state/config/ ~/tpng/company/config/
 ```
 
 After a restore the agents start fresh conversations: remove the field `thread` from `state/ceo.json` and from the

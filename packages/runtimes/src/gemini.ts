@@ -153,7 +153,7 @@ export const gemini: Runtime = {
       return credentials.get("gemini-api") ? [true, "API key"] : [false, credentials.setupHint("gemini-api")];
     }
     const home = runtimeHome(c, "gemini");
-    if (!home) return [false, "no home for agents: avs setup"];
+    if (!home) return [false, "no home for agents: tpng setup"];
     // only whether a sign-in exists, never its content
     const dir = join(home, ".gemini");
     const signedIn = ["oauth_creds.json", "gemini-credentials.json"].some((f) => existsSync(join(dir, f)));

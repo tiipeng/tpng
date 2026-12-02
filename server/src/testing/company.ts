@@ -68,7 +68,7 @@ for (const out of step.outputs || []) {
 setTimeout(() => {
   if ("answer" in step) {
     fs.writeFileSync(args[args.indexOf("-o") + 1], JSON.stringify(step.answer));
-    console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 2 } }));
+    console.log(JSON.stringify({ type: "turn.completed", usage: step.usage || { input_tokens: 10, output_tokens: 2 } }));
   }
   process.exit(step.exit || 0);
 }, (step.sleep || 0) * 1000);

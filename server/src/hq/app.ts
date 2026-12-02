@@ -106,7 +106,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
       }
       const r = signIn(password);
       if (r === "locked") return reply(c, 429, `Too many wrong tries; wait ${lockedMinutes()} minutes.`);
-      if (r === "unset") return reply(c, 403, "No password set yet. In the terminal on this Mac: avs password");
+      if (r === "unset") return reply(c, 403, "No password set yet. In the terminal on this Mac: tpng password");
       if (r === "wrong") return reply(c, 401, "Wrong password.");
       return reply(c, 204, "", "text/plain", {
         "Set-Cookie": `s=${r}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${passwordSettings.sessionDays * 86_400}` });

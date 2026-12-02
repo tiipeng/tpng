@@ -9,10 +9,12 @@ import { ceoFiles, type CeoConfig } from "./settings.js";
  * If conversation_reset changes in config/ceo.json, the conversation starts fresh, because running conversations do not
  * re-read their role. Returns true if that just happened.
  */
-export function newConversation(c: { conversation_reset?: string | null }, st: { thread?: string | null; conversation_mark?: string | null }): boolean {
+export function newConversation(c: { conversation_reset?: string | null },
+  st: { thread?: string | null; conversation_mark?: string | null; tokens_total?: number }): boolean {
   const mark = c.conversation_reset;
   if (!mark || st.conversation_mark === mark) return false;
   delete st.thread;
+  delete st.tokens_total;
   st.conversation_mark = mark;
   return true;
 }

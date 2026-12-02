@@ -87,7 +87,7 @@ describe("addresses in Cloudflare", () => {
       return { success: true };
     };
     expect(await pages.createDns("demo-app", api)).toBe(true);
-    expect(created).toEqual([{ type: "CNAME", name: "demo-app", content: "tunnel.example", proxied: true, comment: "AVS project page" }]);
+    expect(created).toEqual([{ type: "CNAME", name: "demo-app", content: "tunnel.example", proxied: true, comment: "tpng project page" }]);
     dns["club.example.de"] = [{ type: "CNAME", content: "other" }];
     expect(await pages.createDns("club", api)).toBe(true); // an existing entry stays
     expect(created.length).toBe(1);

@@ -50,6 +50,8 @@ export const unitConfig = z.looseObject({
   connections: connections.optional(),
   runtime: runtimeName.optional(),
   model: z.string().nullable().optional(),
+  /** This role's own conversation_tokens (see the CEO's); null or missing: the company's. */
+  conversation_tokens: z.number().nullable().optional(),
   /** Removed by the founder: the role no longer works or appears in the team; its memory stays. */
   retired: z.boolean().optional(),
 });
@@ -70,6 +72,11 @@ export const ceoConfig = z.looseObject({
   runtime: runtimeName.optional(),
   model: z.string().nullable().optional(),
   reasoning: z.string().optional(),
+  /**
+   * How large a conversation may grow, in tokens per model call, before it ends with one more block and the next one
+   * starts fresh; for the CEO and every role without its own value. 0: never; null or missing: the shell's default.
+   */
+  conversation_tokens: z.number().nullable().optional(),
   block_minutes: z.number().optional(),
   wake_up_hours: z.number().optional(),
   runtimes: z.record(z.string(), z.looseObject({

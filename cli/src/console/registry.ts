@@ -1,6 +1,6 @@
 /**
- * The founder's commands, one list for both ways of working: inside the console (`avs`, then /command) and on their
- * own (`avs command ...`). A command gets its words and a context to print to.
+ * The founder's commands, one list for both ways of working: inside the console (`tpng`, then /command) and on their
+ * own (`tpng command ...`). A command gets its words and a context to print to.
  */
 
 export type Group = "Company" | "Your work" | "Settings" | "Tools" | "Info";

@@ -44,6 +44,10 @@ const sharedAgentState = {
   conversation_mark: z.string().nullable().optional(),
   last_report_day: z.string().optional(),
   tokens_total: z.number().optional(),
+  /** Tokens per model call of the block that found the conversation too large; the next block is its last. */
+  conversation_full: z.number().optional(),
+  /** The running block is its conversation's last; the block after it starts fresh. */
+  conversation_last: z.boolean().optional(),
   /** When the agent's last block ended. */
   last_end: iso.optional(),
 };

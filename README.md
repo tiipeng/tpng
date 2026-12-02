@@ -10,8 +10,6 @@ putting the website live, spending money) it acts itself, asks you first or neve
 keeps the cost known. You never approve single work steps. You follow it in the Zentrale (a web app for phone and
 desktop, also as an iPhone app), in a terminal console or on Telegram.
 
-tpng is built on AVS, the shell for a company run by AI agents; the code and its commands still carry that name.
-
 ## Install
 
 macOS with Node.js 22.12 or newer and git:
@@ -39,7 +37,7 @@ again to update. Read it first if you like: [install.sh](install.sh).
   cannot work.
 - **Within limits.** An oversight reads every tool call and stops forbidden ones (secrets, accounts, money beyond the
   budget); mail and posts go out only through the shell, with outreach rules; GOAL.md holds the founder's limits.
-- **Seeing everything.** The Zentrale (phone and desktop, installable) and the `avs` console show the team, every
+- **Seeing everything.** The Zentrale (phone and desktop, installable) and the `tpng` console show the team, every
   person's current work and recent blocks, projects, requests, knowledge, skills, routines, money and the shell.
 
 ## Your own company
@@ -55,12 +53,12 @@ tpng services --install
 tpng                 # the console: type to your CEO, /help for the commands
 ```
 
-From a checkout instead of the installer: `npm install && npm run build`, then `bin/avs` in place of `tpng`.
+From a checkout instead of the installer: `npm install && npm run build`, then `bin/avs` in place of `tpng` (the same command under its code name).
 
 Step by step: [docs/getting-started.md](docs/getting-started.md). `tpng init` copies the invented example unchanged,
 for those who prefer to edit the files.
 
-Optional: a Telegram bot (the founder's chat with the CEO), a mailbox for the company, Postiz (Cloud or your own; `avs setup postiz`) for social posts,
+Optional: a Telegram bot (the founder's chat with the CEO), a mailbox for the company, Postiz (Cloud or your own; `tpng setup postiz`) for social posts,
 Cloudflare for the Zentrale's and the projects' addresses. `tpng check` names what is missing and how to add it.
 
 ## Layout
@@ -69,12 +67,12 @@ Cloudflare for the Zentrale's and the projects' addresses. `tpng check` names wh
 |---|---|
 | `server/` | the company: scheduler, CEO, units, oversight, board, maintenance, the Zentrale's API |
 | `ui/` | the Zentrale (React) |
-| `cli/` | `avs`: the console and its commands, setup, check, services, migration, demo |
+| `cli/` | `tpng`: the console and its commands, setup, check, services, migration, demo |
 | `packages/` | shared schemas, core (paths, config, files), runtimes, Telegram, mail, hosting, social, backup, tools |
-| `example/` | the invented Example Studio; the tests and `avs demo` use it |
+| `example/` | the invented Example Studio; the tests and `tpng demo` use it |
 | `docs/` | [architecture](docs/architecture.md), [backup](docs/backup.md) |
 
-Everything that belongs to one company lives outside the code, in `AVS_HOME` (`config/`, `state/`, `logs/`, `history/`)
+Everything that belongs to one company lives outside the code, in `TPNG_HOME`, default `~/tpng/company` (`config/`, `state/`, `logs/`, `history/`)
 and next to it (memory, knowledge, skills, project data, tools, backups, the founder's files).
 
 ## Development
@@ -85,7 +83,7 @@ npm run check        # typecheck, lint, tests (no language model needed: the tes
 
 The code names no person, domain, account, date or decision of an installation; a test checks it.
 
-`avs publish` brings the checked state into a public repository under the publisher's name: only committed code, only
+`tpng publish` brings the checked state into a public repository under the publisher's name: only committed code, only
 after `npm run check`, as one commit without the private history, and not at all if gitleaks or a list of private words
 finds something. Its settings are in `publish.local.json` next to the code (not checked in):
 `{"repo": "https://github.com/<account>/<name>.git", "author": "Name <address>", "private_words": [...]}`; `--dry-run`

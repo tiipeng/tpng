@@ -31,6 +31,7 @@ import { refreshGoogleAdmin } from "../company/google-admin.js";
 import { refreshObserved } from "../company/observed.js";
 import { openUnitChrome } from "./chrome.js";
 import { reviewDone } from "../buildplan.js";
+import { afterBlock, conversationLimit, lastBlockNote, ownInput } from "../company/conversation.js";
 import { doneCheck } from "../company/done-check.js";
 import { memoryHygiene } from "../company/memory-limits.js";
 
@@ -103,6 +104,8 @@ export async function runBlock(name: string, kind: string, trigger: string): Pro
   switchThread(st, preferred, using);
   if (preferred === DEFAULT_RUNTIME) noteFallback(using !== preferred, preferred, using);
   const thread = st.thread ?? null;
+  const lastNote = lastBlockNote(st, thread);
+  if (lastNote) (st.notes ??= []).push(lastNote);
   const rt = runtimeOf(a);
   const [env, keyNotes] = agentEnv(a);
   keyNotes.push(...holdPaidApps(a));
@@ -198,9 +201,10 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
   const usage = runtimeOf(a).usage(events, runDir);
   const counts = todayCounts(st);
   counts.minutes = (counts.minutes ?? 0) + minutes;
-  const total = usage?.input_tokens ?? 0;
-  counts.tokens = (counts.tokens ?? 0) + Math.max(0, total - (st.tokens_total ?? 0));
-  st.tokens_total = total;
+  const own = ownInput(usage, st.tokens_total);
+  counts.tokens = (counts.tokens ?? 0) + own;
+  st.tokens_total = usage?.input_tokens ?? 0;
+  afterBlock(st, conversationLimit(c, v), own, usage?.turns);
   const note = (st.notes ??= []);
   if (reason === "pause") {
     note.push("Your last block was interrupted because the company was paused.");

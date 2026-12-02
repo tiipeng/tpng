@@ -2,7 +2,7 @@ import { credentials } from "@avs/core";
 import { passwordSettings, setPassword } from "@avs/server/hq/password";
 
 /**
- * avs password: the founder sets the Zentrale's password for this Mac, typed twice and never shown. Only its scrypt
+ * tpng password: the founder sets the Zentrale's password for this Mac, typed twice and never shown. Only its scrypt
  * fingerprint goes into the keychain; every earlier session ends.
  */
 
@@ -11,7 +11,7 @@ export function readHidden(prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const input = process.stdin;
     if (!input.isTTY) {
-      reject(new Error("avs password needs a terminal"));
+      reject(new Error("tpng password needs a terminal"));
       return;
     }
     process.stdout.write(prompt);
