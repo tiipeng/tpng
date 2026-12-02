@@ -14,6 +14,8 @@ interface Page { url: string; title: string; description: string; site: string }
 export interface SetupState {
   setup: true;
   texts?: Texts;
+  ui: string;
+  ui_languages: string[];
   guess: { founder: string; language: string };
   kinds: Kind[];
   stages: Stage[];
@@ -141,6 +143,7 @@ export function Setup({ first }: { first: SetupState }) {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [languageChosen, setLanguageChosen] = useState(false);
   const kind = s.kinds.find((k) => k.value === a.template);
   const stage = s.stages.find((x) => x.value === a.stage);
 
@@ -211,6 +214,13 @@ export function Setup({ first }: { first: SetupState }) {
     go("signin");
   });
   const signIn = () => act(async () => setS(await post<SetupState>("/setup/signin")));
+  // the whole setup switches its language; the team writes in it too, unless the founder chose its language already
+  const switchLanguage = (language: string) => act(async () => {
+    const n = await post<SetupState>("/setup/language", { language });
+    setupTexts(n);
+    setS(n);
+    if (!languageChosen) setA((x) => ({ ...x, language }));
+  });
   const start = () => act(async () => {
     const r = await post<{ zentrale: string }>("/setup/launch");
     location.href = r.zentrale;
@@ -327,7 +337,7 @@ export function Setup({ first }: { first: SetupState }) {
             {ask(t("A little about you"))}
             <label className="sx-row"><span>{t("Your first name")}</span><input className="sx-input small" value={a.founder} onChange={(e) => set("founder")(e.target.value)} /></label>
             <label className="sx-row"><span>{t("The team writes to you in")}</span>
-              <select className="sx-input small" value={a.language} onChange={(e) => set("language")(e.target.value)}>
+              <select className="sx-input small" value={a.language} onChange={(e) => { setLanguageChosen(true); set("language")(e.target.value); }}>
                 {languages.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
               </select>
             </label>
@@ -416,7 +426,14 @@ export function Setup({ first }: { first: SetupState }) {
       <div className="sx-progress" aria-hidden="true"><i style={{ width: `${Math.round(progress * 100)}%` }} /></div>
       <header className="sx-top">
         <span className="brand">tpng</span>
-        {questions.includes(id) && <span className="lbl">{t("{n} of {total}", { n: questions.indexOf(id) + 1, total: questions.length })}</span>}
+        <span className="sx-top-r">
+          {questions.includes(id) && <span className="lbl">{t("{n} of {total}", { n: questions.indexOf(id) + 1, total: questions.length })}</span>}
+          <span className="sx-lang" role="group" aria-label={t("Language")}>
+            {s.ui_languages.map((l) => (
+              <button key={l} className={l === s.ui ? "on" : ""} aria-pressed={l === s.ui} onClick={() => l !== s.ui && void switchLanguage(l)}>{l}</button>
+            ))}
+          </span>
+        </span>
       </header>
       <main className={"sx-main" + (id === "welcome" || id === "launch" ? " solo" : "")}>
         <section className="sx-q" key={id} aria-live="polite">

@@ -13,6 +13,7 @@ describe("the setup in the browser", () => {
       return { setup: true, made: true };
     },
     read: () => ({ title: "A page" }),
+    language: () => ({ setup: true }),
     signIn: () => ({ signing: true }),
     launch: async () => ({ zentrale: "http://127.0.0.1:1/signin" }),
   });

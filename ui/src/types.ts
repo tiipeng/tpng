@@ -160,6 +160,8 @@ export interface Settings extends RuntimeChoice {
   weekly_report_day: number;
   weekly_report_hour: number;
   /** Millions of tokens in seven days; 0 means no cap. */
+  zentrale_language: string;
+  zentrale_languages: string[];
   token_cap_week: number;
   week_tokens: number;
   countries: { code: string; name: string; to: boolean }[];

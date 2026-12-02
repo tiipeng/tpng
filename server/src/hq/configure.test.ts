@@ -114,6 +114,17 @@ describe("the Zentrale's language", () => {
     writeFileSync(join(paths.config, "zentrale-texts.json"), JSON.stringify({ texts: { Add: "Dazu" } }));
     expect(zentraleTexts()?.texts).toMatchObject({ Add: "Dazu", Means: "Mittel" });
   });
+
+  it("is the founder's own choice, apart from the language the team writes in", async () => {
+    t.config({ language: "Deutsch" });
+    expect(await setSwitch({ what: "zentrale_language", value: "English" })).toBe(true);
+    expect(config()).toMatchObject({ language: "Deutsch", zentrale_language: "English" });
+    expect(zentraleTexts()?.texts?.Add).not.toBe("Hinzufügen");
+    expect(settingsView()).toMatchObject({ zentrale_language: "English", zentrale_languages: ["English", "Deutsch"] });
+    expect(await setSwitch({ what: "zentrale_language", value: "Deutsch" })).toBe(true);
+    expect(zentraleTexts()?.texts?.Add).toBe("Hinzufügen");
+    expect(await setSwitch({ what: "zentrale_language", value: "Klingon" })).toBeNull();
+  });
 });
 
 describe("roles", () => {

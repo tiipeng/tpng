@@ -216,7 +216,8 @@ export function zentraleTexts(): { locale?: string; texts?: Record<string, strin
   const own = readJson<{ locale?: string; texts?: Record<string, string> } | null>(join(paths.config, "zentrale-texts.json"), null);
   let language = "";
   try {
-    language = String(config().language ?? "").trim();
+    const c = config();
+    language = String(c.zentrale_language ?? c.language ?? "").trim();
   } catch {
     // without a readable ceo.json only the installation's own words count
   }
@@ -225,8 +226,12 @@ export function zentraleTexts(): { locale?: string; texts?: Record<string, strin
   return { locale: own?.locale ?? shipped.locale, texts: { ...shipped.texts, ...(own?.texts ?? {}) } };
 }
 
+/** The languages the Zentrale and the setup can be shown in: English and every language whose words come with AVS. */
+export const ZENTRALE_LANGUAGES = ["English", "Deutsch"];
+
 /** The words AVS ships for a language as founders name it ("Deutsch", "German"), or null when it stays English. */
 export function shippedTexts(language: string): { locale: string; texts: Record<string, string> } | null {
+  if (/^en(glish)?\b/i.test(language.trim())) return null;
   const hit = SHIPPED.find(([re]) => re.test(language.trim()));
   return hit ? { locale: hit[1], texts: hit[2] } : null;
 }
@@ -680,6 +685,8 @@ export function settingsView(): Record<string, unknown> {
     first_contacts_per_day: s.first_contacts_per_day ?? 10, runtime: c.runtime || DEFAULT_RUNTIME, model: c.model ?? null,
     freedom: Object.fromEntries(ACTIONS.map((k) => [k, freedom(k, c)])), preset: presetOf(c),
     weekly_report: c.weekly_report !== false, weekly_report_day: c.weekly_report_day ?? 1, weekly_report_hour: c.weekly_report_hour ?? 8,
+    zentrale_language: ZENTRALE_LANGUAGES.find((l) => shippedTexts(l)?.locale === zentraleTexts()?.locale) ?? "English",
+    zentrale_languages: ZENTRALE_LANGUAGES,
     token_cap_week: Math.round((tokenCap(c) ?? 0) / 1_000_000), week_tokens: Math.round(weekTokens() / 100_000) / 10,
     runtimes: runtimeList(c), countries: Object.entries(outreach.FIRST_CONTACT_COUNTRIES).map(([code, v]) => ({ code, name: v.split(" (")[0],
       to: code in to })) };

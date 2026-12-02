@@ -228,6 +228,10 @@ export function Means() {
       <Keys />
       <Section title="Settings">
         <div className="list">
+          <Row label={t("Language of the Zentrale")}>
+            <Segmented options={e.zentrale_languages.map((l) => [l, l])} value={e.zentrale_language}
+              put={(w) => put({ what: "zentrale_language", value: w })} />
+          </Row>
           {b.month !== null && <Row label={t("Budget a month")}><Stepper value={b.month} suffix="€" step={10} min={0} max={5000} put={(w) => put({ what: "budget", value: w })} /></Row>}
           <Row label={t("Token cap in seven days")}>
             <Stepper value={e.token_cap_week} suffix={t("million")} zero={t("none")} step={10} min={0} max={5000}

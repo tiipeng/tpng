@@ -64,6 +64,8 @@ export const ceoConfig = z.looseObject({
   founder: z.string(),
   /** The language the team writes to the founder and among itself in. */
   language: z.string().optional(),
+  /** The Zentrale's own language, chosen by the founder; without it the Zentrale follows language. */
+  zentrale_language: z.string().optional(),
   /** The language of what the public reads (website, posts, mails to people outside); default the same as language. */
   public_language: z.string().optional(),
   work_folder: z.string(),

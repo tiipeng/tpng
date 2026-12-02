@@ -81,6 +81,8 @@ export interface StartAnswers {
   stage?: StageName;
   /** The language the team writes to the founder in. */
   language: string;
+  /** The language the Zentrale shows itself in; without it the Zentrale follows language. */
+  zentrale_language?: string;
   /** The language of what customers and the public read; without it the same as language. */
   public_language?: string;
   budget: number;
@@ -184,6 +186,12 @@ export async function askStart(p: Prompter, print: (line: string) => void, guess
   return { company, founder: founder || "Founder", template, what, who, goal, link, price, tried, stage, language, public_language, budget, activity, preset, rules, runtime };
 }
 
+/** What each role does, in one line for the team the setup shows. */
+export const DOES: Record<string, string> = {
+  sales: "finds people who need it and writes to them", marketing: "posts and measures what carries", product: "builds pages and small tools",
+  review: "checks every piece of work before a stranger sees it", finance: "books every expense and watches the budget",
+  ventures: "looks for the next small bet", research: "watches the market and the competition", requirements: "writes down what to build",
+};
 /** A link as typed ("myapp.com") as a web address. */
 export const webAddress = (link: string): string => (/^https?:\/\//i.test(link.trim()) ? link.trim() : `https://${link.trim()}`);
 
@@ -194,11 +202,53 @@ function businessOf(a: StartAnswers): string {
   return lines.length ? `\n## The business, in ${a.founder}'s words\n\n${lines.join("\n")}\n` : "";
 }
 
+/**
+ * The company's handbook to start with: what it is and sells in the founder's words, and who does what in this team.
+ * How the team works together comes from the example, with the founder's name; nothing of the example's product stays.
+ */
+function handbookOf(a: StartAnswers, units: Record<string, Record<string, unknown>>, example: string): string {
+  const together = example.includes("## How we work together") ? example.slice(example.indexOf("## How we work together")) : "";
+  const exampleFounder = /^Example Studio of (\w+)\./m.exec(example)?.[1];
+  const what = a.what.trim().replace(/[.!?]+$/, "");
+  const sells = [what && `${what}${a.who ? ` for ${a.who.trim().replace(/[.!?]+$/, "")}` : ""}.`, a.link && `To see: ${webAddress(a.link)}.`,
+    a.price ? `Price: ${a.price}.` : "Price: not set yet."].filter(Boolean).join(" ");
+  const rows = Object.entries(units).filter(([u, v]) => !u.startsWith("_") && typeof v === "object" && v.active)
+    .map(([u, v]) => `| ${String(v.person ?? u)} (${String(v.title ?? u).toLowerCase()}) | ${DOES[u] ?? ""} |`).join("\n");
+  return `# Company handbook
+
+Everyone reads this at the start of every order. It keeps units from promising different things. The CEO keeps it current; what is not in here is not promised.
+
+## What we are
+
+${a.company} of ${a.founder}. The CEO and the units work on their own, ${a.founder} sets goal and means. ${goalOf(a)}
+
+## What we sell
+
+${sells || "Not written down yet."} The CEO keeps scope, price and limits current here.
+
+## What the product can do today
+
+Not written down yet. Whoever checks the product first writes here what it can do today, with evidence.
+
+## What we must not promise
+
+Anything that is not in this handbook: results, dates, customer successes, prices that are not set.
+
+## Who does what
+
+| Unit | Responsible for |
+| --- | --- |
+| CEO | priorities, decisions, talking to ${a.founder}, handing out mails |
+${rows}
+
+${exampleFounder ? together.replaceAll(exampleFounder, a.founder) : together}`.trimEnd() + "\n";
+}
+
 /** The goal sentence from the answers. */
 export function goalOf(a: StartAnswers): string {
   const next = STAGES[a.stage ?? "launched"].next;
   if (a.template === "own") return (a.goal || "Find the first paying customers.").replace(/\.?$/, ".") + next;
-  const inside = (s: string) => s.replace(/^(A|An|The|My|Our|Some)\b/, (w) => w.toLowerCase());
+  const inside = (s: string) => s.trim().replace(/[.!?]+$/, "").replace(/^(A|An|The|My|Our|Some)\b/, (w) => w.toLowerCase());
   return TEMPLATES[a.template].goal.replace("{what}", inside(a.what) || "a product").replace("{who}", inside(a.who) || "the people who need it") + next;
 }
 
@@ -278,6 +328,7 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
   Object.assign(ceo, {
     studio: a.company, founder: a.founder, product: a.company, ...(a.link ? { product_url: webAddress(a.link) } : {}), language: a.language, public_language: a.public_language || a.language,
     activity: a.activity, runtime: a.runtime, ...(a.preset ? { freedom: { ...PRESETS[a.preset].freedom } } : {}),
+    ...(a.zentrale_language ? { zentrale_language: a.zentrale_language } : {}),
     // each runtime signs in inside the company (tpng setup); without a home Codex would use the founder's own ~/.codex
     runtimes: Object.fromEntries(Object.entries(HOMES).map(([n, home]) => [n, { home, login: "subscription" }])),
     work_folder: work, more_folders: [], test_keys: {},
@@ -300,6 +351,7 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
   write(join(config, "instance.json"), instance);
 
   writeFileSync(join(config, "GOAL.md"), goalFile(a, now));
+  writeFileSync(join(config, "HANDBOOK.md"), handbookOf(a, units, readFileSync(join(config, "HANDBOOK.md"), "utf8")));
 
   const founder = join(root, "founder");
   writeFileSync(join(founder, "FOUNDER.md"), `# ${a.founder}\n\nThe founder of ${a.company}.${a.style ? `\n\nHow I decide: ${a.style}` : ""}\n`);

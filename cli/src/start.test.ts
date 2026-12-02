@@ -8,7 +8,7 @@ import { toPlist } from "./plist.js";
 import { launchd } from "./services.js";
 import { askStart, goalOf, startCompany, type StartAnswers } from "./start.js";
 import { scriptedPrompter } from "./prompt.js";
-import { launch, makeCompany, readPage } from "./wizard.js";
+import { chooseLanguage, launch, makeCompany, readPage } from "./wizard.js";
 import { ceoFiles } from "@avs/server/agents/ceo/settings";
 
 // A newcomer answers a few questions and gets a working company, without editing a single file.
@@ -140,7 +140,8 @@ describe("avs start", () => {
     makeCompany({ company: "Sample Bakery", template: "shop", what: "sourdough bread", preset: "careful", runtime: "codex", budget: 50,
       language: "Deutsch" });
     expect(json(join(home, "config", "ceo.json"))).toMatchObject({ studio: "Sample Bakery", activity: "calm", language: "Deutsch",
-      public_language: "Deutsch", runtime: "codex", freedom: { spend: "never" } });
+      public_language: "Deutsch", runtime: "codex", freedom: { spend: "never" }, zentrale_language: "English" });
+    expect(() => chooseLanguage({ language: "Klingon" })).toThrow("This language is not available yet.");
     expect(readFileSync(join(home, "config", "GOAL.md"), "utf8")).toContain("Sell sourdough bread online");
     expect(() => makeCompany({ company: "Again" })).toThrow("There is a company here already.");
     await expect(launch(async () => undefined)).rejects.toThrow("Sign in first.");
@@ -155,6 +156,12 @@ describe("avs start", () => {
     expect(goal).toContain("- Price: 12 € a month");
     expect(goal).toContain("- Tried so far: two posts, no sale yet");
     expect(json(join(home, "config", "ceo.json"))).toMatchObject({ product: answers.company, product_url: "https://sample-invoices.example" });
+    // the handbook every unit reads names this business and this team, nothing of the invented example
+    const handbook = readFileSync(join(home, "config", "HANDBOOK.md"), "utf8");
+    expect(handbook).toContain(`${answers.company} of ${answers.founder}.`);
+    expect(handbook).toContain("an invoicing app for freelance designers. To see: https://sample-invoices.example. Price: 12 € a month.");
+    expect(handbook).toContain("## How we work together");
+    expect(handbook).not.toMatch(/Example Studio|invoice helper|studio\.example|Robin/);
   });
 
   it("the setup reads the product's page for what the team will find there", async () => {

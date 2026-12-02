@@ -668,4 +668,7 @@ export const de: Record<string, string> = {
   "There is a company here already.": "Hier gibt es schon eine Firma.",
   "Sign in first.": "Melde dich zuerst an.",
   "From your page": "Von deiner Seite",
+  "Language": "Sprache",
+  "Language of the Zentrale": "Sprache der Zentrale",
+  "This language is not available yet.": "Diese Sprache gibt es noch nicht.",
 };

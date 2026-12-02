@@ -21,7 +21,7 @@ import { home, label, resolveUnit, saveUnit, settings as unitSettingsOf, unitNow
 import { allowedFolder } from "./intake.js";
 import { short } from "./text.js";
 import { ACTIVITY, isActivity } from "../agents/company/activity.js";
-import { BUDGET, goalText, LIMIT_LINE, limitsSection, raw } from "./views.js";
+import { BUDGET, goalText, LIMIT_LINE, limitsSection, raw, ZENTRALE_LANGUAGES } from "./views.js";
 
 /**
  * The founder's switches and texts from the Zentrale: always one field or one passage, the rest of a file stays
@@ -183,6 +183,9 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
       forInformation(`The founder chose the preset "${value}". Activity ${p.activity}; `
         + ACTIONS.map((k) => `${ACTION_NAMES[k].toLowerCase()}: ${levels[p.freedom[k]]}`).join("; ") + ".");
     }
+  } else if (what === "zentrale_language" && typeof value === "string" && ZENTRALE_LANGUAGES.includes(value)) {
+    // only the founder's view changes; the team keeps writing in its own language
+    if (addField(cfg, ["zentrale_language"], value)) keepConfigHistory(`Founder in the Zentrale: Zentrale in ${value}`);
   } else if (what === "weekly_report" && typeof value === "boolean") {
     if (addField(cfg, ["weekly_report"], value)) keepConfigHistory(`Founder in the Zentrale: weekly report ${value ? "on" : "off"}`);
   } else if ((what === "weekly_report_day" && number(value, 0, 6)) || (what === "weekly_report_hour" && number(value, 0, 23))) {

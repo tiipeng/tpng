@@ -8,11 +8,11 @@ import { config } from "@avs/server";
 import { PRESETS } from "@avs/server/agents/company/freedom";
 import { hqKey, hqSettings } from "@avs/server/hq/auth";
 import { serveSetup } from "@avs/server/hq/setup";
-import { shippedTexts } from "@avs/server/hq/views";
+import { shippedTexts, ZENTRALE_LANGUAGES } from "@avs/server/hq/views";
 import { HOMES, saveRuntime } from "./runtimes.js";
 import { differences, installService } from "./services.js";
 import {
-  BUDGETS, CUSTOMERS_OWN, goalOf, guessStart, LANGUAGES, PRESET_CHOICES, RUNTIME_LABELS, STAGES, startCompany, TEMPLATES, webAddress,
+  BUDGETS, CUSTOMERS_OWN, DOES, goalOf, guessStart, LANGUAGES, PRESET_CHOICES, RUNTIME_LABELS, STAGES, startCompany, TEMPLATES, webAddress,
   type StageName, type StartAnswers, type StartGuesses, type TemplateName,
 } from "./start.js";
 
@@ -23,12 +23,6 @@ import {
 
 type Runtime = keyof typeof RUNTIME_LABELS;
 
-/** What each role does, in one line for the team the setup shows. */
-const DOES: Record<string, string> = {
-  sales: "finds people who need it and writes to them", marketing: "posts and measures what carries", product: "builds pages and small tools",
-  review: "checks every piece of work before a stranger sees it", finance: "books every expense and watches the budget",
-  ventures: "looks for the next small bet", research: "watches the market and the competition", requirements: "writes down what to build",
-};
 /** The measured numbers in plain words. */
 const METRICS: Record<string, string> = {
   waitlist_signups: "people on the waiting list", qualified_conversations: "real conversations with customers",
@@ -45,7 +39,8 @@ function people(): Record<string, { person: string; title: string }> {
 
 /** One setup run: what it made and the sign-in running right now. */
 const run: { guess: StartGuesses; made: { goal: string } | null; login: ChildProcess | null; url: string | null;
-  error: string | null; started: boolean; page: Page | null } = { guess: {}, made: null, login: null, url: null, error: null, started: false, page: null };
+  error: string | null; started: boolean; page: Page | null; ui: string } = { guess: {}, made: null, login: null, url: null, error: null,
+  started: false, page: null, ui: "English" };
 
 /** What the product's own page says about it. */
 export interface Page { url: string; title: string; description: string; site: string }
@@ -73,8 +68,9 @@ export function setupState(): Record<string, unknown> {
     .map((u) => `${u.person ?? ""} (${u.title ?? ""})`) : [];
   return {
     setup: true,
-    texts: shippedTexts(run.guess.language ?? "") ?? undefined,
-    guess: { founder: run.guess.founder ?? "", language: run.guess.language && LANGUAGES.includes(run.guess.language) ? run.guess.language : "English" },
+    // the setup starts in English; the founder switches its language, and the Zentrale takes the same
+    texts: shippedTexts(run.ui) ?? undefined, ui: run.ui, ui_languages: ZENTRALE_LANGUAGES,
+    guess: { founder: run.guess.founder ?? "", language: run.ui },
     kinds: (Object.keys(TEMPLATES) as TemplateName[]).map((value) => {
       const t = TEMPLATES[value];
       const who = people();
@@ -98,6 +94,13 @@ export function setupState(): Record<string, unknown> {
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
 
+/** The language the setup and later the Zentrale show themselves in. */
+export function chooseLanguage(body: unknown): void {
+  const language = text((body as { language?: unknown } | null)?.language);
+  if (!ZENTRALE_LANGUAGES.includes(language)) throw new Error("This language is not available yet.");
+  run.ui = language;
+}
+
 /** The company from the page's answers, made like tpng start makes it. */
 export function makeCompany(body: unknown): void {
   if (companyExists()) throw new Error("There is a company here already.");
@@ -112,7 +115,7 @@ export function makeCompany(body: unknown): void {
     link: text(a.link) || undefined, price: text(a.price) || undefined, tried: text(a.tried) || undefined,
     goal: template === "own" ? text(a.goal) : undefined, stage: pick(a.stage, Object.keys(STAGES) as StageName[], "launched"),
     language, public_language: text(a.public_language) || language, budget: Math.max(0, Number(a.budget) || 0),
-    activity: PRESETS[preset].activity as StartAnswers["activity"], preset, rules: text(a.never) ? [text(a.never)] : [],
+    activity: PRESETS[preset].activity as StartAnswers["activity"], preset, rules: text(a.never) ? [text(a.never)] : [], zentrale_language: run.ui,
     runtime: pick(a.runtime, Object.keys(RUNTIME_LABELS) as Runtime[], "codex"),
   };
   const lines = startCompany(paths.home, answers);
@@ -196,7 +199,7 @@ export async function launch(wait = (ms: number) => new Promise((r) => setTimeou
 
 /** Runs the setup in the browser until the company's Zentrale has taken over or Ctrl+C stops it. */
 export function runSetup(print: (line: string) => void): Promise<number> {
-  Object.assign(run, { guess: guessStart(), made: null, login: null, url: null, error: null, started: false, page: null });
+  Object.assign(run, { guess: guessStart(), made: null, login: null, url: null, error: null, started: false, page: null, ui: "English" });
   const key = randomBytes(24).toString("base64url");
   return new Promise((resolve) => {
     let finished = false;
@@ -214,6 +217,10 @@ export function runSetup(print: (line: string) => void): Promise<number> {
         return setupState();
       },
       read: (body) => readPage(text((body as { link?: unknown } | null)?.link)),
+      language: (body) => {
+        chooseLanguage(body);
+        return setupState();
+      },
       signIn: () => {
         startSignIn();
         return setupState();

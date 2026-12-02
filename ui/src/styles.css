@@ -438,6 +438,10 @@ button{transition:background-color .14s var(--ease),color .14s var(--ease)}
 .sx-progress{position:fixed;top:0;left:0;right:0;height:3px;z-index:9}
 .sx-progress i{display:block;height:100%;background:var(--blue);transition:width .6s var(--ease)}
 .sx-top{display:flex;justify-content:space-between;align-items:center;padding:22px 32px;max-width:1180px;margin:0 auto}
+.sx-top-r{display:flex;align-items:center;gap:16px}
+.sx-lang{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--fill)}
+.sx-lang button{padding:4px 12px;border-radius:999px;font-size:13px;color:var(--mut)}
+.sx-lang button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .sx-main{max-width:1180px;margin:0 auto;padding:4vh 32px 80px;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:64px;align-items:start}
 .sx-main.solo{grid-template-columns:minmax(0,680px);justify-content:center;padding-top:14vh}
 .sx-q{display:flex;flex-direction:column;gap:18px;min-width:0;animation:sxin .45s var(--ease) both}
