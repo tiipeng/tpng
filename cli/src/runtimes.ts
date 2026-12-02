@@ -99,7 +99,8 @@ export async function checkRuntimes(runSmoke: boolean, print: (line: string) => 
   let ok = true;
   for (const [name, rt] of Object.entries(RUNTIMES) as [RuntimeName, (typeof RUNTIMES)[RuntimeName]][]) {
     const [ready, why] = rt.ready(c);
-    print(`${rt.title.padEnd(12)} login ${(ready ? "ok" : "missing").padEnd(8)} ${why}${used.has(name) ? "  (in use)" : ""}`);
+    if (!ready && !used.has(name)) continue; // an AI the company does not use and that is not signed in says nothing
+    print(`${rt.title.padEnd(12)} login ${(ready ? "ok" : "missing").padEnd(8)} ${ready ? why : "sign in: tpng setup"}${used.has(name) ? "  (in use)" : ""}`);
     if (used.has(name) && !ready) ok = false;
     if (ready && runSmoke && (used.has(name) || c.runtimes?.[name]?.home)) {
       const started = Date.now();

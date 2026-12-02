@@ -224,6 +224,8 @@ export interface Situation {
   now: string;
   studio: string;
   paused: boolean;
+  /** No AI is signed in for the team yet: nothing starts until tpng setup. */
+  signed_out?: boolean;
   numbers: { reached: number; replies: number; payments: number; turnover: string };
   /** The Zentrale's words in the installation's language, if it has them. */
   texts?: { locale?: string; texts?: Record<string, string> } | null;

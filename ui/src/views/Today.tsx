@@ -330,7 +330,8 @@ export function Office() {
   const a = !resting && orders.length ? orders[tick % orders.length] : null;
   const goal = a ? people.findIndex((p) => p.id === a.to) : -1;
   const pos = (i: number) => (((2 * i + 1) / (2 * people.length)) * 100).toFixed(2) + "%";
-  const caption = L.paused ? t("Paused, everyone is asleep")
+  const caption = L.signed_out ? t("No AI is signed in for the team yet. In the terminal: tpng setup")
+    : L.paused ? t("Paused, everyone is asleep")
     : resting ? t("The company is resting. New mail wakes the CEO.") : working(people.filter((p) => p.working).length);
   return (
     <section id="office" className={"office" + (resting ? " night" : "")} aria-label={t("The office")}>

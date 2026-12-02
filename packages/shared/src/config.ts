@@ -146,6 +146,8 @@ export const instanceConfig = z.looseObject({
   }).optional(),
   telegram_chat: z.string().optional(),
   hq_url: z.string().optional(),
+  /** The maintenance service, in which Codex repairs the shell's own code; only for whoever develops the shell. */
+  maintenance: z.boolean().optional(),
   /** platform → profile (or name) of the company's own account in Postiz; other connected accounts are never used. */
   postiz_accounts: stringMap.optional(),
   /**

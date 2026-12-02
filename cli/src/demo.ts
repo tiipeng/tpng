@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isoLocal, paths } from "@avs/core";
@@ -26,6 +26,11 @@ export function makeDemoCompany(root: string): string {
   const home = join(root, "company");
   cpSync(join(paths.code, "example", "config"), join(home, "config"), { recursive: true });
   cpSync(join(paths.code, "example", "founder"), join(root, "founder"), { recursive: true });
+  // the example's deadlines are fixed dates; in the demo they lie ahead, as in a company that just started
+  const ceoFile = join(home, "config", "ceo.json");
+  const ceo = JSON.parse(readFileSync(ceoFile, "utf8")) as { deadlines?: { until: string }[] };
+  (ceo.deadlines ?? []).forEach((d, i) => { d.until = isoLocal(new Date(Date.now() + (6 + 10 * i) * 86_400_000)).slice(0, 10); });
+  writeFileSync(ceoFile, JSON.stringify(ceo, null, 1) + "\n");
   const state = join(home, "state");
   mkdirSync(join(home, "logs"), { recursive: true });
   mkdirSync(join(home, "history"), { recursive: true });

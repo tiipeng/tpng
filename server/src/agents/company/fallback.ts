@@ -32,6 +32,23 @@ export function usableRuntime(c: Partial<CeoConfig>, preferred: string, quotaSto
   return other ? RUNTIMES[other] : null;
 }
 
+/** The last answer of noneSignedIn and when it was found (tests reset it). */
+export const signIn = { checkedAt: 0, none: false };
+
+/**
+ * A company whose runtimes have their own homes (set up by tpng start) and none of them signed in yet: nothing can
+ * work, so nothing starts, instead of blocks that fail one after another. Said once in the log; checked once a minute.
+ */
+export function noneSignedIn(c: Partial<CeoConfig>): boolean {
+  if (!c.runtimes || !Object.keys(c.runtimes).length) return false;
+  if (Date.now() - signIn.checkedAt < 60_000) return signIn.none;
+  signIn.checkedAt = Date.now();
+  const before = signIn.none;
+  signIn.none = !(Object.keys(RUNTIMES) as Name[]).some((n) => RUNTIMES[n].ready(c)[0]);
+  if (signIn.none && !before) log("No AI is signed in for the team yet; nothing starts until the founder runs tpng setup.");
+  return signIn.none;
+}
+
 /** Swaps the conversation when the runtime changes: every runtime keeps its own thread. */
 export function switchThread(st: { thread?: string | null; threads?: Record<string, string | null>; runtime_used?: string },
   preferred: string, runtime: string): void {

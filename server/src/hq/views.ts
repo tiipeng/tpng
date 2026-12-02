@@ -33,7 +33,7 @@ import { forSale, projectStatuses } from "../agents/company/products.js";
 import { blocksSince, companyStart, founderNeeded } from "../agents/company/scoreboard.js";
 import { allSales as sales } from "../agents/company/gumroad.js";
 import { allRequests } from "../agents/company/requests.js";
-import { fallbackView } from "../agents/company/fallback.js";
+import { fallbackView, noneSignedIn } from "../agents/company/fallback.js";
 import { allRoutines } from "../agents/company/routines.js";
 import { skillsView } from "../agents/company/skills.js";
 import { activity } from "../agents/company/activity.js";
@@ -634,8 +634,9 @@ export function postsView(n = 6, length = 280): Record<string, unknown>[] {
 /** One point per service: is it running, and how did its last run end (read only, launchctl list). */
 export const servicesView = {
   list(): Record<string, unknown>[] {
-    return Object.entries(SERVICES).map(([name, d]) => {
+    return Object.entries(SERVICES).flatMap(([name, d]) => {
       const r = spawnSync("launchctl", ["list", serviceLabel(name)], { encoding: "utf8" });
+      if (r.status && d.wanted && !d.wanted()) return []; // not needed here and not installed
       // the watch writes its log only when it had to act; its memory file shows every round
       const log = name === "watch" ? join(paths.state, "liveness.json") : join(paths.logs, d.log);
       const last = existsSync(log) ? isoLocal(statSync(log).mtime) : null;
@@ -650,7 +651,7 @@ export const servicesView = {
         ok = !status || status[1] === "0";
         text = ok ? (last ? "last " + dayTime(last) : "not run yet") : "last run failed";
       }
-      return { name: d.title, ok, text };
+      return [{ name: d.title, ok, text }];
     }).concat([signOfLife()]);
   },
 };
@@ -687,6 +688,7 @@ export function situation(): Record<string, unknown> {
   const lastCeo = [...chat].reverse().find((m) => m.source === "ceo");
   return {
     now: isoLocal(unitNow(), "minutes"), studio: config().studio ?? "", paused: existsSync(join(paths.state, "PAUSE")),
+    signed_out: noneSignedIn(config()),
     numbers: { reached: (z.person ?? 0) + (z.public ?? 0), replies: z.reply ?? 0, payments: metrics.paying_customers?.value ?? 0,
       turnover: monthTurnover() },
     history: history(), for_you: forYou(), replies: replies(), board: board(),

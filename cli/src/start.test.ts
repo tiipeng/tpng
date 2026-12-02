@@ -116,6 +116,15 @@ describe("avs start", () => {
     expect(goalOf(a)).toBe("Build and sell a product for the people who need it.");
   });
 
+  it("every AI signs in inside the company, never with the founder's own sign-in, and the goal reads as a sentence", () => {
+    const home = join(root, "company");
+    const a = { ...answers, template: "saas" as const, what: "An app to plan shifts", who: "small clinics" };
+    startCompany(home, a, new Date(2031, 0, 1));
+    expect(json(join(home, "config", "ceo.json")).runtimes).toEqual({ codex: { home: "agent/codex", login: "subscription" },
+      claude: { home: "agent/claude", login: "subscription" }, gemini: { home: "agent/gemini", login: "subscription" } });
+    expect(goalOf(a)).toBe("Build and sell an app to plan shifts for small clinics.");
+  });
+
   it("a business that already sells measures new customers", () => {
     const home = join(root, "company");
     startCompany(home, { ...answers, stage: "selling" }, new Date(2031, 0, 1));

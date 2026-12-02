@@ -166,7 +166,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
 
   app.get("/signin", (c) => {
     const t = c.req.query("t") ?? "";
-    if (!same(t, hqKey.key())) return reply(c, 403, "The link is not valid. Send /zentrale to the bot.");
+    if (!same(t, hqKey.key())) return reply(c, 403, "The link is not valid. On this Mac: tpng zentrale; or send /zentrale to your bot.");
     const secure = c.req.header("X-Forwarded-Proto") === "https" ? "; Secure" : "";
     return reply(c, 303, "", "text/plain; charset=utf-8", { Location: "/",
       "Set-Cookie": `z=${tokenMark(hqKey.key())}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7776000${secure}` });
@@ -186,7 +186,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
     if (options.tailnet) return reply(c, 401, "Not signed in: on this Mac with the password, otherwise only on your own devices in Tailscale.");
     // the app from the home screen has its own cookies: the founder pastes the link there
     if (c.req.path === "/") return reply(c, 401, SIGN_IN, "text/html; charset=utf-8");
-    return reply(c, 401, "Not signed in. Send /zentrale to the bot.");
+    return reply(c, 401, "Not signed in. On this Mac: tpng zentrale; or send /zentrale to your bot.");
   });
   app.get("/", (c) => {
     const page = join(hqPage.folder, "index.html");

@@ -3,7 +3,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { instance, paths } from "@avs/core";
+import { instance, paths, SERVICES, wantedServices } from "@avs/core";
 import { RUNTIMES } from "@avs/runtimes";
 import { ceoConfig } from "@avs/shared";
 import { ceoFiles } from "@avs/server/agents/ceo/settings";
@@ -16,7 +16,7 @@ import { passwordStore } from "@avs/server/hq/password";
 import { Conflict, migrate, UNIT_KEYS, where } from "./migrate.js";
 import { parsePlist, toPlist } from "./plist.js";
 import { checkRuntimes, roles, saveRuntime, smoke } from "./runtimes.js";
-import { differences, installService, launchd, service, stopOldServices } from "./services.js";
+import { differences, installService, launchd, removeServices, service, stopOldServices } from "./services.js";
 
 describe("avs check, setup and smoke run", () => {
   let t: TestCompany;
@@ -37,7 +37,7 @@ describe("avs check, setup and smoke run", () => {
     RUNTIMES.codex.ready = () => [true, "signed_in"];
     const out: string[] = [];
     expect(await checkRuntimes(false, (l) => out.push(l))).toBe(false);
-    expect(out.join("\n")).toContain("Claude Code  login missing  no token  (in use)");
+    expect(out.join("\n")).toContain("Claude Code  login missing  sign in: tpng setup  (in use)");
   });
 
   it("the smoke run proves writes inside only and internet", async () => {
@@ -93,6 +93,17 @@ describe("the services", () => {
     expect(service("maintenance").StartInterval).toBe(900);
   });
 
+  it("a new company gets only the services it needs; maintenance and the outside services come with their configuration", () => {
+    const before = instance.values;
+    onTestFinished(() => {
+      instance.values = before;
+    });
+    instance.values = { ...before, domain: "", hq_url: "", maintenance: undefined, hq_tunnel: undefined } as typeof before;
+    expect(wantedServices()).toEqual(["service", "backup", "watch", "hq"]);
+    instance.values = { ...before, domain: "example.invalid", hq_url: "https://hq.example.invalid", maintenance: true };
+    expect(wantedServices()).toEqual(Object.keys(SERVICES));
+  });
+
   it("the check names differences without touching anything", () => {
     expect(differences("maintenance")).toEqual(["not installed"]);
     const target = service("maintenance");
@@ -131,6 +142,33 @@ describe("the services", () => {
     expect(calls).toEqual([]);
     writeFileSync(file, toPlist(service("watch")));
     expect(installService("watch")).toBe(instance.servicePrefix + ".watch installed");
+  });
+
+  it("a running service is installed again once launchd has let the old one go", () => {
+    let refusals = 2;
+    const waits: number[] = [];
+    launchd.run = (args) => (args[0] === "bootstrap" && refusals-- > 0 ? { status: 5, stderr: "Bootstrap failed: 5: Input/output error" }
+      : { status: 0, stderr: "" });
+    launchd.pause = (ms) => void waits.push(ms);
+    const logs = paths.logs;
+    Object.assign(paths, { logs: join(tmp, "logs") });
+    onTestFinished(() => void Object.assign(paths, { logs }));
+    expect(installService("watch")).toBe(instance.servicePrefix + ".watch installed");
+    expect(waits).toHaveLength(2);
+  });
+
+  it("the company's services can be removed; their files go to the archive, another company's stay", () => {
+    const calls: string[][] = [];
+    launchd.run = (args) => {
+      calls.push(args);
+      return { status: args[0] === "list" ? 1 : 0, stderr: "" };
+    };
+    writeFileSync(join(tmp, instance.servicePrefix + ".service.plist"), toPlist(service("service")));
+    const theirs = join(tmp, instance.servicePrefix + ".watch.plist");
+    writeFileSync(theirs, toPlist({ ...service("watch"), EnvironmentVariables: { AVS_HOME: "/elsewhere/company" } }));
+    expect(removeServices(join(tmp, "archive"))).toEqual([instance.servicePrefix + ".service stopped and removed"]);
+    expect(existsSync(join(tmp, "archive", instance.servicePrefix + ".service.plist"))).toBe(true);
+    expect(existsSync(theirs)).toBe(true);
   });
 
   it("the old services stop and their files go to the archive", () => {

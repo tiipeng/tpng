@@ -1,12 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_FOLDERS, folder, KNOWN, LEGACY_NAMES, credentials, paths, serviceLabel, SERVICES } from "@avs/core";
-import { which } from "@avs/runtimes";
+import { DEFAULT_FOLDERS, folder, KNOWN, LEGACY_NAMES, credentials, paths, serviceLabel, SERVICES, wantedServices } from "@avs/core";
+import { RUNTIMES, which } from "@avs/runtimes";
+import { config } from "@avs/server";
+import type { RuntimeName } from "@avs/shared";
 import { differences, loaded, plistPath, searchPath } from "./services.js";
 
 /**
- * Is this machine set up for the installation: tools, Codex login, folders, credentials, services. Reads no secret:
+ * Is this machine set up for the installation: tools, the AI's sign-in for the team, folders, credentials, services. Reads no secret:
  * for a credential it only asks whether the keychain entry exists.
  */
 
@@ -32,15 +34,21 @@ export const machine = {
     const exists = (n: string) => spawnSync("security", ["find-generic-password", "-a", "avs", "-s", credentials.entry(n)]).status === 0;
     return exists(name) || (name in LEGACY_NAMES && exists(LEGACY_NAMES[name]));
   },
-  codexSignedIn(): boolean {
-    return spawnSync(which("codex", searchPath()), ["login", "status"], { env: { ...process.env, PATH: searchPath() } }).status === 0;
+  /** Is the company's own sign-in there (its agent home or key), never the founder's personal one. [ready, why] */
+  signedIn(runtime: RuntimeName): [boolean, string] {
+    return RUNTIMES[runtime].ready(config());
   },
 };
 
 const isDir = (p: string) => existsSync(p) && statSync(p).isDirectory();
 
-/** [missing points, report]. */
-export function checkMachine(): [number, string] {
+/** Means a company adds when it wants them, by what they are for; the keys behind each and where to set them: --all. */
+const LATER: [string, string[]][] = [["Telegram, to talk to the CEO from your phone", ["telegram-bot"]],
+  ["a mailbox for the company", ["resend", "gmail"]], ["a website", ["cloudflare-pages", "cloudflare-zone"]],
+  ["social media posts", ["postiz"]], ["sales the company sees itself", ["stripe-read", "gumroad"]]];
+
+/** [missing points, report]. Short by default: what is needed, then what can come later; all shows every key and folder. */
+export function checkMachine(all = false): [number, string] {
   const lines: string[] = [];
   let missing = 0;
   let later = 0;
@@ -50,22 +58,47 @@ export function checkMachine(): [number, string] {
     if (!ok && optional) later++;
     lines.push((ok ? "ok      " : optional ? "later   " : "MISSING ") + text + (ok || !todo ? "" : "\n      → " + todo));
   };
-  const runtime = chosenRuntime();
+  const runtime = chosenRuntime() as RuntimeName;
   const tools = [...TOOLS.filter((t) => t !== "codex"), runtime];
-  for (const t of tools) line(which(t, searchPath()) !== t, `tool ${t}`, "install it (for example with Homebrew)", LATER_TOOLS.has(t));
-  if (runtime === "codex" && which("codex", searchPath()) !== "codex") line(machine.codexSignedIn(), "Codex signed in", "codex login");
-  for (const name of Object.keys(DEFAULT_FOLDERS)) line(isDir(folder(name)), `folder ${name} (${folder(name)})`, "tpng folders");
-  for (const [name, what] of Object.entries(KNOWN)) {
-    line(machine.hasCredential(name), `credential ${what}`, credentials.setupHint(name).split("Set up: ").at(-1), true);
+  const found = tools.filter((t) => which(t, searchPath()) !== t);
+  if (all) for (const t of tools) line(found.includes(t), `tool ${t}`, "install it (for example with Homebrew)", LATER_TOOLS.has(t));
+  else {
+    line(true, `tools: ${found.join(", ")}`);
+    for (const t of tools.filter((x) => !found.includes(x))) line(false, `tool ${t}`, "install it (for example with Homebrew)", LATER_TOOLS.has(t));
   }
-  for (const name of Object.keys(SERVICES)) {
-    const label = serviceLabel(name);
-    const d = differences(name);
-    line(!d.length, `service ${label} set up`, "tpng services --install");
-    if (!d.length) lines.push("      " + (loaded(label) ? "running" : `unloaded (launchctl bootstrap gui/$(id -u) ${plistPath(label)})`));
+  if (found.includes(runtime)) {
+    line(machine.signedIn(runtime)[0], `${RUNTIMES[runtime].title} signed in for the team`, "tpng setup");
   }
-  lines.push("\n" + (missing ? `${missing} points missing.` : "Everything needed is set up.")
-    + (later ? ` ${later} optional means can come later (mail, Telegram, website, payments).` : ""));
+  const folders = Object.keys(DEFAULT_FOLDERS);
+  if (all) for (const name of folders) line(isDir(folder(name)), `folder ${name} (${folder(name)})`, "tpng folders");
+  else {
+    const absent = folders.filter((name) => !isDir(folder(name)));
+    line(!absent.length, absent.length ? `folders ${absent.join(", ")}` : `folders (${folders.length})`, "tpng folders");
+  }
+  if (all) {
+    for (const [name, what] of Object.entries(KNOWN)) {
+      line(machine.hasCredential(name), `credential ${what}`, credentials.setupHint(name).split("Set up: ").at(-1), true);
+    }
+  } else {
+    const absent = LATER.filter(([, keys]) => !keys.some((k) => machine.hasCredential(k))).map(([what]) => what);
+    if (absent.length) {
+      later += absent.length;
+      lines.push(`later   ${absent.join("; ")}\n      → tpng check --all shows the key behind each and how to add it`);
+    }
+  }
+  const services = all ? Object.keys(SERVICES) : wantedServices();
+  const unset = services.filter((name) => differences(name).length);
+  if (unset.length === services.length && !all) line(false, "the company is not started yet", "tpng services --install");
+  else {
+    for (const name of services) {
+      const label = serviceLabel(name);
+      const d = differences(name);
+      line(!d.length, `service ${label} set up`, "tpng services --install");
+      if (!d.length) lines.push("      " + (loaded(label) ? "running" : `unloaded (launchctl bootstrap gui/$(id -u) ${plistPath(label)})`));
+    }
+  }
+  lines.push("\n" + (missing ? `${missing} ${missing === 1 ? "point" : "points"} missing.` : "Everything needed is set up.")
+    + (later ? ` ${later} optional means can come later.` : ""));
   return [missing, lines.join("\n")];
 }
 

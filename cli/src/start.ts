@@ -6,6 +6,7 @@ import { init } from "./init.js";
 import { PRESETS } from "@avs/server/agents/company/freedom";
 import { neighbours, placement, type Placement } from "./neighbours.js";
 import type { Prompter } from "./prompt.js";
+import { HOMES } from "./runtimes.js";
 
 /**
  * tpng start: a new company from a few plain questions instead of edited files. It asks for the company, the founder, a
@@ -161,7 +162,8 @@ export async function askStart(p: Prompter, print: (line: string) => void, guess
 export function goalOf(a: StartAnswers): string {
   const next = STAGES[a.stage ?? "launched"].next;
   if (a.template === "own") return (a.goal || "Find the first paying customers.").replace(/\.?$/, ".") + next;
-  return TEMPLATES[a.template].goal.replace("{what}", a.what || "a product").replace("{who}", a.who || "the people who need it") + next;
+  const inside = (s: string) => s.replace(/^(A|An|The|My|Our|Some)\b/, (w) => w.toLowerCase());
+  return TEMPLATES[a.template].goal.replace("{what}", inside(a.what) || "a product").replace("{who}", inside(a.who) || "the people who need it") + next;
 }
 
 /** The deadlines of the first weeks: [what, until (YYYY-MM-DD), metric]. */
@@ -240,6 +242,8 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
   Object.assign(ceo, {
     studio: a.company, founder: a.founder, product: "", language: a.language, public_language: a.public_language || a.language,
     activity: a.activity, runtime: a.runtime, ...(a.preset ? { freedom: { ...PRESETS[a.preset].freedom } } : {}),
+    // each runtime signs in inside the company (tpng setup); without a home Codex would use the founder's own ~/.codex
+    runtimes: Object.fromEntries(Object.entries(HOMES).map(([n, home]) => [n, { home, login: "subscription" }])),
     work_folder: work, more_folders: [], test_keys: {},
     // none of the founder's own accounts until they connect one: all=true would hand over every connection of their Codex
     connections: { _note: "all=true: the same connections as in the founder's own Codex or Claude Code.", all: false, apps: {}, mcp: [], plugins: [] },
@@ -283,5 +287,5 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
     "Next:",
     "  1. tpng setup                   sign in your AI plan",
     "  2. tpng check                   see what is still missing (mail, Telegram, website are optional)",
-    "  3. tpng services --install      start the company; then tpng to talk to your CEO"];
+    "  3. tpng services --install      start the company; then tpng to talk to your CEO, tpng zentrale to see it"];
 }

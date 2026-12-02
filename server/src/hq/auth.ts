@@ -53,8 +53,8 @@ export const SIGN_IN = `<!doctype html><html lang="en"><head><meta charset="utf-
 font:15px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}form{width:min(360px,calc(100% - 32px));display:flex;flex-direction:column;
 gap:12px}h1{font-size:28px;margin:0}p{margin:0;color:#6E6E73}input{font:inherit;font-size:16px;padding:12px 14px;border:0;border-radius:12px;
 background:#fff}button{font:inherit;font-weight:600;padding:12px;border:0;border-radius:12px;background:#0071E3;color:#fff}</style></head>
-<body><form id="f"><h1>Zentrale</h1><p>Send /zentrale to the bot and open the link. In the app from the home screen: copy
-the link and paste it here.</p><label for="l" style="position:absolute;left:-9999px">Sign-in link</label>
+<body><form id="f"><h1>Zentrale</h1><p>On this Mac: run <b>tpng zentrale</b> in the terminal. With Telegram: send /zentrale
+to your bot and open the link. In the app from the home screen: copy the link and paste it here.</p><label for="l" style="position:absolute;left:-9999px">Sign-in link</label>
 <input id="l" placeholder="Paste sign-in link" autocomplete="off"><button>Sign in</button></form><script>
 document.getElementById('f').onsubmit=function(e){e.preventDefault();var v=document.getElementById('l').value.trim(),m=v.match(/[?&]t=([^&#\\s]+)/);
 location.href='/signin?t='+encodeURIComponent(m?decodeURIComponent(m[1]):v);};</script></body></html>`;

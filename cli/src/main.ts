@@ -2,11 +2,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { folder, instance, paths, SERVICES, serviceLabel } from "@avs/core";
+import { folder, instance, paths, SERVICES, serviceLabel, wantedServices } from "@avs/core";
 import { checkMachine, createFolders } from "./machine.js";
 import { Conflict, folderNow, loadOldInstance, migrate, oldPublicMentions, where } from "./migrate.js";
 import { checkRuntimes } from "./runtimes.js";
-import { differences, installService, loaded, oldServices, stopOldServices } from "./services.js";
+import { differences, installService, loaded, oldServices, removeServices, stopOldServices } from "./services.js";
 import { setup } from "./setup.js";
 import { setupPostiz } from "./postiz.js";
 import { publishPublic, publishSettings } from "./publish.js";
@@ -31,10 +31,11 @@ const HELP = `tpng: work with your company and set up its installation (the comp
   tpng browser-handoff       open the shared browser profile for a manual step, then close it
   tpng setup                 log in the agents' runtimes and choose a runtime and model per role
   tpng setup postiz          connect Postiz (Cloud or on this Mac) for social media and choose the company's accounts
-  tpng check [--no-run]      tools, folders, credentials, services and logins; a short real run per runtime in use
+  tpng check [--no-run] [--all]  what is set up and what is missing; a short real run of the AI (--all: every key and folder)
   tpng services              what differs between this code's services and the installed ones
   tpng services --install [name ...]
                              writes the services to ~/Library/LaunchAgents and (re)loads them
+  tpng services --remove     stops the company's services and archives their launchd files (start again: --install)
   tpng services --stop-old   stops the services of the Python shell and archives their launchd files
   tpng restart               the service restarts with the built code as soon as no block runs
   tpng folders               creates missing folders
@@ -113,8 +114,8 @@ export async function main(args: string[], print: (line: string) => void = conso
       print("Start it later with tpng services --install; then tpng to talk to your CEO.");
       return 0;
     }
-    for (const name of Object.keys(SERVICES)) print(installService(name));
-    print("\nThe company runs. Talk to your CEO: tpng. Follow it in the Zentrale: tpng password sets its password.");
+    for (const name of wantedServices()) print(installService(name));
+    print("\nThe company runs. Talk to your CEO: tpng. Open the Zentrale: tpng zentrale.");
     return 0;
   }
   if (cmd === "demo") return runDemo(print, Number(rest[0]) || 8799);
@@ -149,13 +150,18 @@ export async function main(args: string[], print: (line: string) => void = conso
   }
   if (cmd === "check") {
     if (macOnly()) return 1;
-    const [missing, text] = checkMachine();
+    const [missing, text] = checkMachine(rest.includes("--all"));
     print(text + "\n");
     const ok = await checkRuntimes(!rest.includes("--no-run"), print);
     return missing || !ok ? 1 : 0;
   }
   if (cmd === "services") {
     if (macOnly()) return 1;
+    if (rest.includes("--remove")) {
+      const out = removeServices(join(folderNow("archive"), "services"));
+      print(out.length ? out.join("\n") : "No service of this company is installed.");
+      return 0;
+    }
     if (rest.includes("--stop-old")) {
       const out = stopOldServices(join(folderNow("archive"), "services"));
       print(out.length ? out.join("\n") : "No old service is installed.");
@@ -167,7 +173,7 @@ export async function main(args: string[], print: (line: string) => void = conso
       print(`Unknown service: ${unknown.join(", ")}. Known: ${Object.keys(SERVICES).join(", ")}`);
       return 2;
     }
-    for (const name of names.length ? names : Object.keys(SERVICES)) {
+    for (const name of names.length ? names : wantedServices()) {
       if (rest.includes("--install")) print(installService(name));
       else {
         const d = differences(name);

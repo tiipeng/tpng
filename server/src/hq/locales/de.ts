@@ -398,6 +398,7 @@ export const de: Record<string, string> = {
   "The CEO assesses it first; then you decide with Run.": "Der CEO schätzt es zuerst ein; dann entscheidest du mit „Umsetzen“.",
   "The CEO is writing …": "Der CEO schreibt …",
   "The company is resting. New mail wakes the CEO.": "Die Firma ruht. Neue Mail weckt den CEO.",
+  "No AI is signed in for the team yet. In the terminal: tpng setup": "Für das Team ist noch keine KI angemeldet. Im Terminal: tpng setup",
   "The company's accounts": "Die Konten der Firma",
   "The founder's accounts": "Die Konten des Founders",
   "The founder's preferences": "Was der Founder möchte",

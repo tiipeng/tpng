@@ -18,6 +18,8 @@ import {
 } from "@avs/server/hq/views";
 import { lastBeat } from "@avs/server/oversight/liveness";
 import { fallbackView } from "@avs/server/agents/company/fallback";
+import { hqKey, hqLinkText, hqSettings } from "@avs/server/hq/auth";
+import { hqAccess } from "@avs/server/hq/tailnet";
 import { routineLines } from "@avs/server/agents/company/routines";
 import { skillsView } from "@avs/server/agents/company/skills";
 import { checkMachine } from "../machine.js";
@@ -71,7 +73,9 @@ async function switched(ctx: Ctx, data: Row, text: string): Promise<number> {
 
 define({ name: "status", group: "Company", usage: "status", help: "running or paused, team, for you, ideas, for sale, shell", run(_a, ctx) {
   const s = S();
-  ctx.print(`${s.studio || "Company"}: ${s.paused ? "PAUSED" : "running"} · as of ${str(s.now).slice(11, 16)}`);
+  const shell = s.shell as { name: string; ok: boolean; text: string }[];
+  const started = !shell.some((d) => d.name === SERVICES.service.title && d.text === "not set up");
+  ctx.print(`${s.studio || "Company"}: ${s.paused ? "PAUSED" : started ? "running" : "not started yet (tpng services --install)"} · as of ${str(s.now).slice(11, 16)}`);
   const n = s.numbers as Record<string, number | string>;
   ctx.print(`Today: ${n.reached} reached, ${n.replies} replies, ${n.payments} paying customers · this month ${n.turnover}`);
   const k = quota();
@@ -91,7 +95,7 @@ define({ name: "status", group: "Company", usage: "status", help: "running or pa
   const sale = s.for_sale as { name: string }[];
   if (sale.length) ctx.print(`For sale: ${sale.map((p) => p.name).join(", ")}`);
   if ((s.requests as unknown[]).length) ctx.print(`Open requests between units: ${(s.requests as unknown[]).length} (/requests)`);
-  const bad = (s.shell as { name: string; ok: boolean; text: string }[]).filter((d) => !d.ok);
+  const bad = shell.filter((d) => !d.ok);
   ctx.print(`Shell: ${bad.length ? bad.map((d) => `${d.name} ${d.text}`).join(", ") : "all fine"}`);
   return 0;
 } });
@@ -587,6 +591,18 @@ define({ name: "doctor", group: "Info", usage: "doctor", help: "checks tools, fo
   return missing || !ok ? 1 : 0;
 } });
 
+define({ name: "zentrale", group: "Info", usage: "zentrale", help: "opens the Zentrale in this Mac's browser, signed in", run(_a, ctx) {
+  if (hqAccess() === "tailscale") {
+    ctx.print(hqLinkText());
+    return 0;
+  }
+  // the sign-in link of this installation, only to the browser of this Mac; it is never printed unless it cannot open
+  const url = `http://127.0.0.1:${hqSettings.port}/signin?t=${encodeURIComponent(hqKey.key())}`;
+  if (spawnSync("open", [url]).status === 0) ctx.print("The Zentrale opens in your browser, signed in on this Mac.");
+  else ctx.print(`Open this link in a browser on this Mac (it signs you in; don't pass it on):\n${url}`);
+  return 0;
+} });
+
 define({ name: "version", group: "Info", usage: "version", help: "the version of tpng", run(_a, ctx) {
   const r = spawnSync("git", ["-C", paths.code, "log", "-1", "--format=%h %cd %s", "--date=format:%Y-%m-%d %H:%M"], { encoding: "utf8" });
   ctx.print(`tpng ${r.stdout.trim() || "(no git)"} · code in ${paths.code} · company in ${paths.home}`);
@@ -602,6 +618,7 @@ export const ACTIVE_NOW = (): string => {
   const s = S();
   const working = (s.team as { name: string; working: boolean }[]).filter((p) => p.working).map((p) => p.name);
   const k = quota();
-  return `${s.paused ? "paused" : "running"} · ${working.length ? working.join(", ") + " working" : "nobody working"} · quota ${Math.round(k.percent)} %`;
+  const started = !(s.shell as { name: string; text: string }[]).some((d) => d.name === SERVICES.service.title && d.text === "not set up");
+  return `${s.paused ? "paused" : started ? "running" : "not started"} · ${working.length ? working.join(", ") + " working" : "nobody working"} · quota ${Math.round(k.percent)} %`;
 };
 

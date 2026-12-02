@@ -22,6 +22,10 @@ export const launchd = {
   },
   /** Node for the services: the one running this command. */
   node: process.execPath,
+  /** Waits that long (tests make it instant). */
+  pause(ms: number): void {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  },
 };
 
 export const searchPath = (): string =>
@@ -93,7 +97,12 @@ export function installService(name: string): string {
   mkdirSync(paths.logs, { recursive: true });
   writeFileSync(plistPath(label), toPlist(service(name)));
   launchd.run(["bootout", `${domain()}/${label}`]);
-  const r = launchd.run(["bootstrap", domain(), plistPath(label)]);
+  // bootout returns before the old process has ended; until then launchd refuses the new one (error 5)
+  let r = launchd.run(["bootstrap", domain(), plistPath(label)]);
+  for (let i = 0; r.status !== 0 && i < 20; i++) {
+    launchd.pause(500);
+    r = launchd.run(["bootstrap", domain(), plistPath(label)]);
+  }
   return r.status === 0 ? `${label} installed` : `${label}: ${r.stderr}`;
 }
 
@@ -102,6 +111,24 @@ export const loaded = (label: string): boolean => launchd.run(["list", label]).s
 /** The old services that are still loaded or installed on this machine. */
 export const oldServices = (): string[] =>
   OLD_SERVICES.filter((n) => existsSync(plistPath(`${instance.servicePrefix}.${n}`)) || loaded(`${instance.servicePrefix}.${n}`));
+
+/** Stops this installation's services and moves their launchd files into the archive folder (nothing is deleted). */
+export function removeServices(archive: string): string[] {
+  const out: string[] = [];
+  for (const name of Object.keys(SERVICES)) {
+    const label = serviceLabel(name);
+    if (!existsSync(plistPath(label)) && !loaded(label)) continue;
+    // a launchd file under this label that runs another company stays where it is
+    if (otherCompany(label)) continue;
+    launchd.run(["bootout", `${domain()}/${label}`]);
+    if (existsSync(plistPath(label))) {
+      mkdirSync(archive, { recursive: true });
+      renameSync(plistPath(label), join(archive, label + ".plist"));
+    }
+    out.push(`${label} stopped and removed`);
+  }
+  return out;
+}
 
 /** Stops the old services and moves their launchd files into the archive folder (nothing is deleted). */
 export function stopOldServices(archive: string): string[] {

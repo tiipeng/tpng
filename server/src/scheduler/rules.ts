@@ -8,7 +8,7 @@ import { dueEntries, pipeline } from "../agents/sales.js";
 import { mailboxAccess, mailboxOwner } from "../agents/units/accesses.js";
 import { wakeDue } from "../agents/company/activity.js";
 import { forSale } from "../agents/company/products.js";
-import { usableRuntime } from "../agents/company/fallback.js";
+import { noneSignedIn, usableRuntime } from "../agents/company/fallback.js";
 import { dueRoutine } from "../agents/company/routines.js";
 import { freeForOwnWork, weeklyGoal } from "../agents/units/goals.js";
 import { readInbox } from "../agents/units/messages.js";
@@ -63,6 +63,11 @@ export function nightRest(c: { night_rest?: boolean; night_rest_from?: number; n
 
 function ceo_off(): RuleResult {
   return ceoActive() ? null : HALT;
+}
+
+/** No AI signed in for the team yet: no block at all. */
+function ceo_signed_out(): RuleResult {
+  return noneSignedIn(config()) ? HALT : null;
 }
 
 function ceo_founder(): RuleResult {
@@ -151,7 +156,7 @@ function ceo_wake_up(st: CeoState): RuleResult {
   return null;
 }
 
-export const CEO: Rule<[CeoState]>[] = [ceo_off, ceo_founder, ceo_blocked, ceo_call, ceo_conduct, ceo_on_call, ceo_mail, ceo_quota, ceo_tokens, ceo_night,
+export const CEO: Rule<[CeoState]>[] = [ceo_off, ceo_signed_out, ceo_founder, ceo_blocked, ceo_call, ceo_conduct, ceo_on_call, ceo_mail, ceo_quota, ceo_tokens, ceo_night,
   ceo_post, ceo_continue, ceo_wake_up];
 
 // Units
@@ -161,6 +166,10 @@ function u_off(_name: string, v: Unit): RuleResult {
 }
 
 /** Sales works only while a product is for sale (accepted by requirements). */
+function u_signed_out(): RuleResult {
+  return noneSignedIn(config()) ? HALT : null;
+}
+
 function u_nothing_to_sell(_name: string, v: Unit): RuleResult {
   return v.pipeline && !Object.keys(forSale()).length ? HALT : null;
 }
@@ -291,5 +300,5 @@ function u_wake_up(_name: string, v: Unit, st: UnitState): RuleResult {
   return null;
 }
 
-export const UNIT: Rule<[string, Unit, UnitState]>[] = [u_off, u_nothing_to_sell, u_blocked, u_tokens, u_quota, u_daily_limit, u_order, u_message, u_mailbox,
+export const UNIT: Rule<[string, Unit, UnitState]>[] = [u_off, u_signed_out, u_nothing_to_sell, u_blocked, u_tokens, u_quota, u_daily_limit, u_order, u_message, u_mailbox,
   u_routine, u_night, u_without_order, u_reserve, u_continue, u_due, u_wake_up];

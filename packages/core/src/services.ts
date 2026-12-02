@@ -21,6 +21,8 @@ export interface ServiceDefinition {
   log: string;
   scheduler: Scheduler;
   env?: Record<string, string>;
+  /** Whether this installation needs the service; without it, always. The others are installed only by name. */
+  wanted?: () => boolean;
   /** Shown in the Zentrale. */
   title: string;
 }
@@ -31,7 +33,9 @@ const keepAlive: Scheduler = { RunAtLoad: true, KeepAlive: true, ThrottleInterva
 export const SERVICES: Record<string, ServiceDefinition> = {
   service: { script: "server/dist/bin/service.js", log: "service.log", scheduler: keepAlive, env: { AVS_CEO: "1", AVS_MAIL: "1" },
     title: "Company" },
-  maintenance: { script: "server/dist/bin/maintenance.js", log: "maintenance.log", scheduler: { StartInterval: 900 }, title: "Maintenance" },
+  /** Codex repairs the shell's own code: only for whoever develops it (maintenance: true in instance.json), never a user's copy. */
+  maintenance: { script: "server/dist/bin/maintenance.js", log: "maintenance.log", scheduler: { StartInterval: 900 }, title: "Maintenance",
+    wanted: () => (instance.values as { maintenance?: boolean }).maintenance === true },
   backup: { script: "server/dist/bin/backup.js", log: "backup.log", scheduler: { StartCalendarInterval: { Hour: 5, Minute: 30 } },
     title: "Backup" },
   /** The sign-of-life watch, without AI: restarts a hanging service, reports failing blocks and a quiet company. */
@@ -41,7 +45,7 @@ export const SERVICES: Record<string, ServiceDefinition> = {
   /** Every project's page and server under its own address, through the Zentrale's tunnel. */
   "project-pages": { script: "server/dist/bin/project-pages.js", get args(): string[] {
     return [String(instance.port("project_pages"))];
-  }, log: "project-pages.log", scheduler: keepAlive, title: "Project pages" },
+  }, log: "project-pages.log", scheduler: keepAlive, title: "Project pages", wanted: () => Boolean(instance.values.domain) },
   /**
    * The Zentrale's way outside: its own Cloudflare tunnel. Its configuration file is outside the code; instance.json may
    * name it (hq_tunnel.config).
@@ -52,8 +56,12 @@ export const SERVICES: Record<string, ServiceDefinition> = {
       return [findProgram("cloudflared"), "tunnel", "--no-autoupdate", "--config", resolvePath(config), "run"];
     },
     log: "hq-tunnel.log", scheduler: keepAlive, title: "Outside access",
+    wanted: () => Boolean(instance.values.hq_url || (instance.values as { hq_tunnel?: { config?: string } }).hq_tunnel?.config),
   },
 };
+
+/** The services this installation needs: the company, its watch, backup and Zentrale, and the rest once it is configured. */
+export const wantedServices = (): string[] => Object.entries(SERVICES).filter(([, d]) => !d.wanted || d.wanted()).map(([n]) => n);
 
 /** A program in the usual places of a Mac, or its bare name. */
 export function findProgram(name: string): string {
