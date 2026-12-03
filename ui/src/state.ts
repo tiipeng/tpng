@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { CeoFile, OpenedFile, Situation, UnitFile } from "./types.js";
 
-export type View = "home" | "ceo" | "team" | "work" | "money" | "settings";
+export type View = "home" | "ceo" | "team" | "flow" | "work" | "money" | "settings";
 
 /** A form that is open: the reply to a request for the founder, or a text the founder changes. */
 export type Sheet =
@@ -57,7 +57,7 @@ export function useUi(): Ui {
   return ui;
 }
 
-export const VIEWS: View[] = ["home", "ceo", "team", "work", "money", "settings"];
+export const VIEWS: View[] = ["home", "ceo", "team", "flow", "work", "money", "settings"];
 /** The views' earlier names, so old links and bookmarks still land. */
 const EARLIER: Record<string, View> = { today: "home", means: "settings", usage: "money" };
 export const viewOf = (hash: string): View => {

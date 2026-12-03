@@ -3,7 +3,7 @@ import { extname, join, normalize, sep } from "node:path";
 import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
-import { hqPage, MIME, reply } from "./app.js";
+import { fromPage, hqPage, MIME, reply } from "./app.js";
 import { same, tokenMark } from "./auth.js";
 
 /** What the setup does; tpng brings it, because the company is made by the same code as tpng start. */
@@ -56,7 +56,7 @@ export function setupApp(key: string, steps: SetupSteps): Hono {
     return reply(c, 200, readFileSync(path), MIME[extname(path)] ?? "application/octet-stream");
   });
   app.get("/setup/state", (c) => answer(c, () => steps.state()));
-  app.post("*", async (c, next) => (c.req.header("X-HQ") === "1" ? next() : reply(c, 401)));
+  app.post("*", async (c, next) => (fromPage(c) ? next() : reply(c, 401)));
   app.post("/setup/company", async (c) => {
     const body = await c.req.json().catch(() => null);
     return answer(c, () => steps.company(body));

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isoLocal, paths } from "@avs/core";
@@ -21,6 +21,27 @@ const json = (path: string, value: unknown) => {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, JSON.stringify(value, null, 2));
 };
+
+/** The folder name of a block that began that many minutes ago. */
+const blockId = (minutesAgo: number) => isoLocal(new Date(Date.now() - minutesAgo * 60_000)).slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+
+/** An invented block in the logs, as Flow shows it: its occasion, a few steps and, once it ended, its outcome. */
+function demoBlock(home: string, who: string, startAgo: number, minutes: number | null, trigger: string, said: string[], files: string[] = []): string {
+  const id = blockId(startAgo);
+  const dir = join(home, "logs", who, id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "prompt.md"), `# Block\n\nTrigger: ${trigger}\n`);
+  const items = [...said.map((text) => ({ type: "agent_message", text })), { type: "command_execution", exit_code: 0, status: "completed" },
+    ...(files.length ? [{ type: "file_change", changes: files.map((path) => ({ path, kind: "update" })) }] : [])];
+  writeFileSync(join(dir, "events.jsonl"), items.map((item) => JSON.stringify({ type: "item.completed", item })).join("\n") + "\n");
+  if (minutes !== null) {
+    const out = join(dir, "outcome.json");
+    writeFileSync(out, JSON.stringify({ reply: true, usage: { input_tokens: 900_000, cached_input_tokens: 620_000, output_tokens: 9_000, turns: 14 } }));
+    const end = new Date(Date.now() - (startAgo - minutes) * 60_000);
+    utimesSync(out, end, end);
+  }
+  return id;
+}
 
 /** Writes the example company with invented activity into root/company; returns AVS_HOME. */
 export function makeDemoCompany(root: string): string {
@@ -60,7 +81,17 @@ export function makeDemoCompany(root: string): string {
   json(join(state, "ideas.json"), { "receipt-reader": { title: "Receipt reader", idea: "Small shops photograph receipts; the tool books them.",
     who_pays: "Shops without an accountant, 9 € a month", smallest_test: "A landing page with a waiting list", source: "ventures", time: ago(60),
     status: "new", ceo_note: "Fits what we build; test the waiting list first." } });
-  json(join(state, "units", "product.json"), { block: { id: "demo", pid: 0, start: ago(20) }, order_open: true });
+  // a morning of blocks for Flow: who worked when, who works now, and when the next ones come
+  demoBlock(home, "ceo", 200, 11, "Wake-up call. Weekly planning.", ["I set this week's goals and gave Ben and Lena their orders."]);
+  demoBlock(home, "sales", 170, 47, "New order from the CEO (ORDER.md).", ["I wrote to seven bakeries; two want a demo."]);
+  demoBlock(home, "marketing", 140, 25, "Wake-up call. No open order: work on your weekly goal on your own.", ["Three post drafts for the week."]);
+  demoBlock(home, "product", 160, 102, "New order from the CEO (ORDER.md).", ["I build the reminders story by story.", "Tests pass; milestone 2 goes to review."],
+    [join(project, "src", "reminders.ts"), join(project, "test", "reminders.test.ts")]);
+  demoBlock(home, "ventures", 90, 35, "Wake-up call. No open order: work on your weekly goal on your own.", ["An idea for you: a receipt reader."]);
+  const running = demoBlock(home, "product", 20, null, "Request r1 from Sales (Lena).", ["Lena asked for a real reminder mail in the demo."]);
+  json(join(state, "units", "product.json"), { block: { id: running, pid: 0, start: ago(20) }, order_open: true });
+  json(join(state, "units", "sales.json"), { next_due: isoLocal(new Date(Date.now() + 50 * 60_000)) });
+  json(join(state, "ceo.json"), { next_due: isoLocal(new Date(Date.now() + 140 * 60_000)) });
   json(join(state, "units", "product_order.json"), { text: "Finish the reminders of the invoice helper.\n\nDone when: a reminder mail goes out.",
     since: ago(180), source: "ceo" });
   jsonl(join(state, "units", "sales_results.jsonl"), [{ time: ago(15), what: "Two demos booked with bakeries", evidence: "mail ids 41, 42" }]);

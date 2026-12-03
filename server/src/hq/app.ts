@@ -13,6 +13,7 @@ import { hqKey, MANIFEST, same, SERVICE_WORKER, SIGN_IN, tokenMark } from "./aut
 import { done, newProject, newRole, renamePerson, retireRole, setDeadline, setLimit, setSwitch, setText, setWeeklyGoalByFounder, toCeo } from "./edits.js";
 import { keyLines, keyProjects, storeKey } from "./keys.js";
 import { usageView } from "./usage.js";
+import { flowBlock, flowView } from "./flow.js";
 import { confirmWaitlist, joinWaitlist, waitlistConfig } from "./waitlist.js";
 import { hqFiles, IMAGE, postImage, publicNumbers, publicTeam, readFile, roleFile, situation, runsView, thread, welcomeSeen } from "./views.js";
 import { socialView } from "../agents/company/social.js";
@@ -79,6 +80,10 @@ export const hqRemote = {
 };
 const remote = (c: Context) => hqRemote.of(c);
 
+/** A change from HQ's own page: it sets this header, which a foreign page cannot without asking first. A page opened
+ * before HQ got its name still sends the earlier header until it is reloaded. */
+export const fromPage = (c: Context): boolean => c.req.header("X-HQ") === "1" || c.req.header("X-Zentrale") === "1";
+
 /**
  * HQ. With { tailnet: true } it is the app on the Tailscale address: Tailscale says who asks. With { lan: true }
  * it is the app on this Mac's address in the local network, where every device signs in with the password. Otherwise it is
@@ -97,7 +102,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
 
   if (options.tailnet || options.lan) {
     app.post("/login", async (c) => {
-      if (!byPassword(c) || c.req.header("X-HQ") !== "1") return reply(c, 403);
+      if (!byPassword(c) || !fromPage(c)) return reply(c, 403);
       let password: string;
       try {
         password = String(((await c.req.json()) as { password?: unknown }).password ?? "");
@@ -200,6 +205,11 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
     const a = roleFile(c.req.param("who"));
     return a ? reply(c, 200, JSON.stringify(a), "application/json") : reply(c, 404);
   });
+  app.get("/flow", (c) => reply(c, 200, JSON.stringify(flowView(c.req.query("day"))), "application/json"));
+  app.get("/flow/:who/:id", (c) => {
+    const b = flowBlock(c.req.param("who"), c.req.param("id"));
+    return b ? reply(c, 200, JSON.stringify(b), "application/json") : reply(c, 404);
+  });
   app.get("/runs/:who", (c) => {
     const r = runsView(c.req.param("who"));
     return r ? reply(c, 200, JSON.stringify(r), "application/json") : reply(c, 404);
@@ -232,7 +242,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
 
   app.post("*", async (c) => {
     // a foreign form cannot set this header without asking first (protection against requests from foreign pages)
-    if (!signedIn(c) || c.req.header("X-HQ") !== "1") return reply(c, 401);
+    if (!signedIn(c) || !fromPage(c)) return reply(c, 401);
     const path = c.req.path;
     const limit = path === "/done" ? Math.floor((IMAGE_BYTES * 4) / 3) + 20000 : path === "/text" ? 80000 : 20000;
     const body = await c.req.text();

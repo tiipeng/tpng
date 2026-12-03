@@ -87,3 +87,13 @@ export async function usageOf<T>(days: number): Promise<T | null> {
   const r = await fetch("/usage?days=" + days, { cache: "no-store" });
   return r.ok ? ((await r.json()) as T) : null;
 }
+
+export async function flowOf<T>(day?: string): Promise<T | null> {
+  const r = await fetch("/flow" + (day ? "?day=" + encodeURIComponent(day) : ""), { cache: "no-store" });
+  return r.ok ? ((await r.json()) as T) : null;
+}
+
+export async function blockOf<T>(who: string, id: string): Promise<T | null> {
+  const r = await fetch("/flow/" + encodeURIComponent(who) + "/" + encodeURIComponent(id), { cache: "no-store" });
+  return r.ok ? ((await r.json()) as T) : null;
+}

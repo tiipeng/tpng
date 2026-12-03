@@ -4,12 +4,13 @@ import { Avatar } from "../parts.js";
 import { useUi, type View } from "../state.js";
 
 // The first opening of HQ: the CEO's own message, the team with a sentence from the CEO for each, then a short
-// tour of the six views, each shown behind the card while it is explained.
+// tour of the seven views, each shown behind the card while it is explained.
 
 const TOUR: [View, string, string][] = [
   ["home", "Home", "What matters today: your CEO's word on the day, what needs you, the goal, and the team at work. Start here every day."],
   ["ceo", "CEO", "Talk to your CEO like in a chat. The CEO plans, hands out the work and answers you."],
   ["team", "Team", "Everyone on your team: what they do now and did today. Open a person to rename them, change their picture or how they write."],
+  ["flow", "Flow", "How the team works: everyone's blocks through the day, when the next one comes, who hands what to whom and who waits for whom."],
   ["work", "Work", "What the team builds and sells, how far each project is, and the ideas waiting for your yes."],
   ["money", "Money", "Budget, AI and sales at a glance, and who uses how much AI, so the cost never surprises you."],
   ["settings", "Settings", "What the team may do on its own, the AI, the rhythm, keys and limits. Only you change this."],

@@ -10,6 +10,7 @@ import type { Run, RuntimeChoice } from "./types.js";
 export const ICONS = {
   home: "M3.5 10.5L12 3.5l8.5 7M5.5 9.5V20h13V9.5M10 20v-5.5h4V20",
   work: "M12 3.5l8.5 4.7L12 13 3.5 8.2zM3.5 12.8L12 17.6l8.5-4.8",
+  flow: "M5 4a2 2 0 1 0 0 4a2 2 0 0 0 0-4M19 16a2 2 0 1 0 0 4a2 2 0 0 0 0-4M7 6h4a3 3 0 0 1 3 3v6a3 3 0 0 0 3 3M3 18h7",
   money: "M3.5 6.5h17v12h-17zM3.5 10.5h17M15.5 15h2.5",
   settings: "M4 7h9M17 7h3M15 5a2 2 0 1 0 0 4a2 2 0 0 0 0-4M4 17h3M11 17h9M9 15a2 2 0 1 0 0 4a2 2 0 0 0 0-4",
   search: "M10.5 4.5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M15 15l5 5",

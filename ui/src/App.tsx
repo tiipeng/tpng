@@ -8,6 +8,7 @@ import { readable } from "./text.js";
 import type { CeoFile, OpenedFile, Situation, UnitFile } from "./types.js";
 import { Ceo } from "./views/Ceo.js";
 import { needsYou } from "./views/Decisions.js";
+import { Flow } from "./views/Flow.js";
 import { Home } from "./views/Home.js";
 import { Money } from "./views/Money.js";
 import { Settings } from "./views/Settings.js";
@@ -15,11 +16,11 @@ import { Team } from "./views/Team.js";
 import { Welcome } from "./views/Welcome.js";
 import { Work } from "./views/Work.js";
 
-// HQ: six views in a sidebar (Home and the CEO for the founder, then the company), refreshed every 30 seconds. On a
+// HQ: seven views in a sidebar (Home and the CEO for the founder, then the company), refreshed every 30 seconds. On a
 // phone the sidebar becomes a tab bar. ⌘K opens a search over views and people that can also write to the CEO.
 
-export const TITLES: Record<View, string> = { home: "Home", ceo: "CEO", team: "Team", work: "Work", money: "Money", settings: "Settings" };
-const SCREENS: Record<View, () => React.JSX.Element> = { home: Home, ceo: Ceo, team: Team, work: Work, money: Money, settings: Settings };
+export const TITLES: Record<View, string> = { home: "Home", ceo: "CEO", team: "Team", flow: "Flow", work: "Work", money: "Money", settings: "Settings" };
+const SCREENS: Record<View, () => React.JSX.Element> = { home: Home, ceo: Ceo, team: Team, flow: Flow, work: Work, money: Money, settings: Settings };
 const REFRESH_MS = 30_000;
 const OFFICE_MS = 3400;
 
@@ -68,6 +69,7 @@ function Sidebar({ ui, ask }: { ui: Ui; ask: () => void }) {
         <NavLink id="ceo" view={view} go={go} />
         <span className="navlabel">{t("Company")}</span>
         <NavLink id="team" view={view} go={go} extra={working > 0 && <span className="navlive"><i />{working}</span>} />
+        <NavLink id="flow" view={view} go={go} extra={L.next_block && <span className="navnext" title={t("Next block: {name}", { name: L.next_block.name })}>{L.next_block.at}</span>} />
         <NavLink id="work" view={view} go={go} />
         <NavLink id="money" view={view} go={go} />
       </nav>
@@ -87,7 +89,7 @@ function Sidebar({ ui, ask }: { ui: Ui; ask: () => void }) {
   );
 }
 
-const TABS: View[] = ["home", "ceo", "team", "work", "money"];
+const TABS: View[] = ["home", "ceo", "team", "flow", "work", "money"];
 
 function TabBar({ ui }: { ui: Ui }) {
   const needs = needsYou(ui.situation);

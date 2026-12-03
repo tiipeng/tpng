@@ -233,6 +233,8 @@ export interface Situation {
   studio: string;
   /** The founder's first name. */
   founder?: string;
+  /** Who works next today and when. */
+  next_block?: { name: string; at: string } | null;
   paused: boolean;
   /** No AI is signed in for the team yet: nothing starts until tpng setup. */
   signed_out?: boolean;

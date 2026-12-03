@@ -38,6 +38,7 @@ import { allRoutines } from "../agents/company/routines.js";
 import { skillsView } from "../agents/company/skills.js";
 import { activity } from "../agents/company/activity.js";
 import { projectFolders } from "./intake.js";
+import { nextBlock } from "./flow.js";
 import { brief, dayTime, firstSentence, jsonlTail, LINK, long, short } from "./text.js";
 
 /** What HQ shows: read only, from the same files the agents and the bot use. */
@@ -727,7 +728,7 @@ export function situation(): Record<string, unknown> {
     source: m.source === "ceo" ? "ceo" : "you", t: (m.time ?? "").slice(11, 16), day: (m.time ?? "").slice(0, 10), text: long(m.text) }));
   const lastCeo = [...chat].reverse().find((m) => m.source === "ceo");
   return {
-    now: isoLocal(unitNow(), "minutes"), studio: config().studio ?? "", founder: config().founder ?? "", paused: existsSync(join(paths.state, "PAUSE")),
+    now: isoLocal(unitNow(), "minutes"), studio: config().studio ?? "", founder: config().founder ?? "", next_block: nextBlock(), paused: existsSync(join(paths.state, "PAUSE")),
     signed_out: noneSignedIn(config()),
     welcome: welcomeView(),
     numbers: { reached: (z.person ?? 0) + (z.public ?? 0), replies: z.reply ?? 0, payments: metrics.paying_customers?.value ?? 0,
