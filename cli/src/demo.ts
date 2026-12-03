@@ -4,12 +4,13 @@ import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, u
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isoLocal, paths } from "@avs/core";
+import { checkSkill } from "@avs/server/agents/company/skills";
 import { PICTURES } from "./start.js";
 
 /**
  * tpng demo: HQ with the invented Example Studio, for showing AVS without an installation. It runs from a
  * temporary folder with a little invented life in it (a team at work, a conversation with the CEO, a project, requests,
- * knowledge, a routine), on 127.0.0.1 only, with its own sign-in key; nothing of a real company is read or written.
+ * knowledge, a routine, the tools the team read and one it asks for), on 127.0.0.1 only, with its own sign-in key; nothing of a real company is read or written.
  */
 
 const ago = (minutes: number) => isoLocal(new Date(Date.now() - minutes * 60_000));
@@ -98,7 +99,32 @@ export function makeDemoCompany(root: string): string {
   json(join(state, "heartbeat.json"), { time: isoLocal(new Date()), pid: 0 });
   mkdirSync(join(root, "knowledge"), { recursive: true });
   writeFileSync(join(root, "knowledge", "customers.md"), "# Customers\n\n- Bakeries ask for reminders before anything else (Lena, demo calls)\n");
+  demoTools(root, state);
   return home;
+}
+
+/** The tools the team read this week, a way the team learned itself, and a skill Ben asks for. */
+function demoTools(root: string, state: string): void {
+  const times = (n: number) => Array.from({ length: n }, (_, i) => ago(60 + i * 300));
+  json(join(state, "skills_used.json"), {
+    // as often as the demo's blocks could have read them: a block counts a skill once
+    product: { "build-loop": times(2), "test-driven-development": times(2), "webapp-testing": times(1), "verification-before-completion": times(2),
+      "check-pages-without-chrome": times(1) },
+    sales: { "cold-email": times(1), prospecting: times(1), "verification-before-completion": times(1) },
+    marketing: { social: times(1), "check-pages-without-chrome": times(1) },
+  });
+  const learned = join(root, "skills", "check-pages-without-chrome");
+  mkdirSync(learned, { recursive: true });
+  writeFileSync(join(learned, "SKILL.md"), "---\nname: check-pages-without-chrome\ndescription: Check public pages with a headless browser when Chrome will not start.\n---\nSteps.\n");
+  json(join(state, "skills_usage.json"), { "check-pages-without-chrome": { created: ago(1500), uses: 4, last: ago(60), by: "Nora (Research)" } });
+  json(join(state, "skills_seen.json"), { "check-pages-without-chrome": 0 });
+  const asked = join(root, "skills-asked", "product", "page-transitions");
+  mkdirSync(asked, { recursive: true });
+  writeFileSync(join(asked, "SKILL.md"), "---\nname: page-transitions\ndescription: Steps that slide instead of jump.\n---\nSteps.\n");
+  writeFileSync(join(asked, "LICENSE"), "MIT License\n");
+  json(join(state, "skill_requests.json"), { "product--page-transitions": { id: "product--page-transitions", who: "product", name: "page-transitions",
+    why: "The onboarding of the invoice helper has four steps. With this the steps slide instead of jumping, the way people know it from their phone.",
+    source: "https://example.org/skills", version: "5a37a63", license: "MIT", time: ago(25), check: checkSkill(asked), status: "open" } });
 }
 
 /** Starts the demo HQ and waits until Ctrl+C. */

@@ -14,6 +14,7 @@ their answers and keeps the limits; the agents decide what the company does.
 | Shell | this repository | development | code: what is possible at all |
 | Constitution | `$AVS_HOME/config/` | the founder | it is given to every block |
 | The company's memory | `ceo/`, `units/`, `knowledge/`, `skills/` next to `AVS_HOME` | the company itself | agents read it in their next block |
+| Skills from outside | `skills-asked/` (what an agent asks for), `skills-added/` (what the founder approved) next to `AVS_HOME` | agents ask, the founder decides | the person who asked, from their next block |
 | History | `$AVS_HOME/history/` | the founder and development | decisions with the founder's words |
 
 What is in code an agent cannot get around; what is in text files is guidance. Hard limits therefore live in the shell
@@ -80,7 +81,10 @@ day.
 1. The shell builds the prompt: role and frame, then per block the trigger, messages, mails, notes, the order, what the
    colleagues are doing, open requests, products for sale and what others added to the shared knowledge (`knowledge/`,
    one file per topic, kept in git) since the agent's last block; a topic file over 15,000 characters gets a note to
-   condense it. The agent gets the company's skills and the learned ones.
+   condense it. The agent gets its skills (`server/src/agents/company/skills.ts`): the ones tpng ships for its role (`skills/`,
+   listed in `skills/catalog.json`), changed per person by the founder in HQ (`config/skills.json`), the ones the founder
+   approved for it, the company's own and the learned ones. A skill from outside comes in only as a request: the agent
+   puts it into `skills-asked/<who>/`, the shell checks it (scripts, network, secrets, hidden text) and the founder decides.
 2. The runtime runs in a sandbox: writing only in the agent's folders, the shared knowledge and the skill library; keys
    and credentials blocked. If the preferred runtime cannot work (quota, sign-in), another signed-in one takes over.
    Codex and Claude Code sandbox their own commands. Gemini CLI runs its tools in its own process and has no answer

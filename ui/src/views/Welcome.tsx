@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n.js";
 import { Avatar } from "../parts.js";
 import { useUi, type View } from "../state.js";
+import { useTools } from "./Tools.js";
 
-// The first opening of HQ: the CEO's own message, the team with a sentence from the CEO for each, then a short
-// tour of the seven views, each shown behind the card while it is explained.
+// The first opening of HQ: the CEO's own message, the team with a sentence from the CEO for each and the tools each
+// comes with, then a short tour of the seven views, each shown behind the card while it is explained.
 
 const TOUR: [View, string, string][] = [
   ["home", "Home", "What matters today: your CEO's word on the day, what needs you, the goal, and the team at work. Start here every day."],
@@ -15,6 +16,13 @@ const TOUR: [View, string, string][] = [
   ["money", "Money", "Budget, AI and sales at a glance, and who uses how much AI, so the cost never surprises you."],
   ["settings", "Settings", "What the team may do on its own, the AI, the rhythm, keys and limits. Only you change this."],
 ];
+
+/** The tools a person comes with, in one quiet line. */
+function ToolLine({ names }: { names: string[] }) {
+  if (!names.length) return null;
+  const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? " " + t("and {n} more", { n: names.length - 3 }) : "");
+  return <small className="wl-tools">{t("Comes with {n} tools", { n: names.length }) + ": " + shown}</small>;
+}
 
 /** Text that appears letter by letter, the way the CEO would type it; a click shows all of it at once. */
 function Typed({ text, done }: { text: string; done: () => void }) {
@@ -39,6 +47,7 @@ export function Welcome({ close }: { close: () => void }) {
   const w = L.welcome;
   const [step, setStep] = useState(0);
   const [typed, setTyped] = useState(false);
+  const [tools] = useTools();
   const team = L.team.filter((p) => p.active && p.id !== "ceo");
   const ceo = L.team.find((p) => p.id === "ceo");
   const last = 1 + TOUR.length;
@@ -86,11 +95,13 @@ export function Welcome({ close }: { close: () => void }) {
           <>
             <p className="sx-eyebrow">{t("Your team")}</p>
             <h2 className="wl-h">{t("These are the people who work for you.")}</h2>
+            <p className="wl-tip">{t("Each comes with the tools for the job; you change them on their page.")}</p>
             <div className="wl-team">
               {team.map((p, i) => (
                 <div key={p.id} className="wl-member" style={{ animationDelay: `${i * 90}ms` }}>
                   <Avatar p={p} />
-                  <span><b>{p.name} <i>{t(p.title)}</i></b><small>{w.intros[p.id] ?? ""}</small></span>
+                  <span><b>{p.name} <i>{t(p.title)}</i></b><small>{w.intros[p.id] ?? ""}</small>
+                    <ToolLine names={tools?.people.find((x) => x.id === p.id)?.tools.filter((x) => x.on).map((x) => t(x.title)) ?? []} /></span>
                 </div>
               ))}
             </div>

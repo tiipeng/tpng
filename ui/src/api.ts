@@ -1,4 +1,4 @@
-import type { OpenedFile, Situation } from "./types.js";
+import type { OpenedFile, Situation, ToolsView } from "./types.js";
 
 // The calls to the hq server. Every change goes as POST with the header X-HQ, which a foreign page cannot set.
 
@@ -96,4 +96,10 @@ export async function flowOf<T>(day?: string): Promise<T | null> {
 export async function blockOf<T>(who: string, id: string): Promise<T | null> {
   const r = await fetch("/flow/" + encodeURIComponent(who) + "/" + encodeURIComponent(id), { cache: "no-store" });
   return r.ok ? ((await r.json()) as T) : null;
+}
+
+/** The team's tools: per person what they have, what they could get and what they ask for. */
+export async function toolsOf(): Promise<ToolsView | null> {
+  const r = await fetch("/tools", { cache: "no-store" });
+  return r.ok ? ((await r.json()) as ToolsView) : null;
 }

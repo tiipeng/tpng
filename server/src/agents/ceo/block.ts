@@ -16,7 +16,7 @@ import { commitMemory, ensureCeoMemory, newConversation } from "./memory.js";
 import { afterBlock, conversationLimit, lastBlockNote, ownInput } from "../company/conversation.js";
 import { blockPrompt, firstPrompt } from "./prompt.js";
 import { commitKnowledge, ensureKnowledge } from "../company/knowledge.js";
-import { announceSkills, countSkillUse, ensureSkillLibrary, provideAllSkills } from "../company/skills.js";
+import { announceSkills, countSkillUse, ensureSkillLibrary, ensureSkillRequests, provideSkillsTo, takeSkillRequests } from "../company/skills.js";
 import { noteFallback, switchThread, usableRuntime } from "../company/fallback.js";
 import { memoryHygiene } from "../company/memory-limits.js";
 import { refreshObserved } from "../company/observed.js";
@@ -91,11 +91,11 @@ export async function runCeoBlock(kind: string, trigger: string): Promise<void> 
   writeFileSync(schema, JSON.stringify(ceoAnswerSchema()));
   let proc;
   try {
-    provideAllSkills(workDir(c));
+    provideSkillsTo(workDir(c), "ceo");
     mkdirSync(mailFiles.files, { recursive: true, mode: 0o700 });
     // the CEO works in the browser with the founder's sign-ins and may write its profile
     const browser = isDir(rules.signedIn) ? [rules.signedIn] : [];
-    proc = startAgent(rt.command(c, thread, runDir, prompt, schema, [mailFiles.files, ...browser, ensureKnowledge(), ensureSkillLibrary()]), { cwd: workDir(c), env,
+    proc = startAgent(rt.command(c, thread, runDir, prompt, schema, [mailFiles.files, ...browser, ensureKnowledge(), ensureSkillLibrary(), ensureSkillRequests("ceo")]), { cwd: workDir(c), env,
       stdout: join(runDir, "events.jsonl"), stderr: join(runDir, "stderr.log") });
   } catch (e) {
     restore(msgs, mails);
@@ -212,8 +212,9 @@ async function finish(c: CeoConfig, blockId: string, runDir: string, thread: str
   save(st);
   commitMemory(c.memory, `Block ${blockId}`);
   commitKnowledge("CEO", `Block ${blockId}`);
-  countSkillUse(runDir);
+  countSkillUse(runDir, "ceo");
   announceSkills("the CEO");
+  takeSkillRequests("ceo", "The CEO");
   writeJson(join(runDir, "outcome.json"), { block: blockId, reason, stopped: stop, exit: code, reply: Boolean(answer), usage });
   log(`CEO block ${blockId} finished${reason ? ` (${reason})` : ""}`);
 }

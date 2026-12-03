@@ -950,3 +950,35 @@ kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 
 @media (max-width:900px){.hrow{grid-template-columns:40px 64px minmax(0,1fr)}.hrow .kind,.hrow .hstate{display:none}.lrow{grid-template-columns:96px minmax(0,1fr) 84px}.loverlay{left:96px;right:84px}}
 .herotext h1.btitle{font-size:24px;line-height:1.25}
 @media (max-width:900px){.figs4{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.fig4{padding:14px 16px}.fig4 b{font-size:22px}}
+
+/* Tools: a person's skills, a request for one from outside, the whole team's */
+.tl-row{align-items:center}
+.tl-glyph{font-weight:600;font-size:15px;color:var(--ink2)}
+.tl-row .lit span.tl-line{white-space:normal;color:var(--ink2)}
+.tl-row .lit span.tl-src,.tl-src{font-size:12px;color:var(--mut);white-space:normal}
+.tl-uses{font-size:13px;font-weight:600;color:var(--ink2);min-width:28px;text-align:right;font-variant-numeric:tabular-nums}
+.tl-ask{display:flex;flex-direction:column;gap:14px;box-shadow:0 0 0 1.5px var(--blue),0 1px 2px rgba(29,29,31,.03)}
+.tl-askhead{display:flex;gap:14px;align-items:flex-start}
+.tl-askhead .lit{display:flex;flex-direction:column;gap:6px}
+.tl-askhead .lit b{font-weight:600}
+.tl-why{margin:0;font-size:14px;color:var(--ink2)}
+.tl-askbtns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.tl-pills{display:flex;flex-wrap:wrap;gap:6px}
+.tl-pill{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--fill);color:var(--ink2)}
+.tl-pill.warn{background:var(--you);color:var(--you-ink)}
+.tl-note{display:flex;flex-direction:column;gap:10px}
+.tl-note p{margin:0;font-size:14px;color:var(--ink2)}
+.tl-checks{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:14px;color:var(--ink2)}
+.tl-checks li{padding-left:24px;position:relative}
+.tl-checks li::before{content:"";position:absolute;left:3px;top:4px;width:9px;height:5px;border-left:2.2px solid var(--green-ink);border-bottom:2.2px solid var(--green-ink);transform:rotate(-45deg)}
+.tl-lead{margin:0;font-size:16px;color:var(--ink2);max-width:640px}
+.tl-figs{display:flex;gap:40px;flex-wrap:wrap}
+.tl-figs div{display:flex;flex-direction:column;gap:2px}
+.tl-figs b{font-size:28px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.tl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+.tl-who{display:flex;flex-direction:column;gap:12px;text-align:left;padding:20px 22px}
+.tl-whohead{display:flex;gap:12px;align-items:center}
+.tl-chips{display:flex;flex-wrap:wrap;gap:6px}
+.tl-chip{font-size:12.5px;font-weight:600;padding:5px 10px;border-radius:8px;background:var(--soft);color:var(--ink2);box-shadow:inset 0 0 0 1px var(--hair)}
+.tl-chip.own{background:#EAF5EE;color:#1F5F3A;box-shadow:none}
+.wl-tools{display:block;margin-top:4px;color:var(--mut)}

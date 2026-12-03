@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import { threadOf } from "../api.js";
 import { useUi } from "../state.js";
 import { Board, Chat, KnowledgeArea, PublishedArea } from "./TeamAreas.js";
+import { PersonToolsTab, TeamTools } from "./Tools.js";
 import { working } from "./Decisions.js";
 import { buildLine } from "../text.js";
 import type { Person, Task, Thread, UnitFile } from "../types.js";
 
-// Team answers: who does what. A card per person, the board, the company channel, knowledge and what was published;
-// a person's own page with their work, their look and voice and how they work.
+// Team answers: who does what. A card per person, their tools, the board, the company channel, knowledge and what was
+// published; a person's own page with their work, their tools, their look and voice and how they work.
 
 const inner = { background: "var(--bg)" };
 
@@ -36,26 +37,6 @@ function ThreadView({ id }: { id: string }) {
         )) : <Empty>{thread ? t("No order and no messages yet") : t("Loading …")}</Empty>}
       </div>
     </div>
-  );
-}
-
-/** The company's skills and the ones the agents learned, with how often they were used. */
-function Skills() {
-  const { situation } = useUi();
-  const learned = situation.skills.filter((s) => s.kind === "learned");
-  return (
-    <Section title="Skills" label={t("{learned} learned · {given} given", { learned: learned.length, given: situation.skills.length - learned.length })}>
-      <div className="list">
-        {situation.skills.length ? situation.skills.map((s) => (
-          <div className="li" key={s.kind + s.name}>
-            <span className="lit">
-              <b>{s.name}</b>
-              <span className="two">{(s.kind === "learned" ? t("learned · used {n}×", { n: s.uses ?? 0 }) + (s.last ? ", " + t("last {date}", { date: s.last.slice(5, 10) }) : "") : t("given")) + " · " + s.description}</span>
-            </span>
-          </div>
-        )) : <Empty>{t("No skills yet")}</Empty>}
-      </div>
-    </Section>
   );
 }
 
@@ -243,7 +224,7 @@ function NewRoleSheet() {
 
 const ROLE_FIELDS: [string, string][] = [["mails", "May send mails"], ["posts", "May draft posts"], ["website", "May publish the website"]];
 
-const AREAS: [string, string][] = [["people", "People"], ["board", "Board"], ["channel", "Channel"], ["knowledge", "Knowledge"], ["published", "Published"]];
+const AREAS: [string, string][] = [["people", "People"], ["tools", "Tools"], ["board", "Board"], ["channel", "Channel"], ["knowledge", "Knowledge"], ["published", "Published"]];
 
 function remembered(): string {
   try {
@@ -297,7 +278,7 @@ function People() {
   );
 }
 
-/** A person's own page: their work, their look and voice, and how they work. */
+/** A person's own page: their work, their tools, their look and voice, and how they work. */
 function PersonPage({ p }: { p: Person }) {
   const { situation: L, files, loadFile, post, go, openFile, open, sheet, setSheet } = useUi();
   const [tab, setTab] = useState("overview");
@@ -314,6 +295,7 @@ function PersonPage({ p }: { p: Person }) {
           <button className="pillbtn" onClick={() => go("ceo")}>{t("To the conversation")}</button>
         </section>
         <section className="card"><LookAndVoice who="CEO" picture={s.ceo_picture} tone={s.ceo_tone} put={(data) => post("/setting", { unit: "ceo", ...data })} /></section>
+        <PersonToolsTab who="ceo" />
       </>
     );
   }
@@ -339,7 +321,7 @@ function PersonPage({ p }: { p: Person }) {
         )}
       </section>
       <nav className="tabs2" aria-label={t("{name}'s page", { name: p.name })}>
-        {([["overview", "Overview"], ["look", "Look and voice"], ["how", "How {name} works"]] as [string, string][]).map(([k, label]) => (
+        {([["overview", "Overview"], ["tools", "Tools"], ["look", "Look and voice"], ["how", "How {name} works"]] as [string, string][]).map(([k, label]) => (
           <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => setTab(k)}>{t(label, { name: p.name })}</button>
         ))}
       </nav>
@@ -366,6 +348,8 @@ function PersonPage({ p }: { p: Person }) {
             <Runs id={a.id} />
           </div>
         </div>
+      ) : tab === "tools" ? (
+        <PersonToolsTab who={p.id} />
       ) : tab === "look" ? (
         <section className="card"><LookAndVoice who={a.name} picture={a.settings.picture} tone={a.settings.tone} put={put} /></section>
       ) : (
@@ -462,7 +446,8 @@ export function Team() {
       {area === "people" && <People />}
       {area === "board" && <Board sel={undefined} />}
       {area === "channel" && <Chat sel={undefined} />}
-      {area === "knowledge" && <><KnowledgeArea sel={undefined} /><Skills /></>}
+      {area === "tools" && <TeamTools />}
+      {area === "knowledge" && <KnowledgeArea sel={undefined} />}
       {area === "published" && <PublishedArea />}
     </>
   );

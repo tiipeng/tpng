@@ -1,0 +1,330 @@
+{
+ "_note": "The skills tpng gives the team. roles: which roles get a skill by default (all = everyone); the founder changes it per person in HQ. Every skill keeps its own license (LICENSE in its folder) and was checked file by file and adapted before it came in.",
+ "sources": {
+  "tpng": {
+   "name": "tpng",
+   "license": "FSL-1.1-ALv2",
+   "version": null,
+   "url": null
+  },
+  "obra": {
+   "name": "obra, superpowers",
+   "license": "MIT",
+   "version": "22f0b46",
+   "url": "https://github.com/obra/superpowers"
+  },
+  "matt": {
+   "name": "Matt Pocock",
+   "license": "MIT",
+   "version": "fe3b143",
+   "url": "https://github.com/mattpocock/skills"
+  },
+  "anth": {
+   "name": "Anthropic",
+   "license": "Apache-2.0",
+   "version": "6e83444",
+   "url": "https://github.com/anthropics/skills"
+  },
+  "emil": {
+   "name": "Emil Kowalski",
+   "license": "MIT",
+   "version": "f2a50de",
+   "url": "https://github.com/emilkowalski/skills"
+  },
+  "stripe": {
+   "name": "Stripe",
+   "license": "MIT",
+   "version": "01bd54e",
+   "url": "https://github.com/stripe/ai"
+  },
+  "corey": {
+   "name": "Corey Haines, marketing skills",
+   "license": "MIT",
+   "version": "68882ca",
+   "url": "https://github.com/coreyhaines31/marketingskills"
+  },
+  "alir": {
+   "name": "Alireza Rezvani, claude-skills",
+   "license": "MIT",
+   "version": "b0f2dfc",
+   "url": "https://github.com/alirezarezvani/claude-skills"
+  },
+  "imp": {
+   "name": "impeccable",
+   "license": "Apache-2.0",
+   "version": "773cfb9",
+   "url": "https://github.com/pbakaus/impeccable"
+  },
+  "tob": {
+   "name": "Trail of Bits",
+   "license": "CC-BY-SA-4.0",
+   "version": null,
+   "url": "https://github.com/trailofbits/skills"
+  }
+ },
+ "skills": {
+  "verification-before-completion": {
+   "title": "Evidence before “done”",
+   "line": "Runs the check and reads the result before saying it works.",
+   "source": "obra",
+   "roles": [
+    "all"
+   ]
+  },
+  "challenge": {
+   "title": "Pre-mortem a plan",
+   "line": "Assumes the plan failed and works back to the assumptions that would sink it.",
+   "source": "alir",
+   "roles": [
+    "ceo",
+    "ventures"
+   ]
+  },
+  "to-questionnaire": {
+   "title": "Clear questions for someone else",
+   "line": "Turns what only someone else knows into short questions they can answer quickly.",
+   "source": "matt",
+   "roles": [
+    "ceo"
+   ]
+  },
+  "product-brief": {
+   "title": "Write the brief",
+   "line": "Turns everything the company has about a product into docs/BRIEF.md.",
+   "source": "tpng",
+   "roles": [
+    "requirements"
+   ]
+  },
+  "stories": {
+   "title": "Plan in stories",
+   "line": "Writes the build plan: user stories with checkable criteria, in milestones.",
+   "source": "tpng",
+   "roles": [
+    "requirements"
+   ]
+  },
+  "product-acceptance": {
+   "title": "Accept like a customer",
+   "line": "Accepts the finished product against the brief, every user, every main job.",
+   "source": "tpng",
+   "roles": [
+    "requirements"
+   ]
+  },
+  "domain-modeling": {
+   "title": "Name things once",
+   "line": "Keeps one clear word for each thing in a glossary and records decisions.",
+   "source": "matt",
+   "roles": [
+    "requirements"
+   ]
+  },
+  "customer-research": {
+   "title": "Read what customers really say",
+   "line": "Turns quotes, reviews and feedback into what is safe to conclude.",
+   "source": "corey",
+   "roles": [
+    "requirements",
+    "research",
+    "ventures",
+    "sales"
+   ]
+  },
+  "build-loop": {
+   "title": "Build story by story",
+   "line": "Plan, build, test, screenshot, compare, commit: one story at a time.",
+   "source": "tpng",
+   "roles": [
+    "product"
+   ]
+  },
+  "test-driven-development": {
+   "title": "Test first",
+   "line": "Writes the failing test before the code, then makes it pass.",
+   "source": "obra",
+   "roles": [
+    "product"
+   ]
+  },
+  "systematic-debugging": {
+   "title": "Find the cause of a bug",
+   "line": "The cause first, then the fix. No guessing at symptoms.",
+   "source": "obra",
+   "roles": [
+    "product"
+   ]
+  },
+  "frontend-design": {
+   "title": "Design that looks made, not generated",
+   "line": "A clear direction for type, color and layout before the first screen.",
+   "source": "anth",
+   "roles": [
+    "product"
+   ]
+  },
+  "webapp-testing": {
+   "title": "Try it in the browser",
+   "line": "Clicks through the product like a customer, on phone and desktop.",
+   "source": "anth",
+   "roles": [
+    "product",
+    "review"
+   ]
+  },
+  "stripe-best-practices": {
+   "title": "Payments done right",
+   "line": "Checkout, subscriptions and webhooks the way Stripe recommends.",
+   "source": "stripe",
+   "roles": [
+    "product"
+   ]
+  },
+  "milestone-review": {
+   "title": "Review a milestone",
+   "line": "Checks a finished milestone like a demanding customer and records every defect.",
+   "source": "tpng",
+   "roles": [
+    "review"
+   ]
+  },
+  "impeccable": {
+   "title": "Spot generated-looking design",
+   "line": "Design rules and a critique that catch interfaces that look generated.",
+   "source": "imp",
+   "roles": [
+    "review"
+   ]
+  },
+  "insecure-defaults": {
+   "title": "Insecure defaults",
+   "line": "Finds fallback secrets, default passwords, open switches and debug leaks.",
+   "source": "tob",
+   "roles": [
+    "review"
+   ]
+  },
+  "break-ui": {
+   "title": "Break it with real worst cases",
+   "line": "Feeds the interface the realistic worst data and shows what breaks.",
+   "source": "emil",
+   "roles": [
+    "review"
+   ]
+  },
+  "competitor-profiling": {
+   "title": "Profile a competitor",
+   "line": "Dated profiles of what a rival charges, claims and does.",
+   "source": "corey",
+   "roles": [
+    "research",
+    "ventures"
+   ]
+  },
+  "pricing": {
+   "title": "Set a price",
+   "line": "Pricing and packaging: what to charge, tiers, when to raise.",
+   "source": "corey",
+   "roles": [
+    "ventures",
+    "finance"
+   ]
+  },
+  "copywriting": {
+   "title": "Write page copy",
+   "line": "Page copy that leads with what matters to the reader.",
+   "source": "corey",
+   "roles": [
+    "marketing"
+   ]
+  },
+  "copy-editing": {
+   "title": "Edit copy",
+   "line": "Tightens existing copy line by line without rewriting it.",
+   "source": "corey",
+   "roles": [
+    "marketing"
+   ]
+  },
+  "social": {
+   "title": "Social posts",
+   "line": "What to post where, in which format, and how to learn from the numbers.",
+   "source": "corey",
+   "roles": [
+    "marketing"
+   ]
+  },
+  "content-strategy": {
+   "title": "Plan content",
+   "line": "Which topics to write about and in what order, so posts bring customers.",
+   "source": "corey",
+   "roles": [
+    "marketing"
+   ]
+  },
+  "launch": {
+   "title": "Plan a launch",
+   "line": "Whether it is ready, when to announce and how to get noticed.",
+   "source": "corey",
+   "roles": [
+    "marketing"
+   ]
+  },
+  "seo-audit": {
+   "title": "Search check",
+   "line": "Why a page does not rank and what to fix first.",
+   "source": "corey",
+   "roles": [
+    "marketing"
+   ]
+  },
+  "prospecting": {
+   "title": "Find the right people",
+   "line": "Finds and qualifies people who have the problem, from public signals.",
+   "source": "corey",
+   "roles": [
+    "sales"
+   ]
+  },
+  "cold-email": {
+   "title": "First mail to a stranger",
+   "line": "A first mail with a real reason to reach out, within the company’s rules.",
+   "source": "corey",
+   "roles": [
+    "sales"
+   ]
+  },
+  "sales-enablement": {
+   "title": "Material for a sale",
+   "line": "One-pagers, objection answers and demo scripts.",
+   "source": "corey",
+   "roles": [
+    "sales"
+   ]
+  },
+  "saas-metrics-coach": {
+   "title": "Read the numbers of a subscription business",
+   "line": "MRR, churn, LTV and CAC, with benchmarks for the stage.",
+   "source": "alir",
+   "roles": [
+    "finance"
+   ]
+  },
+  "month-end-close": {
+   "title": "Close the month",
+   "line": "Reconciles the month, explains the changes and closes it on time.",
+   "source": "alir",
+   "roles": [
+    "finance"
+   ]
+  },
+  "xlsx": {
+   "title": "Spreadsheets",
+   "line": "Reads, builds and fixes spreadsheets with working formulas.",
+   "source": "anth",
+   "roles": [
+    "finance"
+   ]
+  }
+ }
+}

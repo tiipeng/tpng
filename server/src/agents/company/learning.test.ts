@@ -15,7 +15,7 @@ import { doneCheck } from "./done-check.js";
 import { noteFallback, switchThread, usableRuntime } from "./fallback.js";
 import { journalLimit, memoryHygiene } from "./memory-limits.js";
 import { allRoutines, lastDue, parseWhen, setRoutine } from "./routines.js";
-import { announceSkills, countSkillUse, curate, ensureSkillLibrary, provideAllSkills, skillLibrary, skillUsage, skillsView } from "./skills.js";
+import { announceSkills, countSkillUse, curate, ensureSkillLibrary, provideSkillsTo, skillLibrary, skillUsage, skillsView } from "./skills.js";
 
 // How the company learns and keeps going: learned skills, the fallback runtime, routines, the done-check, memory limits.
 
@@ -46,7 +46,7 @@ describe("learned skills", () => {
     skill("post-on-threads", "How we write a Threads post.");
     const work = join(t.tmp, "work");
     mkdirSync(join(work, ".git", "info"), { recursive: true });
-    const names = provideAllSkills(work);
+    const names = provideSkillsTo(work, "product");
     expect(names).toContain("post-on-threads");
     expect(existsSync(join(work, ".agents", "skills", "post-on-threads", "SKILL.md"))).toBe(true);
     expect(existsSync(join(work, ".claude", "skills", "post-on-threads", "SKILL.md"))).toBe(true);
@@ -60,7 +60,7 @@ describe("learned skills", () => {
     const run = join(t.tmp, "run");
     mkdirSync(run);
     writeFileSync(join(run, "events.jsonl"), '{"cmd":"cat .agents/skills/post-on-threads/SKILL.md"}\n');
-    expect(countSkillUse(run)).toEqual(["post-on-threads"]);
+    expect(countSkillUse(run, "marketing")).toEqual(["post-on-threads"]);
     expect(skillUsage()["post-on-threads"].uses).toBe(1);
     const old = isoLocal(addDays(unitNow(), -40));
     writeJson(join(paths.state, "skills_usage.json"), { ...skillUsage(), "old-way": { created: old, uses: 2, last: old },
@@ -76,14 +76,14 @@ describe("new skills", () => {
   it("the founder hears of a new or changed skill once, with who wrote it", () => {
     skill("post-on-threads", "How we write a Threads post.");
     expect(announceSkills("Jonas (Marketing)")).toEqual(["post-on-threads"]);
-    expect(t.told()).toContain("New skill by Jonas (Marketing): post-on-threads. How we write a Threads post.");
+    expect(t.told()).toContain("New skill by Jonas (Marketing): post-on-threads. How we write a Threads post. Checked automatically: text only, nothing found; license: none found.");
     expect(told, "a skill is no Telegram message").toEqual([]);
     expect(announceSkills("Jonas (Marketing)")).toEqual([]);
     const file = join(skillLibrary.folder(), "post-on-threads", "SKILL.md");
     writeFileSync(file, "---\nname: post-on-threads\ndescription: Shorter posts.\n---\nSteps.\n");
     utimesSync(file, new Date(), new Date(Date.now() + 5000));
     expect(announceSkills("Lena (Sales)")).toEqual(["post-on-threads"]);
-    expect(t.told().at(-1)).toBe("Skill changed by Lena (Sales): post-on-threads. Shorter posts.");
+    expect(t.told().at(-1)).toMatch(/^Skill changed by Lena \(Sales\): post-on-threads\. Shorter posts\. Checked automatically/);
   });
 });
 

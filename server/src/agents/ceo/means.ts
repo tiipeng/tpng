@@ -56,7 +56,7 @@ export function ceoMeansText(c: CeoConfig): string {
   if (!v.all) {
     lines.push(...Object.keys(v.apps ?? {}).map((n) => `- ${n}`), ...(v.mcp ?? []).filter((n) => n !== "node_repl").map((n) => `- ${n}`));
   }
-  lines.push(knowledgeText(), skillsText());
+  lines.push(knowledgeText(), skillsText("ceo"));
   return lines.join("\n");
 }
 

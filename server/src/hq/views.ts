@@ -35,7 +35,6 @@ import { allSales as sales } from "../agents/company/gumroad.js";
 import { allRequests } from "../agents/company/requests.js";
 import { fallbackView, noneSignedIn } from "../agents/company/fallback.js";
 import { allRoutines } from "../agents/company/routines.js";
-import { skillsView } from "../agents/company/skills.js";
 import { activity } from "../agents/company/activity.js";
 import { projectFolders } from "./intake.js";
 import { nextBlock } from "./flow.js";
@@ -739,7 +738,7 @@ export function situation(): Record<string, unknown> {
     texts: zentraleTexts(), sales: salesView(), channels: channelEffort(), team: team(), tasks: tasks(), channel: channelLines(50, 20000), posts: postsView(12, 20000), chat,
     quota: { percent: k.percent, reset: resetText(k) }, budget: budget(), ideas: ideasView(), updates: updatesView(), project_folders: projectFolders(), finance: finance(), limits: limits(),
     settings: settingsView(), shell: servicesView.list(), for_sale: Object.values(forSale()).map((p) => ({ name: p.name, since: dayTime(p.since) })),
-    requests: requestsView(), projects: projectsView(), knowledge: knowledgeView(), skills: skillsView(), routines: routinesView(),
+    requests: requestsView(), projects: projectsView(), knowledge: knowledgeView(), routines: routinesView(),
     fallback: fallbackView(config()), config_history: configHistory(10).map((h) => ({ t: dayTime(h.time), message: h.message, files: h.files })),
   };
 }

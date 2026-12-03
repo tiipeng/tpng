@@ -17,7 +17,8 @@ let oversight: OversightConfig | undefined;
 /** Default folders under the installation root; instance.json names only deviations. */
 export const DEFAULT_FOLDERS: Record<string, string> = {
   tools: "tools", units: "units", mail_files: "mail", lab: "lab", signed_in_browser: "browser/google", data: "data",
-  backups: "backups", archive: "archive", knowledge: "knowledge", learned_skills: "skills", projects: "~/Projects", company_projects: "projects",
+  backups: "backups", archive: "archive", knowledge: "knowledge", learned_skills: "skills", skill_requests: "skills-asked", added_skills: "skills-added",
+  projects: "~/Projects", company_projects: "projects",
 };
 
 /** The ports of an installation; instance.json (ports) names only deviations. */

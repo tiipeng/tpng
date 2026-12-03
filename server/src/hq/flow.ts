@@ -49,7 +49,7 @@ export const plainTrigger = (text: string): string => PLAIN.reduce((s, [re, to])
 
 interface Person { id: string; name: string; title: string; image: string | null; wake: string; active: boolean }
 
-function people(): Person[] {
+export function people(): Person[] {
   const c = config();
   const [, bs] = unitSettingsOf();
   return [{ id: "ceo", name: "CEO", title: "Leads the company", image: pictureOf("ceo", c.picture), wake: c.ceo_on_call ? "on_call" : "regular", active: true },

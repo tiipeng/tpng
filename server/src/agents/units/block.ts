@@ -22,7 +22,7 @@ import { offerPost } from "./posts.js";
 import { askFirst, freedom, holdMail, refused } from "../company/freedom.js";
 import { agentConfig, blockPrompt, currentRole, ensureMemory, EXCHANGE_HEAD, firstPrompt, hasFrame, publish } from "./prompts.js";
 import { home as settingsHome, label, saveUnit, settings, todayCounts, unitNow, unitState, unitToday, type Unit } from "./settings.js";
-import { announceSkills, countSkillUse, provideAllSkills } from "../company/skills.js";
+import { announceSkills, countSkillUse, provideSkillsTo, takeSkillRequests } from "../company/skills.js";
 import { noteFallback, switchThread, usableRuntime } from "../company/fallback.js";
 import { markRoutine } from "../company/routines.js";
 import { askFounder } from "../company/founder-tasks.js";
@@ -92,7 +92,7 @@ export async function runBlock(name: string, kind: string, trigger: string): Pro
     writeOrder(name, { ...job, new: false });
   }
   publish(v);
-  provideAllSkills(a.work_folder);
+  provideSkillsTo(a.work_folder, name);
   let blockId = strftime(unitNow(), "%Y%m%d-%H%M%S");
   while (existsSync(join(paths.logs, name, blockId))) blockId += "b";
   const runDir = join(paths.logs, name, blockId);
@@ -327,8 +327,9 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
   publish(v);
   commitMemory(v.memory, `Block ${blockId}`);
   commitKnowledge(label(v), `Block ${blockId}`);
-  countSkillUse(runDir);
+  countSkillUse(runDir, name);
   announceSkills(label(v));
+  takeSkillRequests(name, label(v));
   writeJson(join(runDir, "outcome.json"), { block: blockId, reason, stopped: stop, exit: code, reply: Boolean(answer), usage });
   log(`Unit ${name}, Block ${blockId} finished${reason ? ` (${reason})` : ""}`);
 }

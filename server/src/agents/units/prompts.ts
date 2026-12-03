@@ -28,7 +28,7 @@ import { projectOverviewLines } from "../company/products.js";
 import { allSales as sales } from "../company/gumroad.js";
 import { scoreboardLines } from "../company/scoreboard.js";
 import { requestLines } from "../company/requests.js";
-import { ensureSkillLibrary, skillsText } from "../company/skills.js";
+import { ensureSkillLibrary, ensureSkillRequests, skillsText } from "../company/skills.js";
 
 export const EXCHANGE_HEAD = "## Exchange with the CEO";
 
@@ -91,7 +91,7 @@ export function agentConfig(c: CeoConfig, v: Unit): AgentConfig {
     no_subagents: true, runtime: v.runtime || DEFAULT_RUNTIME, model: plannedModel(c, v.name, v.runtime || DEFAULT_RUNTIME, v.model),
     compact_tokens: conversationLimit(c, v),
     connections: withAccesses(v),
-    write_dirs: [...browserProfile(v), ...(v.projects ? companyProjects.projectFolders() : []), ensureKnowledge(), ensureSkillLibrary()],
+    write_dirs: [...browserProfile(v), ...(v.projects ? companyProjects.projectFolders() : []), ensureKnowledge(), ensureSkillLibrary(), ensureSkillRequests(v.name)],
   } as AgentConfig;
 }
 
@@ -197,7 +197,7 @@ function extraMeans(v: Unit): string[] {
     if (clean) lines.push(`- ${clean}`);
   }
   if (MAILBOX_ACCESS in (accesses()[v.name] ?? {})) lines.push("- The company mailbox, read only: new mail appears in your block.");
-  lines.push(knowledgeText(), skillsText());
+  lines.push(knowledgeText(), skillsText(v.name));
   return lines;
 }
 

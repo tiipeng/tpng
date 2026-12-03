@@ -16,6 +16,7 @@ import { unitSettings } from "../agents/units/settings.js";
 import { configRepo } from "../agents/company/history.js";
 import { doneCheck } from "../agents/company/done-check.js";
 import { productStats } from "../agents/company/products.js";
+import { skillFiles } from "../agents/company/skills.js";
 
 /**
  * A company in a temporary folder with a fake Codex, for the tests of the CEO and the units. Nothing reaches a real
@@ -117,7 +118,7 @@ export function setUpCompany(withUnits = false): TestCompany {
   const tmp = mkdtempSync(join(tmpdir(), "avs-company-"));
   for (const d of ["repo", "mem", "bin", "runs", "mailbox"]) mkdirSync(join(tmp, d));
   const objects = [paths, configRepo, doneCheck, ceoFiles, ceoSettings, mailFiles, agentSetup, codexAccount, codexChromeWorld, credentials, telegram, messenger, website, postizApi,
-    projectAddresses, unitActions, ceoActions, unitSettings, companyProjects, logger, productStats] as unknown as Record<string, unknown>[];
+    projectAddresses, unitActions, ceoActions, unitSettings, companyProjects, logger, productStats, skillFiles] as unknown as Record<string, unknown>[];
   // data properties only: getters (like the tools folders) stay as they are
   const saved: Saved = objects.map((o) => [o, Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(o))
     .filter(([, d]) => "value" in d).map(([k, d]) => [k, d.value]))]);
@@ -219,7 +220,8 @@ export function setUpCompany(withUnits = false): TestCompany {
   instance.values = { ...savedValues, folders: { ...(savedValues.folders ?? {}), units: join(tmp, "units"), lab: join(tmp, "lab"),
     tools: join(tmp, "tools"), mail_files: join(tmp, "mail_files"), data: join(tmp, "data"), backups: join(tmp, "backups"),
     knowledge: join(tmp, "knowledge"), learned_skills: join(tmp, "learned_skills"), archive: join(tmp, "archive"),
-    signed_in_browser: join(tmp, "browser") } };
+    signed_in_browser: join(tmp, "browser"), skill_requests: join(tmp, "skills-asked"), added_skills: join(tmp, "skills-added") } };
+  skillFiles.choices = () => join(tmp, "skills.json"); // never the example company's config
   if (withUnits) {
     mkdirSync(join(tmp, "site"));
     company.units = {

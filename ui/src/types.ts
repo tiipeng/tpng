@@ -273,7 +273,6 @@ export interface Situation {
   requests: { id: string; from: string; to: string; fromName: string; toName: string; text: string; t: string }[];
   config_history: { t: string; message: string; files: string[] }[];
   projects: ProjectView[];
-  skills: { name: string; kind: "company" | "learned"; description: string; uses: number | null; last: string | null }[];
   routines: { id: string; unit: string; name: string; when: string; text: string; last: string | null }[];
   fallback: { on: boolean; active: boolean; ready: string[] };
   knowledge: KnowledgeFile[];
@@ -374,4 +373,63 @@ export interface Usage {
   per_day: { day: string; tokens: number }[];
   biggest: { who: string; name: string; id: string; t: string; tokens: number; fresh: number; steps: number; project: string | null;
     trigger: string }[];
+}
+
+/** A skill as a person's tool in HQ. */
+export interface Tool {
+  name: string;
+  title: string;
+  line: string;
+  kind: "role" | "added" | "company" | "learned";
+  on: boolean;
+  source: string;
+  license: string | null;
+  version: string | null;
+  uses: number;
+  last: string | null;
+  people?: number;
+}
+
+export interface SkillCheck {
+  files: number;
+  scripts: number;
+  binaries: number;
+  network: number;
+  secrets: number;
+  hidden: number;
+  injection: number;
+  installs: string[];
+  license: string | null;
+}
+
+export interface ToolRequest {
+  id: string;
+  who: string;
+  name: string;
+  why: string;
+  source: string;
+  version: string;
+  license: string;
+  time: string;
+  check: SkillCheck;
+}
+
+export interface PersonTools {
+  id: string;
+  name: string;
+  title: string;
+  image: string | null;
+  tools: Tool[];
+  shared: Tool[];
+  more: Tool[];
+  blocks_week: number;
+  on: number;
+  asks: ToolRequest[];
+}
+
+export interface ToolsView {
+  people: PersonTools[];
+  sources: { key: string; name: string; license: string; version: string | null; url: string | null; count: number }[];
+  requests: ToolRequest[];
+  counts: { shipped: number; learned: number; added: number; company: number };
 }

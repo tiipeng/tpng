@@ -13,6 +13,7 @@ import { hqKey, MANIFEST, same, SERVICE_WORKER, SIGN_IN, tokenMark } from "./aut
 import { done, newProject, newRole, renamePerson, retireRole, setDeadline, setLimit, setSwitch, setText, setWeeklyGoalByFounder, toCeo } from "./edits.js";
 import { keyLines, keyProjects, storeKey } from "./keys.js";
 import { usageView } from "./usage.js";
+import { decideToolRequest, setToolByFounder, toolsView } from "./tools.js";
 import { flowBlock, flowView } from "./flow.js";
 import { confirmWaitlist, joinWaitlist, waitlistConfig } from "./waitlist.js";
 import { hqFiles, IMAGE, postImage, publicNumbers, publicTeam, readFile, roleFile, situation, runsView, thread, welcomeSeen } from "./views.js";
@@ -205,6 +206,7 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
     const a = roleFile(c.req.param("who"));
     return a ? reply(c, 200, JSON.stringify(a), "application/json") : reply(c, 404);
   });
+  app.get("/tools", (c) => reply(c, 200, JSON.stringify(toolsView()), "application/json"));
   app.get("/flow", (c) => reply(c, 200, JSON.stringify(flowView(c.req.query("day"))), "application/json"));
   app.get("/flow/:who/:id", (c) => {
     const b = flowBlock(c.req.param("who"), c.req.param("id"));
@@ -279,6 +281,8 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
       else if (path === "/text") ok = setText(d);
       else if (path === "/weekly_goal") ok = setWeeklyGoalByFounder(d);
       else if (path === "/rename") ok = renamePerson(d, hqFiles.images);
+      else if (path === "/tool") ok = setToolByFounder(d);
+      else if (path === "/tool_request") ok = decideToolRequest(d);
       else if (path === "/key") {
         const r = storeKey(d);
         if (r !== true) return reply(c, 400, r);
