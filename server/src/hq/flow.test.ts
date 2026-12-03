@@ -7,13 +7,14 @@ import { setUpCompany, type TestCompany } from "../testing/company.js";
 import { flowBlock, flowView } from "./flow.js";
 
 /** A finished block of a unit on the day, with its prompt, its events and its outcome written at the end time. */
-function block(who: string, day: string, start: string, end: string, trigger: string, events: Record<string, unknown>[], reply = true): string {
+function block(who: string, day: string, start: string, end: string, trigger: string, events: Record<string, unknown>[], reply = true,
+  usage: Record<string, number> = { input_tokens: 1000, cached_input_tokens: 600, output_tokens: 50, turns: 4 }): string {
   const id = `${day.replaceAll("-", "")}-${start.replace(":", "")}00`;
   const dir = join(paths.logs, who, id);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "prompt.md"), `# Role\n\nTrigger: ${trigger}\n`);
   writeFileSync(join(dir, "events.jsonl"), events.map((e) => JSON.stringify(e)).join("\n") + "\n");
-  writeFileSync(join(dir, "outcome.json"), JSON.stringify({ reply, usage: { input_tokens: 1000, cached_input_tokens: 600, output_tokens: 50, turns: 4 } }));
+  writeFileSync(join(dir, "outcome.json"), JSON.stringify({ reply, usage }));
   const t = new Date(`${day}T${end}:00`);
   utimesSync(join(dir, "outcome.json"), t, t);
   return id;
@@ -75,6 +76,14 @@ describe("Flow: how the company works on a day", () => {
     expect(b.usage).toEqual({ tokens: 1050, fresh: 400, turns: 4 });
     expect(flowBlock("product", "../etc")).toBeNull();
     expect(flowBlock("nobody", id)).toBeNull();
+  });
+
+  it("shows a resumed block's own use, not its conversation's running total", () => {
+    const thread = { type: "thread.started", thread_id: "t1" };
+    block("product", day, "08:10", "08:20", "Order from the CEO", [thread], true, { input_tokens: 1000, cached_input_tokens: 600, output_tokens: 50, turns: 2 });
+    const id = block("product", day, "09:00", "09:05", "You wanted to continue.", [thread], true,
+      { input_tokens: 1500, cached_input_tokens: 1000, output_tokens: 80, turns: 3 });
+    expect((flowBlock("product", id) as { usage: unknown }).usage).toEqual({ tokens: 530, fresh: 100, turns: 3 });
   });
 
   it("names a block's occasion in plain words", async () => {

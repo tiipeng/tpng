@@ -11,6 +11,7 @@ import { channel } from "../agents/units/messages.js";
 import { posts as allPosts } from "../agents/units/posts.js";
 import { home, settings as unitSettingsOf, unitNow, unitState } from "../agents/units/settings.js";
 import { short } from "./text.js";
+import { blockUsage } from "./usage.js";
 import { pictureOf } from "./views.js";
 
 /**
@@ -224,11 +225,11 @@ export function flowBlock(who: string, id: string): Record<string, unknown> | nu
     } else if (it.type === "web_search") steps.push({ kind: "search", text: short(mask(String(it.query ?? "")), 200) });
   }
   flush();
-  const o = readJson<{ usage?: { input_tokens?: number; cached_input_tokens?: number; output_tokens?: number; turns?: number } }>(join(dir, "outcome.json"), {});
+  const o = readJson<{ usage?: { turns?: number } }>(join(dir, "outcome.json"), {});
+  const own = blockUsage(who, id);
   return { who, name: p.name, title: p.title, image: p.image, id, day, ...(block ?? { start: hm(blockStart(id)), end: null, minutes: null, trigger: "", state: "failed" }),
     steps, files: [...files].map(([path, kind]) => ({ path, kind })),
-    usage: o.usage ? { tokens: (o.usage.input_tokens ?? 0) + (o.usage.output_tokens ?? 0), fresh: Math.max(0, (o.usage.input_tokens ?? 0) - (o.usage.cached_input_tokens ?? 0)),
-      turns: o.usage.turns ?? null } : null };
+    usage: own ? { tokens: own.input + own.output, fresh: Math.max(0, own.input - own.cached), turns: o.usage?.turns ?? null } : null };
 }
 
 /** Who works next and when, for the sidebar: the earliest time today, or null. Reads only the state, not the logs. */

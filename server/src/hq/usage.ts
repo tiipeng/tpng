@@ -107,21 +107,41 @@ export function usageBlocks(since: string): UsageBlock[] {
   for (const who of ["ceo", ...Object.keys(unitSettingsOf()[1])]) {
     const dir = join(paths.logs, who);
     if (!existsSync(dir)) continue;
-    const last = new Map<string, Reported>();
-    for (const id of readdirSync(dir).filter((b) => BLOCK.test(b)).sort()) {
-      const r = reportedOf(join(dir, id));
-      if (!r) continue;
-      const before = r.cumulative && r.thread ? last.get(r.thread) : undefined;
-      if (r.cumulative && r.thread && r.input > 0) last.set(r.thread, r);
+    for (const [id, own] of ownUses(dir)) {
       if (id.slice(0, 8) < since) continue;
-      // a block without a reading (0) leaves the thread's last reading; a smaller one means a new count
-      const own = before && r.input >= before.input
-        ? { input: r.input - before.input, cached: r.cached - before.cached, output: r.output - before.output } : r;
       if (!own.input && !own.output) continue;
-      out.push({ who, id, input: own.input, cached: Math.max(0, own.cached), output: Math.max(0, own.output), ...scannedOf(join(dir, id), root) });
+      out.push({ who, id, ...own, ...scannedOf(join(dir, id), root) });
     }
   }
   return out;
+}
+
+type Own = Pick<Reported, "input" | "cached" | "output">;
+
+/** Every finished block of one person's log folder with its own use, oldest first, up to the block `until` if given. */
+function ownUses(dir: string, until?: string): [string, Own][] {
+  const out: [string, Own][] = [];
+  const last = new Map<string, Reported>();
+  for (const id of readdirSync(dir).filter((b) => BLOCK.test(b)).sort()) {
+    if (until && id > until) break;
+    const r = reportedOf(join(dir, id));
+    if (!r) continue;
+    const before = r.cumulative && r.thread ? last.get(r.thread) : undefined;
+    if (r.cumulative && r.thread && r.input > 0) last.set(r.thread, r);
+    // a block without a reading (0) leaves the thread's last reading; a smaller one means a new count
+    const own = before && r.input >= before.input
+      ? { input: r.input - before.input, cached: r.cached - before.cached, output: r.output - before.output } : r;
+    out.push([id, { input: own.input, cached: Math.max(0, own.cached), output: Math.max(0, own.output) }]);
+  }
+  return out;
+}
+
+/** One block's own use (not the running total of its conversation), or null while it runs or without a reading. */
+export function blockUsage(who: string, id: string): Own | null {
+  const dir = join(paths.logs, who);
+  if (!existsSync(dir)) return null;
+  const own = ownUses(dir, id).find(([b]) => b === id)?.[1];
+  return own && (own.input || own.output) ? own : null;
 }
 
 interface Sum {
