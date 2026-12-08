@@ -3,7 +3,7 @@
 tpng is a team of AI agents for a business you already have, or one you have clearly in mind: a product, an app, a
 skill or a customer base, and too little time for the work around it. A CEO agent and a team (sales, marketing,
 product, review, finance, research) work on their own, in blocks, on the AI plan you already pay for: Codex
-(ChatGPT), Claude Code or Gemini CLI. It runs on your own Mac; your data stays with you.
+(ChatGPT) or Claude Code. It runs on your own Mac; your data stays with you.
 
 You set the goal, the budget, the limits and how free the team is: per kind of action (mails, first contacts, posts,
 putting the website live, spending money) it acts itself, asks you first or never does it, and a weekly token cap
@@ -42,8 +42,8 @@ again to update. Read it first if you like: [install.sh](install.sh).
 
 ## Your own company
 
-tpng runs on macOS (launchd for the services, the keychain for credentials) with Node 22 and one of Codex, Claude
-Code or Gemini CLI.
+tpng runs on macOS (launchd for the services, the keychain for credentials) with Node 22 and Codex or
+Claude Code.
 
 `tpng` opens the setup in your browser: a few questions (name, kind of business, where it stands, budget, how free
 the team is, AI plan), then the sign-in of your AI plan and the start. At the end the browser shows the company's

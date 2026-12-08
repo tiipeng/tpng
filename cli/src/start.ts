@@ -108,7 +108,8 @@ export const PRESET_CHOICES = [
   { value: "careful", label: "Careful", hint: "mails, posts and the website wait for your yes; spends nothing; works calmly" },
   { value: "balanced", label: "Balanced", hint: "mails and posts itself; first contacts, the website and spending ask you" },
   { value: "free", label: "Free", hint: "does everything itself and works as much as it can" }] as const;
-export const RUNTIME_LABELS = { codex: "ChatGPT (Codex)", claude: "Claude (Claude Code)", gemini: "Google (Gemini CLI)" } as const;
+/** The plans a new company can start with. Gemini CLI takes no personal Google plan any more, only an API key (tpng setup). */
+export const RUNTIME_LABELS = { codex: "ChatGPT (Codex)", claude: "Claude (Claude Code)" } as const;
 
 const LOCALES: Record<string, string> = { en: "English", de: "Deutsch", es: "Español", fr: "Français", it: "Italiano", pt: "Português", nl: "Nederlands" };
 
@@ -116,7 +117,7 @@ const LOCALES: Record<string, string> = { en: "English", de: "Deutsch", es: "Esp
 export function guessStart(): StartGuesses {
   const full = spawnSync("id", ["-F"], { encoding: "utf8" }).stdout?.trim() ?? "";
   const locale = (process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || "").slice(0, 2).toLowerCase();
-  const runtimes = (["codex", "claude", "gemini"] as const).filter((n) => which(n) !== n);
+  const runtimes = (["codex", "claude"] as const).filter((n) => which(n) !== n);
   const first = full.split(/\s+/)[0] ?? "";
   return { founder: first ? first[0].toUpperCase() + first.slice(1) : undefined, language: LOCALES[locale], runtimes };
 }
@@ -125,7 +126,7 @@ export function guessStart(): StartGuesses {
 export interface StartGuesses {
   founder?: string;
   language?: string;
-  runtimes?: ("codex" | "claude" | "gemini")[];
+  runtimes?: ("codex" | "claude")[];
 }
 
 /**
@@ -178,7 +179,7 @@ export async function askStart(p: Prompter, print: (line: string) => void, guess
   const never = await p.text("Anything the team must never do?", { optional: true });
   const rules = never ? [never] : [];
 
-  const installed = guess.runtimes?.length ? guess.runtimes : (["codex", "claude", "gemini"] as const);
+  const installed = guess.runtimes?.length ? guess.runtimes : (["codex", "claude"] as const);
   const runtimeChoices = (Object.entries(RUNTIME_LABELS) as [keyof typeof RUNTIME_LABELS, string][])
     .filter(([v]) => installed.includes(v)).map(([value, label]) => ({ value, label }));
   const runtime = runtimeChoices.length === 1 ? runtimeChoices[0].value

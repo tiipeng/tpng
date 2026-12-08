@@ -40,15 +40,15 @@ async function setupRuntime(name: RuntimeName, p: Prompter, main: boolean): Prom
   // the AI plan chosen in tpng start is set up without asking; others only when wanted
   if (!main && !(await p.confirm(`Also use ${rt.title} for agents?`, false))) return false;
   console.log(`\n${rt.title}`);
-  const way = await p.select("How do you sign in?", [
+  // Google ended the sign-in with personal plans in Gemini CLI
+  if (name === "gemini") console.log("  Gemini CLI needs an API key from Google, billed by use; a Google AI plan does not work with it.");
+  const way = name === "gemini" ? "api" : await p.select("How do you sign in?", [
     { value: "subscription", label: "With my subscription", hint: "recommended" }, { value: "api", label: "With an API key" }], "subscription");
   const home = resolvePath(HOMES[name]);
   mkdirSync(home, { recursive: true });
-  const env = { ...process.env, ...(name === "codex" ? { CODEX_HOME: home } : name === "claude" ? { CLAUDE_CONFIG_DIR: home }
-    : { GEMINI_CLI_HOME: home, GEMINI_FORCE_FILE_STORAGE: "true", GOOGLE_GENAI_USE_GCA: "true" }) };
+  const env = { ...process.env, ...(name === "codex" ? { CODEX_HOME: home } : name === "claude" ? { CLAUDE_CONFIG_DIR: home } : {}) };
   // only whether a login exists, never its content
-  const already = name === "codex" ? existsSync(join(home, "auth.json")) : name === "claude" ? Boolean(credentials.get("claude-token"))
-    : ["oauth_creds.json", "gemini-credentials.json"].some((f) => existsSync(join(home, ".gemini", f)));
+  const already = name === "codex" ? existsSync(join(home, "auth.json")) : Boolean(credentials.get("claude-token"));
   let ok = true;
   if (way === "subscription" && already && !(await p.confirm(`${rt.title} is already signed in for the agents. Sign in again?`, false))) {
     // keep the login
@@ -58,10 +58,6 @@ async function setupRuntime(name: RuntimeName, p: Prompter, main: boolean): Prom
     const device = await p.select("Where do you sign in?", [
       { value: "browser", label: "In a browser on this Mac" }, { value: "code", label: "With a code on another device", hint: "for a remote session" }], "browser");
     ok = spawnSync(program, ["login", ...(device === "code" ? ["--device-auth"] : [])], { env, stdio: "inherit" }).status === 0;
-  } else if (name === "gemini") {
-    console.log("  Gemini CLI now opens: sign in with Google, then leave it with /quit.");
-    ok = spawnSync(program, [], { env, stdio: "inherit" }).status === 0
-      && ["oauth_creds.json", "gemini-credentials.json"].some((f) => existsSync(join(home, ".gemini", f)));
   } else {
     console.log("  Claude Code now opens its login and prints a long-lived token for unattended agents.");
     ok = spawnSync(program, ["setup-token"], { env, stdio: "inherit" }).status === 0 && (await storeSecret(KEYS[`${name}/${way}`]));

@@ -65,7 +65,7 @@ function signInState() {
   const ready = RUNTIMES[runtime].ready(c)[0];
   // the CEO starts writing its welcome as soon as it can: while the founder is still on the last screens
   if (ready) startWelcome();
-  // Claude Code and Gemini CLI sign in with their own window or a token: the page points to the terminal for them
+  // Claude Code signs in with its own window and a token: the page points to the terminal for it
   return { runtime, title: RUNTIMES[runtime].title, ready, busy: Boolean(run.login) && !ready, url: run.url, error: run.error,
     terminal: runtime !== "codex" };
 }
@@ -173,6 +173,10 @@ export function startSignIn(): void {
   const s = signInState();
   if (!s) throw new Error("Set up the company first.");
   if (s.ready || run.login || s.terminal) return;
+  if (which("codex") === "codex") {
+    run.error = "Codex is not installed on this Mac yet. Run this in the terminal, then try again: npm install -g @openai/codex";
+    return;
+  }
   const home = resolvePath(HOMES.codex);
   mkdirSync(home, { recursive: true });
   Object.assign(run, { url: null, error: null });

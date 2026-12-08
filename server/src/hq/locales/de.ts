@@ -548,6 +548,8 @@ export const de: Record<string, string> = {
   "Starting …": "Startet …",
   "Start the company": "Firma starten",
   "That did not work ({code}).": "Das hat nicht geklappt ({code}).",
+  "Codex is not installed on this Mac yet. Run this in the terminal, then try again: npm install -g @openai/codex":
+    "Codex ist auf diesem Mac noch nicht installiert. Führe das im Terminal aus und versuch es dann noch einmal: npm install -g @openai/codex",
   "The sign-in did not finish. Try again.": "Die Anmeldung ist nicht fertig geworden. Versuch es noch einmal.",
   "An online shop": "Ein Onlineshop",
   "A newsletter or content brand": "Ein Newsletter oder eine Content-Marke",

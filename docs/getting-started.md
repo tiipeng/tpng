@@ -1,7 +1,13 @@
 # Getting started
 
 From a fresh Mac to a running company in about ten minutes. You need a Mac that stays switched on (a Mac mini is
-ideal), Node 22, Git and a paid AI plan: ChatGPT with Codex, Claude with Claude Code, or Google AI with Gemini CLI.
+ideal) and a paid ChatGPT plan (Plus, Pro, Business, Edu or Enterprise), which the team works on through Codex.
+
+Three things have to be on the Mac first, in this order:
+
+1. [Homebrew](https://brew.sh); it brings Git along. Run the commands it shows at the end.
+2. Node: `brew install node`
+3. Codex: `npm install -g @openai/codex`
 
 ## 1. Install
 
