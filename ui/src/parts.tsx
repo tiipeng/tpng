@@ -12,6 +12,7 @@ export const ICONS = {
   work: "M12 3.5l8.5 4.7L12 13 3.5 8.2zM3.5 12.8L12 17.6l8.5-4.8",
   flow: "M5 4a2 2 0 1 0 0 4a2 2 0 0 0 0-4M19 16a2 2 0 1 0 0 4a2 2 0 0 0 0-4M7 6h4a3 3 0 0 1 3 3v6a3 3 0 0 0 3 3M3 18h7",
   money: "M3.5 6.5h17v12h-17zM3.5 10.5h17M15.5 15h2.5",
+  connections: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   settings: "M4 7h9M17 7h3M15 5a2 2 0 1 0 0 4a2 2 0 0 0 0-4M4 17h3M11 17h9M9 15a2 2 0 1 0 0 4a2 2 0 0 0 0-4",
   search: "M10.5 4.5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M15 15l5 5",
   plus: "M12 5v14M5 12h14",
@@ -25,8 +26,13 @@ export const ICONS = {
   shield: "M12 3.5l7 2.8v5.2c0 4.3-2.9 7.6-7 9c-4.1-1.4-7-4.7-7-9V6.3zM9.5 12l1.8 1.8L15 10",
   mail: "M4 6.5h16v11H4zM4.5 7l7.5 6l7.5-6",
   eye: "M2.5 12s3.5-6.5 9.5-6.5s9.5 6.5 9.5 6.5s-3.5 6.5-9.5 6.5s-9.5-6.5-9.5-6.5zM12 9.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 0 0 0-5.6",
+  clip: "M19 11.5l-7.2 7.2a4.5 4.5 0 0 1-6.4-6.4l7.6-7.6a3 3 0 0 1 4.3 4.3l-7.6 7.5a1.5 1.5 0 0 1-2.1-2.1l6.8-6.8",
   send: "M12 19V5M6 11l6-6l6 6",
   chevron: "M9 6l6 6l-6 6",
+  back: "M15 6l-6 6l6 6",
+  globe: "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17M3.5 12h17M12 3.5c-2.3 2.4-3.4 5.2-3.4 8.5s1.1 6.1 3.4 8.5M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5",
+  browser: "M3.5 5.5h17v13h-17zM3.5 9h17M6.5 7.25h.01M9 7.25h.01",
+  folder: "M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2.5h7.5A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z",
 };
 
 export const LEVELS: [string, string][] = [["low", "Low"], ["medium", "Medium"], ["high", "High"]];
@@ -74,7 +80,7 @@ export function Runs({ id }: { id: string }) {
           <div className="li" key={r.id}>
             <i className={"svc" + (r.ok ? "" : " bad")} />
             <span className="lit">
-              <b style={{ fontWeight: 400, overflowWrap: "anywhere" }}>{r.trigger || "—"}</b>
+              <b style={{ fontWeight: 400, overflowWrap: "anywhere" }}>{r.trigger ? t(r.trigger) : "—"}</b>
               <span>{r.t + (r.minutes !== null ? ` · ${r.minutes} min` : "") + " · " + t(r.end)}</span>
             </span>
           </div>
@@ -119,24 +125,36 @@ export function WithFiles({ text }: { text: unknown }) {
   return (
     <>
       {pieces(text).map((p, i) => typeof p === "string" ? p : (
-        <button key={i} className="dlink" onClick={(e) => { e.stopPropagation(); openFile(p.ref); }}>{p.name}</button>
+        <button type="button" key={i} className="dlink" onClick={(e) => { e.stopPropagation(); openFile(p.ref); }}>{p.name}</button>
       ))}
     </>
   );
 }
 
 export function Toggle({ on, label, onClick, disabled }: { on: boolean; label: string; onClick: () => void; disabled?: boolean }) {
-  return <button className="sw" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onClick} />;
+  return <button type="button" className="sw" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onClick} />;
 }
 
-/** A number with − and +; zero, where it means "none", can show a word instead (zero). */
-export function Stepper({ value, suffix, step, min, max, put, zero }:
-  { value: number; suffix: string; step: number; min: number; max: number; put: (value: number) => void; zero?: string }) {
+/**
+ * A number with − and +; zero, where it means "none", can show a word instead (zero). Where zero means "as inherited",
+ * base is the inherited number, and − and + step from it.
+ */
+export function Stepper({ value, suffix, step, min, max, put, zero, base }:
+  { value: number; suffix: string; step: number; min: number; max: number; put: (value: number) => void; zero?: string; base?: number }) {
+  // the number counts on at once; quick taps add up before the server's answer comes back
+  const [own, setOwn] = useState<number | null>(null);
+  useEffect(() => setOwn(null), [value]);
+  const now = own ?? value;
+  const from = now === 0 && base ? base : now;
+  const to = (v: number) => {
+    setOwn(v);
+    put(v);
+  };
   return (
     <span className="step">
-      <button aria-label={t("less")} onClick={() => put(Math.max(min, value - step))}>−</button>
-      <span>{value === 0 && zero ? zero : value + (suffix ? " " + suffix : "")}</span>
-      <button aria-label={t("more")} onClick={() => put(Math.min(max, value + step))}>+</button>
+      <button type="button" aria-label={t("less")} onClick={() => to(Math.max(min, from - step))}>−</button>
+      <span>{now === 0 && zero ? zero : now + (suffix ? " " + suffix : "")}</span>
+      <button type="button" aria-label={t("more")} onClick={() => to(Math.min(max, from + step))}>+</button>
     </span>
   );
 }
@@ -145,7 +163,7 @@ export function Segmented({ options, value, put }: { options: [string, string][]
   return (
     <span className="segsm">
       {options.map(([id, label]) => (
-        <button key={id} className={value === id ? "on" : ""} aria-pressed={value === id} onClick={() => put(id)}>{t(label)}</button>
+        <button type="button" key={id} className={value === id ? "on" : ""} aria-pressed={value === id} onClick={() => put(id)}>{t(label)}</button>
       ))}
     </span>
   );
@@ -201,7 +219,7 @@ export function Empty({ children }: { children: ReactNode }) {
 export function ExpandRow({ id, children }: { id: string; children: ReactNode }) {
   const { open, toggleOpen } = useUi();
   return (
-    <button className="li" aria-expanded={Boolean(open[id])} onClick={() => toggleOpen(id)}>
+    <button type="button" className="li" aria-expanded={Boolean(open[id])} onClick={() => toggleOpen(id)}>
       {children}
       <Icon d={ICONS.chevron} className={"ic chev" + (open[id] ? " on" : "")} />
     </button>

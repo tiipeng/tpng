@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { credentials, instance, paths } from "@avs/core";
-import { agentSetup, browserMcpArgs, closedPaths, CHROME_TOKEN, codexAccount, ensureKeychainRule, GeminiWatch, jsonIn, meansArgs, RUNTIMES, runtimeError, runtimeOf,
+import { agentSetup, browserMcpArgs, closedPaths, closedSkills, CHROME_TOKEN, codexAccount, ensureKeychainRule, GeminiWatch, jsonIn, meansArgs, RUNTIMES, runtimeError, runtimeOf,
   rules, SANDBOX_EXEC, seatbeltProfile, type AgentConfig } from "./index.js";
 
 const saved = { ...codexAccount };
@@ -66,6 +66,29 @@ describe("runtime command", () => {
     expect(RUNTIMES.codex.env({})).toEqual({ [CHROME_TOKEN]: "tok" });
   });
 
+  it("when Codex does not answer, its last list of plugins and servers counts, without any key", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "avs-codex-"));
+    const program = (body: string) => writeFileSync(join(tmp, "codex"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const before = [paths.state, agentSetup.path];
+    [paths.state, agentSetup.path] = [tmp, tmp];
+    try {
+      program(`if [ "$1" = plugin ]; then echo "pets@remote   installed, enabled  0.1   plugin_x"; else echo '[{"name":"crm","transport":{"url":"https://crm.example/mcp?key=k1","env":{"T":"k2"}}}]'; fi`);
+      expect(saved.installedPlugins()).toEqual([["pets@remote", "plugin_x"]]);
+      expect(saved.mcpServers()).toEqual([["crm", { url: "https://crm.example/mcp" }]]);
+      program(`head -c 3000000 /dev/zero | tr '\\0' '\\n'; echo "new@remote   installed, enabled  0.1   plugin_y"`);
+      expect(saved.installedPlugins()).toEqual([["new@remote", "plugin_y"]]); // a long list is read whole
+      program(`echo "pets@remote   installed, enabled  0.1   plugin_x"`);
+      saved.installedPlugins();
+      program("exit 1");
+      expect(saved.installedPlugins()).toEqual([["pets@remote", "plugin_x"]]);
+      expect(saved.mcpServers()).toEqual([["crm", { url: "https://crm.example/mcp" }]]);
+      expect(readFileSync(join(tmp, "codex_lists.json"), "utf8")).not.toMatch(/k1|k2/);
+    } finally {
+      [paths.state, agentSetup.path] = before;
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it("account plugins are off unless allowed by name or app", () => {
     agentSetup.codexConfig = "/not/there/config.toml";
     codexAccount.installedPlugins = () => [["gmail@openai-curated-remote", "plugin_connector_1p_x"],
@@ -112,30 +135,54 @@ describe("what agents may read", () => {
     const home = mkdtempSync(join(tmpdir(), "avs-home-"));
     const make = (...parts: string[]) => mkdirSync(join(home, ...parts), { recursive: true });
     for (const p of [["AVS", "ceo"], ["AVS", "agent", "codex"], ["AVS", "backups"], ["AVS", "browser", "google"], ["Projects", "website"],
-      ["Projects", "other"], [".cloudflared"], [".ssh"], [".npm"], ["Library", "Caches", "pip"], ["Library", "Caches", "other-app"], ["Library", "Keychains"]]) {
+      ["Projects", "other"], [".cloudflared"], [".ssh"], [".npm"], [".local", "lib", "node_modules"], [".local", "share", "keyrings"], ["Library", "Caches", "pip"], ["Library", "Caches", "other-app"], ["Library", "Keychains"]]) {
       make(...p);
     }
     writeFileSync(join(home, ".zshrc"), "");
     Object.assign(paths, { root: join(home, "AVS") });
     const closed = closedPaths([join(home, "AVS", "ceo"), join(home, "Projects", "website")], [join(home, "AVS", "agent", "codex")], home);
-    for (const p of [".zshrc", ".cloudflared", ".ssh", "Projects/other", "Library/Caches/other-app", "Library/Keychains", "AVS/agent/codex",
+    for (const p of [".zshrc", ".cloudflared", ".ssh", "Projects/other", "Library/Caches/other-app", "Library/Keychains", "AVS/agent/codex", ".local/share",
       "AVS/backups", "AVS/browser/google"]) {
       expect(closed, p).toContain(join(home, p));
     }
-    for (const p of ["AVS", "AVS/ceo", "Projects", "Projects/website", ".npm", "Library", "Library/Caches", "Library/Caches/pip"]) {
+    for (const p of ["AVS", "AVS/ceo", "Projects", "Projects/website", ".npm", ".local", ".local/lib", "Library", "Library/Caches", "Library/Caches/pip"]) {
       expect(closed, p).not.toContain(join(home, p));
     }
     // a block that uses the signed-in browser gets it
     const signedIn = closedPaths([join(home, "AVS", "browser", "google")], [], home);
     expect(signedIn).not.toContain(join(home, "AVS", "browser", "google"));
-    // off a Mac the shell's secrets are files under the installation; no agent reads them
+    // the shell's vault under the installation and its master key: no agent reads them
     vi.stubEnv("TPNG_SECRETS", "keychain");
     expect(closedPaths([join(home, "AVS", "ceo")], [], home)).not.toContain(join(home, "AVS", "secrets"));
-    vi.stubEnv("TPNG_SECRETS", "files");
+    vi.stubEnv("TPNG_SECRETS", "vault");
     vi.stubEnv("TPNG_SECRETS_DIR", "");
-    expect(closedPaths([join(home, "AVS", "ceo")], [], home)).toContain(join(home, "AVS", "secrets"));
+    vi.stubEnv("TPNG_MASTER_KEY_FILE", join(home, "AVS", "keys", "master.key"));
+    expect(closedPaths([join(home, "AVS", "ceo")], [], home)).toEqual(expect.arrayContaining([join(home, "AVS", "secrets"), join(home, "AVS", "keys")]));
     vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });
+  });
+});
+
+describe("skills an agent may not open", () => {
+  it("are left out of what Codex lists: the founder's own and the runtime home's, not one in an opened folder", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "avs-skills-")));
+    const skill = (...p: string[]) => {
+      mkdirSync(join(root, ...p), { recursive: true });
+      writeFileSync(join(root, ...p, "SKILL.md"), "---\nname: x\n---\n");
+      return join(root, ...p, "SKILL.md");
+    };
+    const own = skill("home", ".agents", "skills", "founder-plan");
+    const system = skill("agent", "codex", "skills", ".system", "imagegen");
+    const plugin = skill("agent", "codex", "plugins", "cache", "notion", "3.0", "skills", "notion-pages");
+    const chrome = skill("agent", "codex", "plugins", "cache", "chrome", "1.0", "skills", "browse");
+    skill("agent", "codex", "plugins", "cache", "x", "node_modules", "dep");
+    const fs = { [join(root, "home")]: "deny", [join(root, "agent")]: "deny",
+      [join(root, "agent", "codex", "plugins", "cache", "chrome")]: "read" };
+    const roots = [join(root, "home", ".agents", "skills"), join(root, "agent", "codex", "skills"), join(root, "agent", "codex", "plugins")];
+    expect(closedSkills(roots, fs)).toEqual([own, system, plugin]);
+    expect(closedSkills(roots, fs)).not.toContain(chrome); // opened again for the agent
+    expect(closedSkills([join(root, "missing")], fs)).toEqual([]);
+    rmSync(root, { recursive: true, force: true });
   });
 });
 

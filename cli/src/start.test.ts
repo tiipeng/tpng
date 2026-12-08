@@ -6,7 +6,7 @@ import { paths, strftime } from "@avs/core";
 import { machine, neighbours, placement, type Neighbour } from "./neighbours.js";
 import { toPlist } from "./plist.js";
 import { launchd } from "./services.js";
-import { askStart, goalOf, startCompany, type StartAnswers } from "./start.js";
+import { languageOf, askStart, goalOf, startCompany, type StartAnswers } from "./start.js";
 import { scriptedPrompter } from "./prompt.js";
 import { chooseLanguage, launch, makeCompany, readPage } from "./wizard.js";
 import { writeWelcome } from "./welcome.js";
@@ -63,9 +63,12 @@ describe("avs start", () => {
     expect(existsSync(join(root, "projects", "sample-bakery"))).toBe(true);
     expect(ceo.test_keys).toEqual({});
     const units = ceo.units as Record<string, { active?: boolean; connections?: unknown }>;
-    expect(units.sales.active).toBe(true);
-    expect(units.research.active).toBe(false); // a shop starts without a market watch
-    expect(lines.join("\n")).toContain("Lena (Sales)");
+    // the CEO starts alone and does the work itself; the prepared roles wait until it brings them in
+    expect(Object.entries(units).filter(([u, v]) => !u.startsWith("_") && typeof v === "object" && v.active)).toEqual([]);
+    expect(units.sales).toMatchObject({ active: false, person: "Lena" });
+    expect(ceo.ceo_does_not_build).toBe(false);
+    expect(lines.join("\n")).toContain("Team: the CEO alone for now");
+    expect(readFileSync(join(home, "config", "HANDBOOK.md"), "utf8")).toContain("| CEO | everything for now");
     expect(Object.values(units).some((u) => typeof u === "object" && u.connections)).toBe(false);
 
     const goal = readFileSync(join(home, "config", "GOAL.md"), "utf8");
@@ -106,6 +109,8 @@ describe("avs start", () => {
     expect(goal).toContain("write to customers and the public in English");
     expect(json(join(home, "config", "ceo.json"))).toMatchObject({ language: "Deutsch", public_language: "English", activity: "calm",
       freedom: { mail: "ask", contact: "ask", post: "ask", publish: "ask", spend: "never" } });
+    // "About you" in HQ speaks the founder's language
+    expect(readFileSync(join(root, "founder", "FOUNDER.md"), "utf8")).toBe("# Sam\n\nFührt My Lab.\n");
   });
 
   it("software asks about the software; what this Mac knows is suggested, and one installed AI is not asked for", async () => {
@@ -113,7 +118,7 @@ describe("avs start", () => {
     const lines: string[] = [];
     const a = await askStart(p, (l) => lines.push(l), { founder: "Sam", language: "Deutsch", runtimes: ["codex"] });
     expect(a).toMatchObject({ founder: "Sam", template: "saas", stage: "launched", language: "Deutsch", public_language: "Deutsch",
-      budget: 100, preset: "balanced", activity: "active", rules: [], runtime: "codex" });
+      budget: 100, preset: "careful", activity: "calm", rules: [], runtime: "codex" });
     expect(p.asked).toContain("What is the software, in a few words?");
     expect(p.asked.some((q) => q.includes("Which AI plan"))).toBe(false);
     expect(lines.join("\n")).toContain("AI plan: ChatGPT (Codex).");
@@ -139,13 +144,19 @@ describe("avs start", () => {
       ceoFiles.config = saved.ceo;
     });
     expect(() => makeCompany({ company: " " })).toThrow("The company needs a name.");
-    makeCompany({ company: "Sample Bakery", template: "shop", what: "sourdough bread", preset: "careful", runtime: "codex", budget: 50,
-      language: "Deutsch" });
-    expect(json(join(home, "config", "ceo.json"))).toMatchObject({ studio: "Sample Bakery", activity: "calm", language: "Deutsch",
-      public_language: "Deutsch", runtime: "codex", freedom: { spend: "never" }, zentrale_language: "English" });
+    expect(() => makeCompany({ company: "Sample Bakery", jobs: ["juggling"] })).toThrow("Choose the work your employee takes over.");
+    // the page can only allow what the job needs: spending stays off, whatever it sends
+    makeCompany({ company: "Sample Bakery", what: "sourdough bread", jobs: ["social"], runtime: "codex", language: "Deutsch", freedom: { post: "self", spend: "self" },
+      detail: { channels: ["Instagram", "Pinterest", "TikTok"], per_week: 5 } });
+    expect(json(join(home, "config", "ceo.json"))).toMatchObject({ studio: "Sample Bakery", person: "Jonas", activity: "active", language: "Deutsch",
+      public_language: "Deutsch", runtime: "codex", freedom: { post: "self", mail: "ask", spend: "never" }, zentrale_language: "English",
+      token_cap_week: 30_000_000 }); // a new employee never works without a limit
     expect(() => chooseLanguage({ language: "Klingon" })).toThrow("This language is not available yet.");
-    expect(readFileSync(join(home, "config", "GOAL.md"), "utf8")).toContain("Sell sourdough bread online");
-    expect(() => makeCompany({ company: "Again" })).toThrow("There is a company here already.");
+    const goal = readFileSync(join(home, "config", "GOAL.md"), "utf8");
+    expect(goal).toContain("5 posts a week on Instagram and TikTok");
+    expect(goal).toContain("- What it sells: sourdough bread");
+    expect(goal).not.toContain("Pinterest");
+    expect(() => makeCompany({ company: "Again", jobs: ["social"] })).toThrow("There is a company here already.");
     await expect(launch(async () => undefined)).rejects.toThrow("Sign in first.");
   });
 
@@ -200,10 +211,67 @@ describe("avs start", () => {
     const w = await writeWelcome();
     expect(w.by).toBe("prepared");
     expect(w.greeting).toContain(`Hallo ${answers.founder}, ich bin der CEO von ${answers.company}.`);
-    expect(Object.keys(w.intros)).toContain("sales");
+    expect(w.greeting).toContain("hole ich Leute dazu"); // alone at first
+    expect(w.intros).toEqual({});
     expect(json(join(home, "state", "welcome.json"))).toMatchObject({ by: "prepared" });
     expect(readFileSync(join(home, "state", "founder_archive.jsonl"), "utf8")).toContain(`ich bin der CEO von ${answers.company}`);
     expect((await writeWelcome()).written).toBe(w.written); // once
+  });
+
+  it("an AI employee does its job itself, under its own name, and starts on the first evening", () => {
+    const home = join(root, "company");
+    const now = new Date(2031, 0, 6, 21, 30);
+    const lines = startCompany(home, { ...answers, jobs: ["mails"], budget: 0, rules: [], detail: { tool: "Gmail", describe: "delivery times" },
+      freedom: { mail: "self" } }, now);
+    const ceo = json(join(home, "config", "ceo.json"));
+    expect(ceo).toMatchObject({ person: "Lena", picture: "fox", ceo_does_not_build: false, freedom: { mail: "self", contact: "ask", post: "ask", spend: "never" },
+      deadlines: [{ what: "reply templates for the 3 most frequent questions", until: "2031-01-07" }] });
+    // nobody else works: the employee is the whole company
+    expect(Object.values(ceo.units).filter((u) => typeof u === "object" && (u as { active?: boolean }).active)).toEqual([]);
+    const goal = readFileSync(join(home, "config", "GOAL.md"), "utf8");
+    expect(goal).toContain("Take over the customer mails of Sample Bakery");
+    expect(goal).toContain("- Mailbox: Gmail");
+    expect(goal).toContain("- Mostly about: delivery times");
+    expect(goal).toContain("- tells Kim what only Kim can answer");
+    expect(goal).toContain(`- By ${strftime(new Date(2031, 0, 7), "%d.%m.%Y")}: reply templates for the 3 most frequent questions.`);
+    // the night after the start is no rest: it works until the next morning
+    expect(json(join(home, "state", "ceo.json")).night_until).toMatch(/^2031-01-07T07:00:00/);
+    expect(lines?.join("\n")).toContain("Your AI employee: Lena");
+  });
+
+  it("a second job is the colleague who does that work in a team", () => {
+    const home = join(root, "company");
+    startCompany(home, { ...answers, jobs: ["social", "offers"], budget: 0 }, new Date(2031, 0, 6, 10));
+    const ceo = json(join(home, "config", "ceo.json"));
+    expect(ceo.person).toBe("Jonas");
+    const active = Object.entries(ceo.units).filter(([, u]) => typeof u === "object" && (u as { active?: boolean }).active);
+    expect(active.map(([k]) => k)).toEqual(["finance"]);
+    expect(active[0][1]).toMatchObject({ person: "Clara", title: "Quotes and invoices", fields: ["mails", "bookings"] });
+    expect(readFileSync(join(home, "config", "GOAL.md"), "utf8")).toContain("Clara does the quotes and invoices for Sample Bakery; you lead them.");
+    // Clara does this job, not the finance role of a team: she works on orders, looks for nobody and keeps no pipeline
+    expect(active[0][1]).toMatchObject({ wake: "order", self_directed: false, pipeline: false, outside_actions: false });
+    const role = readFileSync(join(home, "config", "units", "finance.md"), "utf8");
+    expect(role).toContain("- prepares friendly payment reminders");
+    expect(role).toContain("Jonas leads");
+    const handbook = readFileSync(join(home, "config", "HANDBOOK.md"), "utf8");
+    expect(handbook).toContain("| Clara (quotes and invoices) | writes quotes and follows up open invoices |");
+    expect(handbook).not.toContain("switched off after");
+    expect(handbook).not.toContain("not set yet");
+    // started in the morning, the rest begins the morning after
+    expect(json(join(home, "state", "ceo.json")).night_until).toMatch(/^2031-01-07T07:00:00/);
+  });
+
+  it("whoever has the customer mails leads, and what was said about each job stays with it", () => {
+    const home = join(root, "company");
+    startCompany(home, { ...answers, jobs: ["other", "mails"], detail: { describe: "Sort the photos for {founder}" }, second: { tool: "Gmail" }, budget: 0 });
+    const ceo = json(join(home, "config", "ceo.json"));
+    expect(ceo.person).toBe("Lena");
+    expect(ceo.units.product).toMatchObject({ active: true, person: "Ben", wake: "order" });
+    expect(readFileSync(join(home, "config", "GOAL.md"), "utf8")).toContain("- Mailbox: Gmail");
+    const role = readFileSync(join(home, "config", "units", "product.md"), "utf8");
+    expect(role).toContain("- The work: Sort the photos for {founder}");
+    expect(role).toContain(`- the work as ${answers.founder} describes it`);
+    expect(readFileSync(join(home, "config", "HANDBOOK.md"), "utf8")).toContain(`| Ben (something else) | ${answers.founder}'s own description of the work |`);
   });
 
   it("a business that already sells measures new customers", () => {
@@ -244,5 +312,15 @@ describe("beside another installation", () => {
     expect(placement("2fast", [], machine)).toEqual({ service_prefix: "c2fast.tpng", keychain_prefix: "c2fast-" });
     const other: Neighbour = { home: "/x", prefix: "a.avs", keychain: "a-", ports: { hq: 8790, hq_tailnet: 8790, project_pages: 8793, project_servers_from: 8800 } };
     expect(placement("bakery", [other], machine).ports?.hq).toBe(8900);
+  });
+});
+
+describe("the language a new setup starts in", () => {
+  it("is the Mac's first language, not its region or a second language", () => {
+    expect(languageOf("(\n    de\n)\n", "en_US.UTF-8")).toBe("Deutsch");
+    expect(languageOf('(\n    "de-DE",\n    "en-DE"\n)\n', "")).toBe("Deutsch");
+    expect(languageOf('(\n    "en-DE",\n    "de-DE"\n)\n', "de_DE.UTF-8")).toBe("English");
+    expect(languageOf('(\n    "pl-PL",\n    "de-PL"\n)\n', "de_DE.UTF-8")).toBeUndefined();
+    expect(languageOf("", "de_DE.UTF-8")).toBe("Deutsch");
   });
 });

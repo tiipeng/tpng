@@ -52,7 +52,7 @@ interface Person { id: string; name: string; title: string; image: string | null
 export function people(): Person[] {
   const c = config();
   const [, bs] = unitSettingsOf();
-  return [{ id: "ceo", name: "CEO", title: "Leads the company", image: pictureOf("ceo", c.picture), wake: c.ceo_on_call ? "on_call" : "regular", active: true },
+  return [{ id: "ceo", name: c.person || "CEO", title: c.person ? "Your AI employee" : "Leads the company", image: pictureOf("ceo", c.picture), wake: c.ceo_on_call ? "on_call" : "regular", active: true },
     ...Object.entries(bs).filter(([, v]) => v.active).map(([id, v]) => ({ id, name: v.person || v.title || id, title: v.title || id,
       image: pictureOf(v.person, v.picture), wake: String(v.wake ?? "order"), active: true }))];
 }
@@ -80,9 +80,11 @@ function blocksOf(who: string, day: string, running: string | undefined): FlowBl
 }
 
 /** When a person works next: a time, or what wakes them. */
-function nextOf(p: Person, st: { next_due?: string; block?: unknown }, day: string): { at: string | null; why: string } {
+function nextOf(p: Person, st: { next_due?: string; block?: unknown }, day: string): { at: string | null; why: string; due?: string } {
   if (st.block) return { at: null, why: "working now" };
-  if (p.wake === "regular" && st.next_due) return { at: when(st.next_due, day), why: p.id === "ceo" ? "wake-up call" : "own rhythm" };
+  // paused, nobody starts a block, whatever time was planned
+  if (existsSync(join(paths.state, "PAUSE"))) return { at: null, why: "paused" };
+  if (p.wake === "regular" && st.next_due) return { at: when(st.next_due, day), why: p.id === "ceo" ? "wake-up call" : "own rhythm", due: st.next_due };
   if (p.wake === "on_call") return { at: null, why: "on call" };
   return { at: null, why: p.id === "ceo" ? "when a message comes" : "on a new order" };
 }
@@ -157,12 +159,12 @@ export function flowView(dayWanted?: string): Record<string, unknown> {
     const blocks = blocksOf(p.id, day, (st.block as { id?: string } | undefined)?.id);
     return { id: p.id, name: p.name, title: p.title, image: p.image, blocks, next: nextOf(p, st, today()) };
   });
-  const coming = rows.filter((r) => r.next.at && !r.next.at.includes(".")).sort((a, b) => String(a.next.at).localeCompare(String(b.next.at)))[0];
+  const coming = rows.filter((r) => r.next.at && r.next.due).sort((a, b) => parseIso(a.next.due!).getTime() - parseIso(b.next.due!).getTime())[0];
   const h = handoffs(day, ids);
   const w = waits(today()); // who waits is always now, whatever day is shown
   const blocks = rows.flatMap((r) => r.blocks);
   return {
-    day, today: day === today(), now: hm(isoLocal(unitNow())),
+    day, today: day === today(), now: hm(isoLocal(unitNow())), paused: existsSync(join(paths.state, "PAUSE")),
     night: c.night_rest ? { from: c.night_rest_from ?? 22, until: c.night_rest_until ?? 7 } : null,
     people: rows, handoffs: h, waits: w, outputs: outputs(day, ids),
     counts: { blocks: blocks.length, running: blocks.filter((b) => b.state === "running").length, minutes: blocks.reduce((a, b) => a + (b.minutes ?? 0), 0),
@@ -235,7 +237,8 @@ export function flowBlock(who: string, id: string): Record<string, unknown> | nu
 /** Who works next and when, for the sidebar: the earliest time today, or null. Reads only the state, not the logs. */
 export function nextBlock(): { name: string; at: string } | null {
   const day = today();
+  // the earliest wake-up, also one on a later day
   const next = people().map((p) => ({ p, n: nextOf(p, p.id === "ceo" ? ceoState() : unitState(p.id), day) }))
-    .filter((x) => x.n.at && !x.n.at.includes(".")).sort((a, b) => String(a.n.at).localeCompare(String(b.n.at)))[0];
+    .filter((x) => x.n.at && x.n.due).sort((a, b) => parseIso(a.n.due!).getTime() - parseIso(b.n.due!).getTime())[0];
   return next ? { name: next.p.name, at: String(next.n.at) } : null;
 }

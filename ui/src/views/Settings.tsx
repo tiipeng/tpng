@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { keysOf, postizOf } from "../api.js";
+import { toast } from "../toast.js";
+import { keysOf, postizOf, send } from "../api.js";
 import { inApp, pushOn, pushProbe } from "../push.js";
-import { t } from "../i18n.js";
+import { locale, t } from "../i18n.js";
 import { Empty, ExpandRow, isOpen, LEVELS, LongText, Row, RuntimeRows, Section, Segmented, Stepper, TextSheet, Toggle } from "../parts.js";
 import { useUi, type Sheet } from "../state.js";
 import type { PostizView } from "../types.js";
@@ -29,6 +30,16 @@ const CONVERSATION_HINT = "Tokens per step on average. Lower costs less, higher 
 const WEEKDAYS: [string, string][] = [["1", "Monday"], ["2", "Tuesday"], ["3", "Wednesday"], ["4", "Thursday"], ["5", "Friday"], ["6", "Saturday"],
   ["0", "Sunday"]];
 
+/** A routine's time as the founder reads it: "weekly fri 16:00" → "every Friday, 16:00". */
+function routineTime(when: string): string {
+  const [, kind, day, time] = /^\s*(\w+)\s+(?:(\w+)\s+)?(\d{1,2}:\d{2})\s*$/.exec(when) ?? [];
+  const weekday = WEEKDAYS.find(([, name]) => day && name.slice(0, 3).toLowerCase() === day.slice(0, 3).toLowerCase());
+  if (kind?.toLowerCase() === "daily") return t("daily, {time}", { time });
+  if (kind?.toLowerCase() === "weekly" && weekday) return t("every {day}, {time}", { day: t(weekday[1]), time });
+  if (kind?.toLowerCase() === "monthly" && day) return t("monthly on day {day}, {time}", { day, time });
+  return when;
+}
+
 /** The kinds of outward action the founder sets the company's freedom for (server: agents/company/freedom.ts). */
 const FREEDOM: [string, string][] = [["mail", "Sending mails"], ["contact", "Writing to new people (first contact)"], ["post", "Posting on the company accounts"],
   ["publish", "Putting the website live"], ["spend", "Spending money"]];
@@ -40,13 +51,13 @@ function PushRow() {
     return <span className="row" style={{ display: "flex", gap: 8 }}><span className="lbl">{t("on")}</span><button className="pillbtn" onClick={() => void pushProbe()}>{t("Test")}</button></span>;
   }
   if (push === "off") return <button className="pillbtn pri" onClick={async () => { if (await pushOn()) setPush("on"); }}>{t("Switch on")}</button>;
-  return <span className="lbl">{push === "unsupported" ? t("add to home screen first") : "…"}</span>;
+  return <span className="lbl">{push === "unsupported" ? t("add to home screen first") : push === "insecure" ? t("only when HQ runs on https") : "…"}</span>;
 }
 
 interface KeyLine { project: string; key: string; service: string; stored: boolean }
 
 /**
- * Keys for the shell and the projects: the founder pastes a key once; it goes into this Mac's keychain and is never
+ * Keys for the shell and the projects: the founder pastes a key once; it goes into tpng's vault and is never
  * shown again. With a project it is also assigned there, and the project servers restart to read it.
  */
 /** Social media through Postiz: which connected channel is the company's account per platform, and what Postiz measured. */
@@ -60,7 +71,7 @@ function SocialMedia() {
     <Section title="Social media" label={v?.host ? (v.cloud ? t("through Postiz Cloud") : t("through Postiz on {host}", { host: v.host })) : t("through Postiz")}>
       <div className="list">
         {!v ? <Empty>{t("Loading …")}</Empty> : !v.key ? (
-          <Row label={t("Postiz is not connected")}><span className="lbl" style={{ whiteSpace: "normal" }}>{t("in the terminal: tpng setup postiz")}</span></Row>
+          <Row label={t("Postiz is not connected")}><span className="lbl" style={{ whiteSpace: "normal" }}>{t("Only TikTok needs it; you sign in to the others under Connections. In the terminal: tpng setup postiz")}</span></Row>
         ) : <>
           {v.error && <Row label={t("Postiz does not answer")}><span className="lbl warnt" style={{ whiteSpace: "normal" }}>{v.error}</span></Row>}
           {(v.channels ?? []).map((c) => (
@@ -107,7 +118,7 @@ function Keys() {
     load();
   };
   return (
-    <div id="keys"><Section title="Keys" label={t("into this Mac's keychain")}>
+    <div id="keys"><Section title="Keys" label={t("into tpng's vault")}>
       <div className="list">
         {keys?.lines.length ? keys.lines.map((l) => (
           <div className="kv" key={l.project + l.key}>
@@ -116,7 +127,7 @@ function Keys() {
           </div>
         )) : <Empty>{t("No key is assigned to a project yet")}</Empty>}
         <form className="sheet keyform" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-          <label>{t("Name in the keychain")}
+          <label>{t("Name in the vault")}
             <input value={form.service} spellCheck={false} autoCapitalize="off" onChange={(e) => setForm({ ...form, service: e.target.value.toLowerCase() })} />
           </label>
           <label>{t("Key")}
@@ -125,7 +136,7 @@ function Keys() {
           </label>
           <label>{t("For project (optional)")}
             <select value={form.project} onChange={(e) => setForm({ ...form, project: e.target.value })}>
-              <option value="">{t("none, only into the keychain")}</option>
+              <option value="">{t("none, only into the vault")}</option>
               {(keys?.projects ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
           </label>
@@ -139,7 +150,7 @@ function Keys() {
             <button type="submit" className="pillbtn pri" disabled={!form.value.trim() || form.service.length < 6}>{t("Store")}</button>
             {saved && <span className="lbl">{t("{name} is stored.", { name: saved })}</span>}
           </div>
-          <p className="lbl">{t("The key goes straight into this Mac's keychain; neither HQ nor the agents ever show or send it. Names and assignments the task names under Already prepared.")}</p>
+          <p className="lbl">{t("The key goes straight into tpng's vault, encrypted; neither HQ nor the agents ever show or send it. Names and assignments the task names under Already prepared.")}</p>
         </form>
       </div>
     </Section></div>
@@ -177,6 +188,12 @@ function Choices({ options, hints, value, put, label }: { options: [string, stri
   );
 }
 
+/** A service's state in words: a time in it stays as it is, the rest in the founder's language. */
+function timeText(text: string): string {
+  const time = /\d\d\.\d\d\. \d\d:\d\d/.exec(text)?.[0];
+  return time ? t(text.replace(time, "{time}"), { time }) : t(text);
+}
+
 function Part({ id, title, hint, children }: { id: string; title: string; hint?: string; children: React.ReactNode }) {
   return (
     <section id={id} className="part">
@@ -187,7 +204,7 @@ function Part({ id, title, hint, children }: { id: string; title: string; hint?:
 }
 
 export function Settings() {
-  const { situation: L, post, open, sheet, setSheet, showWelcome } = useUi();
+  const { situation: L, post, open, sheet, setSheet, showWelcome, go } = useUi();
   const k = L.quota;
   const b = L.budget;
   const e = L.settings;
@@ -201,6 +218,7 @@ export function Settings() {
           <p className="eyebrow">{t("Only you change these · each change counts from the team's next block, and the CEO hears about it")}</p>
           <h1 className="h1">{t("Settings")}</h1>
         </div>
+        <button className="pillbtn" onClick={() => go("connections")}>{t("Connections")}</button>
       </header>
       <div className="settings">
         <nav className="subnav" aria-label={t("Settings sections")}>
@@ -221,10 +239,15 @@ export function Settings() {
             </div>
           </Part>
 
-          <Part id="ai" title="AI" hint={t("{n} % of this week used · starts again {date}", { n: Math.round(k.percent), date: k.reset })}>
+          <Part id="ai" title="AI" hint={t(k.reset === "unknown" ? "{n} % of this week used" : "{n} % of this week used · starts again {date}", { n: Math.round(k.percent), date: k.reset })}>
             <Choices options={MODEL_PLANS} hints={MODEL_PLAN_HINT} value={e.model_plan} put={(w) => put({ what: "model_plan", value: w })} label={t("AI for the team")} />
             <div className="list">
               {b.month !== null && <Row label={t("Budget a month")}><Stepper value={b.month} suffix="€" step={10} min={0} max={5000} put={(w) => put({ what: "budget", value: w })} /></Row>}
+              <Row label={<>{t("Limit for the AI in seven days")}<span className="lbl" style={{ display: "block", whiteSpace: "normal" }}>
+                {t("{n} million tokens used. A work session takes about half a million; at the limit the team stops and tells you", { n: e.week_tokens.toLocaleString(locale()) })}</span></>}>
+                <Stepper value={e.token_cap_week} suffix={t("million")} zero={t("none")} step={10} min={0} max={5000}
+                  put={(w) => put({ what: "token_cap_week", value: w })} />
+              </Row>
               {(e.runtimes ?? []).map((l) => (
                 <Row key={l.id} label={t("Sign-in {name}", { name: l.title })}>
                   <span style={{ whiteSpace: "normal" }}>{l.ready ? t("ready") + " (" + t(l.hint) + ")" : t("missing, in the terminal: tpng setup")}</span>
@@ -240,7 +263,7 @@ export function Settings() {
               )}
             </div>
             <div className="list">
-              <ExpandRow id="advanced"><span className="lit"><b>{t("Advanced")}</b><span>{t("Runtime, model, thinking depth, conversation size, token cap")}</span></span></ExpandRow>
+              <ExpandRow id="advanced"><span className="lit"><b>{t("Advanced")}</b><span>{t("Runtime, model, thinking depth, conversation size")}</span></span></ExpandRow>
               {open.advanced && <>
                 <RuntimeRows e={e} apply={put} />
                 <Row label={t("CEO reasoning effort")}><Segmented options={LEVELS} value={e.reasoning} put={(w) => put({ what: "reasoning", value: w })} /></Row>
@@ -251,11 +274,6 @@ export function Settings() {
                   <Stepper value={e.conversation_k} suffix="k" zero={t("never")} step={10} min={0} max={500}
                     put={(w) => put({ what: "conversation_tokens", value: w })} />
                 </Row>
-                <Row label={t("Token cap in seven days")}>
-                  <Stepper value={e.token_cap_week} suffix={t("million")} zero={t("none")} step={10} min={0} max={5000}
-                    put={(w) => put({ what: "token_cap_week", value: w })} />
-                </Row>
-                <Row label={t("Used in the last seven days")}><span className="lbl">{t("{n} million tokens", { n: e.week_tokens })}</span></Row>
               </>}
             </div>
           </Part>
@@ -286,7 +304,7 @@ export function Settings() {
               {e.weekly_report && <Row label={t("Weekly report from")}>
                 <Stepper value={e.weekly_report_hour} suffix="h" step={1} min={0} max={23} put={(w) => put({ what: "weekly_report_hour", value: w })} />
               </Row>}
-              <Row label={t("Board, report every morning")}><Toggle on={e.board_active} label={t("Board")} onClick={() => put({ what: "board_active", value: !e.board_active })} /></Row>
+              <Row label={t("Board, report every morning")}><Toggle on={e.board_active} label={t("Board, report every morning")} onClick={() => put({ what: "board_active", value: !e.board_active })} /></Row>
               <Row label={t("First contacts a day")}>
                 <Stepper value={e.first_contacts_per_day} suffix="" step={1} min={0} max={50} put={(w) => put({ what: "first_contacts_per_day", value: w })} />
               </Row>
@@ -302,9 +320,9 @@ export function Settings() {
             <div className="list">
               {L.limits.map((g, i) => (
                 <div key={i}>
-                  <ExpandRow id={"g" + i}><span className="lit"><b>{t(g.what)}</b><span className="two">{g.short}</span></span></ExpandRow>
+                  <ExpandRow id={"g" + i}><span className="lit"><b>{t(g.what)}</b><span className="two">{t(g.short)}</span></span></ExpandRow>
                   {open["g" + i] && (isOpen(sheet, "limit", i) ? <TextSheet save={saveLimit} /> : <>
-                    <div className="docbox"><LongText text={g.text} title={t(g.what)} lines={8} /></div>
+                    <div className="docbox"><LongText text={t(g.text)} title={t(g.what)} lines={8} /></div>
                     <div className="docbtn">
                       <button className="textbtn" onClick={() => setSheet({ kind: "limit", id: i, nr: i, old: g.what, what: g.what, text: g.raw, label: t("What applies"),
                         remove: true, lang: true })}>{t("Change")}</button>
@@ -335,8 +353,8 @@ export function Settings() {
               <div className="list">
                 {L.routines.length ? L.routines.map((r) => (
                   <div className="kv" key={r.id} style={{ alignItems: "center" }}>
-                    <span><b style={{ fontWeight: 600 }}>{r.name}</b>{` · ${r.when}`}{r.last ? <span className="lbl">{" · " + t("last {date}", { date: r.last })}</span> : null}
-                      <LongText text={r.text} title={r.name + " · " + r.when} lines={2} /></span>
+                    <span><b style={{ fontWeight: 600 }}>{r.name}</b>{` · ${routineTime(r.when)}`}{r.last ? <span className="lbl">{" · " + t("last {date}", { date: r.last })}</span> : null}
+                      <LongText text={r.text} title={r.name + " · " + routineTime(r.when)} lines={2} /></span>
                     <button className="pillbtn danger" onClick={() => put({ what: "routine_stop", id: r.id })}>{t("Stop")}</button>
                   </div>
                 )) : <Empty>{t("No routines yet")}</Empty>}
@@ -360,6 +378,12 @@ export function Settings() {
                   put={(w) => put({ what: "zentrale_language", value: w })} />
               </Row>
               <Row label={t("Notifications to the phone")}><PushRow /></Row>
+              {e.notice_mailbox && !L.telegram && <Row label={t("Otherwise by mail to {to}", { to: e.notice_mailbox })}>
+                <span className="row" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  {e.mail_notices && <button className="pillbtn" onClick={async () => { if (await send("/push/mail", {})) toast(t("Sent. Look into your mailbox.")); }}>{t("Test")}</button>}
+                  <Toggle on={e.mail_notices} label={t("Notices by mail")} onClick={() => put({ what: "mail_notices", value: !e.mail_notices })} />
+                </span>
+              </Row>}
               {inApp() && <Row label={t("This phone")}><a className="pillbtn" style={{ textDecoration: "none", color: "inherit" }} href="tpng://disconnect">{t("Connect another company")}</a></Row>}
               {L.welcome && <Row label={t("Welcome and tour")}><button className="pillbtn" onClick={showWelcome}>{t("Show again")}</button></Row>}
             </div>
@@ -369,15 +393,24 @@ export function Settings() {
             <div className="list">
               {L.shell.map((d) => (
                 <Row key={d.name} label={<span style={{ display: "flex", alignItems: "center", gap: 10 }}><i className={"svc" + (d.ok ? "" : " bad")} />{t(d.name)}</span>}>
-                  <span>{t(d.text.replace(/\d\d\.\d\d\. \d\d:\d\d/, "{time}"), { time: /\d\d\.\d\d\. \d\d:\d\d/.exec(d.text)?.[0] ?? "" })}</span>
+                  <span style={{ whiteSpace: "normal" }}>{timeText(d.text)}</span>
                 </Row>
               ))}
+              {L.update && <Row label={L.update.running ? t("tpng is being updated …") : L.update.failed ? t("The update did not work; the version before runs on")
+                : L.update.available ? t("A new version of tpng is there") : t("tpng is up to date")}>
+                {L.update.available && !L.update.running && <button className="pillbtn" onClick={async () => {
+                  if (await post("/update", {})) toast(t("The update runs. It takes a few minutes; HQ is gone for a moment."));
+                }}>{L.update.failed ? t("Try again") : t("Install")}</button>}
+              </Row>}
+              {L.update && <Row label={t("Install updates by themselves at night")}>
+                <Toggle on={L.update.auto} label={t("Install updates by themselves at night")} onClick={() => put({ what: "auto_update", value: !L.update!.auto })} />
+              </Row>}
             </div>
             {L.config_history.length > 0 && (
               <Section title="Changes" label={t("roles and settings")}>
                 <div className="list">
                   {L.config_history.map((h, i) => (
-                    <div className="kv" key={i}><span>{h.message + (h.files.length ? " · " + h.files.slice(0, 3).join(", ") : "")}</span>
+                    <div className="kv" key={i}><span>{t(h.message) + (h.files.length ? " · " + h.files.slice(0, 3).join(", ") : "")}</span>
                       <span style={{ whiteSpace: "nowrap" }}>{h.t}</span></div>
                   ))}
                 </div>

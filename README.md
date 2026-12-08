@@ -12,16 +12,21 @@ desktop, also as an iPhone app), in a terminal console or on Telegram.
 
 ## Install
 
-macOS with Node.js 22.12 or newer and git:
+A Mac, nothing else:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tiipeng/tpng/main/install.sh | sh
-tpng          # set up your company in the browser
+tpng          # the setup in your browser (the installer opens it too), later the console
 tpng demo     # first look at HQ with an invented company, on http://127.0.0.1:8799
 ```
 
-The installer only puts the code in `~/.tpng/code`, builds it and adds the command `tpng` to `~/.local/bin`; run it
-again to update. Read it first if you like: [install.sh](install.sh).
+The installer puts everything into `~/.tpng`: the code, and a Node of its own with Codex, so it neither needs nor
+changes yours. It adds the command `tpng` to `~/.local/bin`. If Apple's command line tools (git) are missing, Apple's own
+window asks to install them. Read it first if you like: [install.sh](install.sh).
+
+New versions are installed by themselves at night: built and tried next to the running one, with the old one back if HQ
+does not answer. HQ's settings switch that off or install one at once; `tpng update` and `tpng update --back` do it in
+the terminal.
 
 ## What it does
 
@@ -42,14 +47,16 @@ again to update. Read it first if you like: [install.sh](install.sh).
 
 ## Your own company
 
-tpng runs on macOS (launchd for the services, the keychain for credentials) with Node 22 and Codex, or
-Claude Code with an API key.
+tpng runs on macOS (launchd for the services; keys in tpng's own encrypted vault) with Codex, or Claude Code with an
+API key.
 
-`tpng` opens the setup in your browser: a few questions (name, kind of business, where it stands, budget, how free
-the team is, AI plan), then the sign-in of your AI plan and the start. At the end the browser shows the company's
-HQ; later `tpng hq` opens it again and `tpng` is the console where you type to your CEO.
+`tpng` opens the setup in your browser: an AI employee for one job (social media, customer mails, quotes and invoices,
+or work you describe; at most two), a few words about it, what it may do on its own and what it asks you first, and
+your AI plan; then the sign-in and the start. The employee is the company's CEO doing the work itself under its own
+name, a second job is the unit that does it in a team, and it starts at once, on the first evening too. At the end
+the browser shows HQ; later `tpng hq` opens it again and `tpng` is the console where you type to your employee.
 
-The same in the terminal:
+The terminal sets up a company with a whole team instead:
 
 ```bash
 tpng start           # the questions, then sign-in and start after a yes each

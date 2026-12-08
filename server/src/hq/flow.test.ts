@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { paths, today } from "@avs/core";
+import { addDays, isoLocal, paths, today } from "@avs/core";
 import { home } from "../agents/units/settings.js";
 import { setUpCompany, type TestCompany } from "../testing/company.js";
 import { flowBlock, flowView } from "./flow.js";
@@ -40,9 +40,14 @@ describe("Flow: how the company works on a day", () => {
     const ben = v.people.find((p) => p.id === "product")!;
     expect(ben.blocks).toEqual([expect.objectContaining({ start: "08:10", end: "09:52", minutes: 102, trigger: "New order from the CEO", state: "done" })]);
     expect(ben.next).toEqual({ at: null, why: "on a new order" });
-    expect(v.people.find((p) => p.id === "sales")!.next).toEqual({ at: "23:30", why: "own rhythm" });
+    expect(v.people.find((p) => p.id === "sales")!.next).toMatchObject({ at: "23:30", why: "own rhythm" });
     expect(v.counts.blocks).toBe(1);
     expect(v.next).toMatchObject({ name: "Lena", at: "23:30" });
+    // a wake-up on a later day is still the next block, not "nobody has a time"
+    const later = isoLocal(addDays(new Date(), 1)).slice(0, 10) + "T08:09:00";
+    writeFileSync(join(home(), "sales.json"), JSON.stringify({ next_due: later }));
+    expect((flowView(day) as { next: { name: string; at: string } | null }).next)
+      .toMatchObject({ name: "Lena", at: `${later.slice(8, 10)}.${later.slice(5, 7)}. 08:09` });
   });
 
   it("shows who handed what to whom, who waits for whom and what was made", () => {

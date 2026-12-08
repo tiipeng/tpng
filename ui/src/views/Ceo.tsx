@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { runsOf } from "../api.js";
-import { t } from "../i18n.js";
+import { runsOf, upload } from "../api.js";
+import { t, tLines } from "../i18n.js";
 import { Avatar, Icon, ICONS, isOpen, LongText, TextSheet } from "../parts.js";
 import { useUi } from "../state.js";
 import { firstLine, longDate } from "../text.js";
@@ -29,6 +29,8 @@ function Overview() {
   }, [L.now]);
   const me = L.tasks.find((p) => p.id === "ceo");
   const person = L.team.find((p) => p.id === "ceo");
+  // an AI employee is the CEO under its own name
+  const lead = person && person.name !== "CEO" ? person.name : null;
   const waiting = me?.next.items ?? [];
   const plans = L.projects.filter((p) => p.ceo_plan);
   const docs = (files.ceo as CeoFile | undefined)?.documents ?? [];
@@ -37,21 +39,21 @@ function Overview() {
   return (
     <div className="cside">
       <section className="ccard cwho">
-        <Avatar p={{ name: "CEO", image: person?.image ?? "ceo", working: kind === "go" }} />
+        <Avatar p={{ name: person?.name ?? "CEO", image: person?.image ?? "ceo", working: kind === "go" }} />
         <div className="whotext">
-          <h1>CEO</h1>
+          <h1>{person?.name ?? "CEO"}</h1>
           <p className={"now " + kind}>{me ? t(me.now.text) : ""}</p>
         </div>
       </section>
       {L.for_you.length > 0 && (
         <button className="ccard foryou" onClick={() => go("home")}>
           <b>{t(L.for_you.length === 1 ? "1 task for you" : "{n} tasks for you", { n: L.for_you.length })}</b>
-          <span>{t(L.for_you[0].title)}</span>
+          <span>{L.for_you[0].action && L.for_you[0].from ? `${L.for_you[0].from}: ${t(L.for_you[0].action)}` : t(L.for_you[0].title)}</span>
           <Icon d={ICONS.chevron} className="ic chev" />
         </button>
       )}
       {waiting.length > 0 && (
-        <Card title="Waiting for the CEO" label={waiting.length}>
+        <Card title={lead ? t("Waiting for {name}", { name: lead }) : "Waiting for the CEO"} label={waiting.length}>
           {waiting.slice(-3).reverse().map((m, i) => (
             <button className="cline" key={i} onClick={() => showText(t(m.label), m.text)}>
               <b>{t(m.label)}</b><span>{m.text}</span>
@@ -71,9 +73,9 @@ function Overview() {
         </Card>
       )}
       {(L.updates ?? []).length > 0 && (
-        <Card title="Updates" label={t("Telegram only gets what needs you")}>
+        <Card title="Updates" label={L.telegram ? t("Telegram only gets what needs you") : undefined}>
           {(L.updates ?? []).slice(0, 4).map((u, i) => (
-            <div className="upd2" key={i}><span className="lbl">{u.t}</span><LongText text={u.text} title={u.t} lines={2} /></div>
+            <div className="upd2" key={i}><span className="lbl">{u.t}</span><LongText text={tLines(u.text)} title={u.t} lines={2} /></div>
           ))}
         </Card>
       )}
@@ -81,7 +83,7 @@ function Overview() {
         {runs && runs.length ? runs.slice(0, 4).map((r) => (
           <div className="crun" key={r.id}>
             <i className={"svc" + (r.ok ? "" : " bad")} />
-            <span>{r.trigger || "—"}</span>
+            <span>{r.trigger ? t(r.trigger) : "—"}</span>
             <span className="lbl">{r.t.slice(-5)}{r.minutes !== null ? ` · ${r.minutes} min` : ""}</span>
           </div>
         )) : <span className="lbl">{runs ? t("No block yet") : t("Loading …")}</span>}
@@ -89,7 +91,7 @@ function Overview() {
       <Card title="Files">
         <div className="cchips">
           {docs.map((d) => (
-            <button className="cchip" key={d.id} title={firstLine(d.text)} onClick={() => showText(t(d.title), d.text || t("This file is missing"))}>
+            <button className="cchip" key={d.id} title={d.text ? firstLine(d.text) : t("missing")} onClick={() => showText(t(d.title), d.text || t("This file is missing"))}>
               {t(d.title)}
             </button>
           ))}
@@ -118,10 +120,25 @@ function Overview() {
   );
 }
 
+/** An attached file in the conversation by its name; the CEO gets its path. */
+const fileNames = (text: string): string => text.replace(/^File: .*\/\d{8}-\d{6}-[0-9a-f]{4}-(.+)$/gm, (_, name: string) => t("File: {name}", { name }));
+
 function Conversation() {
   const { situation: L, post, draft, setDraft, refresh } = useUi();
+  const [files, setFiles] = useState<string[]>([]);
+  const [loading, setLoading] = useState<number | null>(null);
+  const attach = async (picked: File[]) => {
+    for (const f of picked) {
+      setLoading(0);
+      const path = await upload(f, setLoading);
+      if (path) setFiles((all) => [...all, "File: " + path]);
+    }
+    setLoading(null);
+  };
   const box = useRef<HTMLDivElement>(null);
   const last = L.chat.at(-1);
+  const ceo = L.team.find((p) => p.id === "ceo");
+  const to = ceo && ceo.name !== "CEO" ? t("Message to {name}", { name: ceo.name }) : t("Message to the CEO");
   const due = last?.source === "you" || L.tasks.find((p) => p.id === "ceo")?.now.kind === "go";
   useEffect(() => {
     if (!due) return;
@@ -145,6 +162,7 @@ function Conversation() {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [L.chat.length, due]);
   const chat: ReactNode[] = [];
+  const name = L.team.find((p) => p.id === "ceo")?.name ?? "CEO";
   let day = "";
   L.chat.forEach((m, i) => {
     if (m.day !== day) {
@@ -153,14 +171,15 @@ function Conversation() {
     }
     chat.push(
       <div className={"bub " + m.source} key={i}>
-        <LongText text={m.text} title={m.source === "ceo" ? "CEO" : t("You")} lines={10} />
+        <LongText text={fileNames(m.text)} title={m.source === "ceo" ? name : t("You")} lines={10} />
+        {m.files?.map((f) => <a key={f.url} className="bfile" href={f.url} target="_blank" rel="noreferrer">{f.name}</a>)}
         <span className="bt">{m.t}</span>
       </div>,
     );
   });
   return (
     <section className="ccard talk">
-      <div className="chead"><h2>{t("Conversation")}</h2><span className="lbl">{t("The same conversation as in Telegram")}</span></div>
+      <div className="chead"><h2>{t("Conversation")}</h2>{L.telegram && <span className="lbl">{t("The same conversation as in Telegram")}</span>}</div>
       <div className="chat" ref={box} aria-live="polite"
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
         <div className="chatin" ref={inner}>
@@ -170,17 +189,31 @@ function Conversation() {
           )}
         </div>
       </div>
+      {(files.length > 0 || loading !== null) && (
+        <div className="attached" role="status">
+          {files.map((f) => <span key={f}>{fileNames(f)}<button type="button" aria-label={t("Remove")} onClick={() => setFiles(files.filter((x) => x !== f))}>×</button></span>)}
+          {loading !== null && <span>{t("Uploading, {n} %; keep this page open", { n: loading })}</span>}
+        </div>
+      )}
       <form className="send" onSubmit={(e) => {
         e.preventDefault();
-        const text = draft.trim();
-        if (text) {
+        const text = [draft.trim(), ...files].filter(Boolean).join("\n");
+        if (text && loading === null) {
           setDraft("");
+          setFiles([]);
           void post("/message", { text });
         }
       }}>
-        <label className="vh" htmlFor="message">{t("Message to the CEO")}</label>
-        <input id="message" placeholder={t("Message to the CEO")} autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} />
-        <button type="submit" aria-label={t("Send")}><Icon d={ICONS.send} /></button>
+        <label className="vh" htmlFor="message">{to}</label>
+        <input id="message" placeholder={to} autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <span className="filebtn clip">
+          <Icon d={ICONS.clip} />
+          <input type="file" multiple disabled={loading !== null} aria-label={t("Attach files")} title={t("Attach files")} onChange={(e) => {
+            void attach([...(e.target.files ?? [])]);
+            e.target.value = "";
+          }} />
+        </span>
+        <button type="submit" disabled={loading !== null} aria-label={t("Send")}><Icon d={ICONS.send} /></button>
       </form>
     </section>
   );

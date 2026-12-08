@@ -117,8 +117,10 @@ export function situation(nowTime: Date = unitNow()): string {
 export const boardModel = {
   async assess(): Promise<string | null> {
     const c = config();
+    // an AI employee is the CEO under its own name: the founder knows it only by that name
+    const named = c.person ? `\n\nThe CEO is ${c.person}, ${c.founder}'s AI employee: in the report call it ${c.person}, never "the CEO".` : "";
     return outsideModel.question(fill(PROMPT, { studio: c.studio, founder: c.founder, folder: folders().join(", "), situation: situation(),
-      language: c.language ?? "English" }), { blockMinutes: boardSettings.minutes, tools: TOOLS_LIST, folders: folders(), who: "Board" });
+      language: c.language ?? "English" }) + named, { blockMinutes: boardSettings.minutes, tools: TOOLS_LIST, folders: folders(), who: "Board" });
   },
 };
 
@@ -129,12 +131,22 @@ function deliverReport(text: string, why?: string): void {
     + "briefly what you make of each proposal: yes, no or later, with a reason.");
 }
 
-/** No report today yet, after the hour, and the last failed attempt long enough ago. board_active false lets it rest. */
+/** The CEO has not worked yet, or its first block started less than a day ago: there is nothing yet the board could judge. */
+function firstDay(nowTime: Date): boolean {
+  const d = join(paths.logs, "ceo");
+  const first = existsSync(d) ? readdirSync(d).filter((n) => /^\d{8}-\d{6}$/.test(n)).sort()[0] : undefined;
+  if (!first) return true;
+  const start = new Date(+first.slice(0, 4), +first.slice(4, 6) - 1, +first.slice(6, 8), +first.slice(9, 11), +first.slice(11, 13));
+  return nowTime.getTime() - start.getTime() < 24 * 3600_000;
+}
+
+/** No report on the team's first day, none yet today, after the hour, and the last failed attempt long enough ago. board_active false lets it rest. */
 export function boardDue(nowTime: Date): boolean {
   const day = localDate(nowTime);
   if (config().board_active === false || existsSync(join(paths.state, "PAUSE"))) return false;
   const fresh = (attempt: string) => !existsSync(attempt) || Date.now() - statSync(attempt).mtimeMs > boardSettings.retryHours * 3600_000;
   if (occasion() && fresh(join(archiveDir(), "occasion.attempt"))) return true;
+  if (firstDay(nowTime)) return false;
   if (nowTime.getHours() < boardSettings.hour || existsSync(join(archiveDir(), day + ".md"))) return false;
   return fresh(join(archiveDir(), day + ".attempt"));
 }

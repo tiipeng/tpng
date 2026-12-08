@@ -1,17 +1,18 @@
 import { TONES } from "../agents/company/tone.js";
-import { ACTION_NAMES, ACTIONS, freedom, openApprovals, presetOf } from "../agents/company/freedom.js";
+import { ACTION_NAMES, ACTIONS, freedom, mailOf, openApprovals, presetOf } from "../agents/company/freedom.js";
 import { de } from "./locales/de.js";
 import { tokenCap, weekTokens } from "../agents/company/token-cap.js";
 import { conversationLimit } from "../agents/company/conversation.js";
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, extname, join, sep } from "node:path";
-import { addDays, folder, isoLocal, localDate, parseIso, paths, readJson, serviceControl, SERVICES, strftime, today, writeJson } from "@avs/core";
+import { addDays, credentials, folder, isoLocal, localDate, parseIso, paths, readJson, serviceControl, SERVICES, strftime, today, writeJson } from "@avs/core";
 import { companyProjects } from "@avs/hosting";
 import { inbox, mailFiles, outreach } from "@avs/mail";
 import { DEFAULT_RUNTIME, mask, RUNTIMES } from "@avs/runtimes";
 import type { OutsideEntry } from "@avs/shared";
 import { PLANNER, planState, REVIEWER, stories, type PlanState } from "../agents/buildplan.js";
-import { ceoFiles, config, state as ceoState, updatesFile, type CeoConfig } from "../agents/ceo/settings.js";
+import { founderFile } from "../agents/ceo/files.js";
+import { ceoFiles, config, dialog, founderWords, state as ceoState, updatesFile, type CeoConfig } from "../agents/ceo/settings.js";
 import { allIdeas, bookings, months } from "../agents/ideas.js";
 import { dueEntries, pipeline } from "../agents/sales.js";
 import { readTracks } from "../agents/tracks.js";
@@ -20,12 +21,15 @@ import { weeklyGoal } from "../agents/units/goals.js";
 import { channel, readInbox } from "../agents/units/messages.js";
 import { order } from "../agents/units/orders.js";
 import { BUDGET, humansCounts, humansHistory, monthBudget, outsidePath, replyMails } from "../agents/units/outside.js";
+import { comments, postNumbers } from "../agents/company/comments.js";
 import { posts as allPosts } from "../agents/units/posts.js";
 import { quota, resetText } from "../agents/units/quota.js";
 import { home, settings as unitSettingsOf, unitNow, unitSettings, unitState, type Unit } from "../agents/units/settings.js";
+import { updateView } from "../update.js";
 import { nightRest } from "../scheduler/rules.js";
 import { lastBeat, livenessSettings } from "../oversight/liveness.js";
 import { openFounderTasks } from "../agents/company/founder-tasks.js";
+import { hqHandoffs } from "../agents/company/handoff.js";
 import { channelEffort } from "../agents/company/channels.js";
 import { configHistory } from "../agents/company/history.js";
 import { knowledge } from "../agents/company/knowledge.js";
@@ -38,7 +42,7 @@ import { allRoutines } from "../agents/company/routines.js";
 import { activity } from "../agents/company/activity.js";
 import { projectFolders } from "./intake.js";
 import { nextBlock } from "./flow.js";
-import { brief, dayTime, firstSentence, jsonlTail, LINK, long, short } from "./text.js";
+import { brief, dayTime, firstSentence, jsonlTail, leadSentence, LINK, long, short } from "./text.js";
 
 /** What HQ shows: read only, from the same files the agents and the bot use. */
 
@@ -63,6 +67,10 @@ const OPEN_STATES = ["open"];
 const WAITING_FOR = ["waiting for "];
 export const BOARD_PASSED = ["Proposal from the board, please look at it: "];
 export const BOARD_READ = ["Board report of %s read."];
+/** A message to an agent as the founder reads it: the shell writes to agents in English, HQ shows it in the founder's
+ * language before it is shortened, since a cut sentence no longer matches its translation. */
+const heard = (text: string): string => founderWords.say(text);
+
 const SECTION = /^(Situation|Why it is not working|Proposals|Since the last report):\s*$/m;
 
 const real = (p: string): string | null => {
@@ -109,17 +117,28 @@ export interface ForYou {
   /** A prepared task of an agent (founder-tasks.ts): its id and who asked; the answer goes to that agent. */
   task?: string;
   from?: string;
-  /** An action waiting for the founder's approval (freedom.ts): its number. */
+  /** An action waiting for the founder's approval (freedom.ts): its number, what kind it is and a post's image. */
   approval?: string;
+  action?: string;
+  image?: string | null;
+  video?: string | null;
+  /** The mail an approval is about, exactly as it goes out (the signature comes below), with its attachments' names. */
+  mail?: { to: string; subject: string; text: string; files: string[] };
+  /** A request to development that nobody else reads: this installation has no maintenance round. */
+  development?: boolean;
+  /** A step in the company's browser (hq/browser.ts): the request's id and the page to start at. */
+  browser?: string;
+  page?: string;
 }
 
 /**
  * What waits for the founder, from REQUESTS.md: open requests to them (Who: founder or their name, Status: open) and
- * every request whose status says "waiting for <founder>", also those to development; then the agents' prepared tasks.
+ * every request whose status says "waiting for <founder>", also those to development; without a maintenance round also
+ * the open ones to development, to pass on; then the agents' prepared tasks.
  */
 export function forYou(): ForYou[] {
   const path = join(config().memory, "REQUESTS.md");
-  if (!existsSync(path)) return [...approvalItems(), ...taskItems()];
+  if (!existsSync(path)) return [...approvalItems(), ...browserItems(), ...taskItems()];
   const founder = (config().founder ?? "").toLowerCase();
   const out: ForYou[] = [];
   for (const block of readFileSync(path, "utf8").split("\n## ").slice(1)) {
@@ -128,22 +147,58 @@ export function forYou(): ForYou[] {
     for (const m of rest.join("\n").matchAll(/^- (\w+(?: for)?): (.*)$/gm)) fields[m[1]] = m[2].trim();
     const status = (fields.Status ?? "").toLowerCase();
     const toFounder = ["founder", founder].includes((fields.Who ?? "").toLowerCase()) && OPEN_STATES.some((s) => status.startsWith(s));
-    if (toFounder || WAITING_FOR.some((w) => ["founder", founder].some((n) => n && status.startsWith(w + n)))) {
+    const development = !SERVICES.maintenance.wanted!() && (fields.Who ?? "").toLowerCase() === "development" && OPEN_STATES.some((s) => status.startsWith(s));
+    if (development || toFounder || WAITING_FOR.some((w) => ["founder", founder].some((n) => n && status.startsWith(w + n)))) {
       const date = /\((\d\d\.\d\d\.)\d{4}/.exec(head);
       out.push({ title: head.replace(/\s*\(.*\)\s*$/, "").trim(), short: firstSentence(fields["What for"] ?? ""), since: date ? date[1] : "",
-        parts: ["What for", "Cost", "Steps", "Status"].filter((k) => fields[k]).map((k) => [k, long(fields[k], 4000)]) });
+        ...(development ? { development } : {}),
+        // development's steps are not the founder's
+        parts: ["What for", "Cost", "Steps", "Status"].filter((k) => fields[k])
+          .map((k) => [development && k === "Steps" ? "What should change" : k, long(fields[k], 4000)]) });
     }
   }
-  return [...approvalItems(), ...out, ...taskItems()];
+  return [...approvalItems(), ...browserItems(), ...out, ...taskItems()];
 }
+
+/** Who asks: the CEO by the name HQ gives it (an AI employee's), everyone else by the label they asked with. */
+const from = (x: { who: string; label: string }): string => (x.who === "ceo" ? ceoName() : x.label);
 
 /** Actions that wait for the founder's approval (freedom "ask"), oldest first. */
 function approvalItems(): ForYou[] {
-  return openApprovals().map((a) => ({
-    title: `${a.label}: ${ACTION_NAMES[a.kind]}`, short: a.summary, since: `${a.time.slice(8, 10)}.${a.time.slice(5, 7)}.`, approval: a.id, from: a.label,
-    parts: [["What", a.kind === "mail" ? mailText(a.payload) : a.summary], ["From", a.label]] as [string, string][],
+  return openApprovals().map((a) => ({ ...a, held: /\s\(held: (.+)\)$/s.exec(a.summary)?.[1] ?? null }))
+    .map((a) => ({ ...a, summary: a.held ? a.summary.replace(/\s\(held: .+\)$/s, "") : a.summary })).map((a) => ({
+    // a post shows its whole text: the founder approves exactly what goes out
+    title: `${a.label}: ${ACTION_NAMES[a.kind]}`, short: (a.kind === "post" && allPosts()[String(a.payload)]?.text) || a.summary, since: `${a.time.slice(8, 10)}.${a.time.slice(5, 7)}.`, approval: a.id, from: from(a),
+    action: ACTION_NAMES[a.kind], image: a.kind === "post" && postImage(String(a.payload)) ? `/postimage/${String(a.payload)}` : null,
+    video: a.kind === "post" && postVideo(String(a.payload)) ? `/postvideo/${String(a.payload)}` : null,
+    ...(mailOf(a) ? { mail: mailShown(a.payload) } : {}),
+    parts: [["What", mailOf(a) ? mailText(a.payload) : a.summary], ...(a.held ? [["Why", `Held: ${a.held}`]] : []), ...answered(mailOf(a)?.in_reply_to),
+      ["From", from(a)]] as [string, string][],
   }));
 }
+
+const mailShown = (m: unknown): ForYou["mail"] => {
+  const x = (m ?? {}) as { to?: string; subject?: string; text?: string; attachments?: string[] };
+  return { to: x.to ?? "?", subject: x.subject ?? "", text: x.text ?? "", files: (x.attachments ?? []).map((p) => basename(p)) };
+};
+
+/** The mail a reply answers, so the founder can judge the reply. */
+function answered(id?: string | null): [string, string][] {
+  const m = id ? inbox.mail(id) : null;
+  return m && typeof m.text === "string" ? [["Their mail", `${String(m.from ?? "")}\n\n${m.text.trim().slice(0, 6000)}`]] : [];
+}
+
+/** An attachment of a mail that waits for approval, read the way it would be sent: [name, content] or null. */
+export function approvalFile(id: string, n: number): [string, Buffer] | null {
+  const a = openApprovals().find((x) => x.id === id);
+  const m = a ? mailOf(a) : null;
+  const path = m?.in_reply_to ? m.attachments?.[n] : undefined;
+  return path ? outreach.checkAttachments(m!.in_reply_to!, [path])[1]?.[0] ?? null : null;
+}
+
+/** Steps that wait for the founder in the company's browser. */
+const browserItems = (): ForYou[] => hqHandoffs().map((h) => ({ title: h.reason, short: "", since: `${h.time.slice(8, 10)}.${h.time.slice(5, 7)}.`,
+  from: from(h), browser: h.id, page: h.url, parts: [["From", from(h)]] }));
 
 const mailText = (m: unknown): string => {
   const x = (m ?? {}) as { to?: string; subject?: string; text?: string };
@@ -153,8 +208,8 @@ const mailText = (m: unknown): string => {
 /** The agents' prepared tasks for the founder, oldest first. */
 function taskItems(): ForYou[] {
   return openFounderTasks().map((t) => ({
-    title: t.title, short: firstSentence(t.why), since: `${t.time.slice(8, 10)}.${t.time.slice(5, 7)}.`, task: t.id, from: t.label,
-    parts: ([["From", t.label + (t.asks > 1 ? ` (asked ${t.asks} times)` : "")], ["Why", t.why], ["Link", t.link],
+    title: t.title, short: firstSentence(t.why), since: `${t.time.slice(8, 10)}.${t.time.slice(5, 7)}.`, task: t.id, from: from(t),
+    parts: ([["From", from(t) + (t.asks > 1 ? ` (asked ${t.asks} times)` : "")], ["Why", t.why], ["Link", t.link],
       ["Steps", t.steps.map((x, i) => `${i + 1}. ${x}`).join("\n")], ["Prepared", t.prepared.join("\n")], ["Done when", t.done_when]] as [string, string][])
       .filter(([, v]) => v),
   }));
@@ -191,7 +246,8 @@ export function deadlines(): Record<string, unknown>[] {
   return (config().deadlines ?? []).map((t, i) => {
     const until = parseIso(t.until);
     const days = Math.round((until.getTime() - parseIso(today()).getTime()) / 86_400_000);
-    return { i, what: t.what, until: strftime(until, "%d.%m."), iso: t.until, days };
+    // the metric in backticks is for the CEO; HQ shows (and translates) the words before it
+    return { i, what: t.what.replace(/ \(`.*$/, ""), until: strftime(until, "%d.%m."), iso: t.until, days };
   });
 }
 
@@ -228,6 +284,10 @@ export function zentraleTexts(): { locale?: string; texts?: Record<string, strin
 
 /** The languages HQ and the setup can be shown in: English and every language whose words come with AVS. */
 export const ZENTRALE_LANGUAGES = ["English", "Deutsch"];
+
+/** What HQ calls the CEO: an AI employee by its name, otherwise "CEO". */
+export const ceoName = (): string => config().person || "CEO";
+const ceoTitle = (): string => (config().person ? "Your AI employee" : "Leads the company");
 
 /** The words AVS ships for a language as founders name it ("Deutsch", "German"), or null when it stays English. */
 export function shippedTexts(language: string): { locale: string; texts: Record<string, string> } | null {
@@ -287,7 +347,7 @@ function build(name: string, v: Unit): Record<string, unknown> | null {
 export function team(): Record<string, unknown>[] {
   const [, bs] = unitSettingsOf();
   const st = ceoState();
-  const people: Record<string, unknown>[] = [{ id: "ceo", name: "CEO", title: "Leads the company", image: pictureOf("ceo", config().picture), active: true,
+  const people: Record<string, unknown>[] = [{ id: "ceo", name: ceoName(), title: ceoTitle(), image: pictureOf("ceo", config().picture), active: true,
     working: Boolean(st.block), last_result: null }];
   for (const [name, v] of Object.entries(bs)) {
     const res = jsonlTail<{ what: string }>(join(home(), name + "_results.jsonl"), 1);
@@ -331,7 +391,7 @@ export function publicTeam(): { team: PublicMember[]; paused: boolean } {
   const since = (b?: { start?: string } | null) => b?.start ?? null;
   const st = ceoState();
   const ids = ["ceo", ...Object.entries(bs).filter(([, v]) => v.active).map(([n]) => n)];
-  const team: PublicMember[] = [{ id: "ceo", name: "CEO", role: "Leads the company", working: Boolean(st.block), since: since(st.block), ...causeOf(st.block, ids) }];
+  const team: PublicMember[] = [{ id: "ceo", name: ceoName(), role: ceoTitle(), working: Boolean(st.block), since: since(st.block), ...causeOf(st.block, ids) }];
   for (const [name, v] of Object.entries(bs)) {
     if (!v.active) continue;
     const b = unitState(name).block;
@@ -397,8 +457,8 @@ export function forgetPublicNumbers(): void {
 
 /** The name for a sender id in the company channel: person, CEO or shell. */
 function who(ident: string): string {
-  if (ident === "shell") return "Shell";
-  if (ident === "ceo") return "CEO";
+  if (ident === "shell") return heard("Shell");
+  if (ident === "ceo") return ceoName();
   if (ident === "founder") return config().founder || "Founder";
   const v = unitSettingsOf()[1][ident];
   return v?.person || v?.title || ident;
@@ -434,6 +494,7 @@ function nowDoing(name: string, v: Unit, st: ReturnType<typeof unitState>, job: 
   }
   if (b && b.exists && !b.open && b.to_review.length) return ["wait", `waiting for ${who(REVIEWER)} to review ${b.to_review[0]}`];
   if (b && b.exists && !b.open && b.acceptance_due) return ["wait", `waiting for ${who(PLANNER)} to accept the product`];
+  if (st.order_open && st.order_due) return ["wait", `next wake-up call ${dayTime(st.order_due)}`];
   if (st.order_open) {
     // a unit that waits for a colleague's answer to its request waits for that colleague, not for the CEO
     const asked = Object.values(allRequests()).find((r) => r.status === "open" && r.from === name
@@ -476,8 +537,8 @@ function upNext(name: string, v: Unit, b: PlanState | null): { points: string[];
     }
   }
   for (const m of readInbox(name)) {
-    points.push(`Message from ${who(m.source)}: ${brief(m.text, 90)}`);
-    items.push({ kind: "message", label: "From " + who(m.source), text: long(m.text.replace(LINK, "(link)")) });
+    points.push(`Message from ${who(m.source)}: ${brief(heard(m.text), 90)}`);
+    items.push({ kind: "message", label: "From " + who(m.source), text: long(heard(m.text).replace(LINK, "(link)")) });
   }
   if (v.pipeline) {
     for (const e of dueEntries(pipeline(), today())) {
@@ -503,6 +564,13 @@ function deliveredToday(name: string): { t: string; what: string; evidence: stri
     .map((e) => ({ t: e.time.slice(11, 16), what: long(e.what), evidence: long(String(e.evidence ?? "").replace(LINK, "(link)")) }));
 }
 
+/** What the CEO reported as done today without a question to the founder (its "CEO: …" notices), newest first. */
+function ceoDeliveredToday(): { t: string; what: string; evidence: string }[] {
+  return jsonlTail<{ time: string; kind: string; text: string }>(updatesFile(), 50)
+    .filter((u) => u.time.startsWith(today()) && u.text.startsWith("CEO: ")).reverse().slice(0, 6)
+    .map((u) => ({ t: u.time.slice(11, 16), what: leadSentence(u.text.slice(5).replace(LINK, "(link)")), evidence: "" }));
+}
+
 /** For every person: current order, what they are doing, what is up next. */
 export function tasks(): Record<string, unknown>[] {
   const [c, bs] = unitSettingsOf();
@@ -516,10 +584,11 @@ export function tasks(): Record<string, unknown>[] {
   } else if (c.ceo_on_call) [kind, sentence] = ["wait", "on call only: when you write or someone is stuck"];
   else [kind, sentence] = ["wait", st.next_due ? `next wake-up call ${dayTime(st.next_due)}` : "waiting"];
   const arrival = readInbox("ceo");
-  const people: Record<string, unknown>[] = [{ id: "ceo", name: "CEO", title: "Leads the company", image: pictureOf("ceo", config().picture), active: true, order: null,
-    now: { kind, text: sentence }, next: { points: arrival.slice(-NEXT_COUNT).map((m) => `Message from ${who(m.source)}: ${brief(m.text, 90)}`),
+  const people: Record<string, unknown>[] = [{ id: "ceo", name: ceoName(), title: ceoTitle(), image: pictureOf("ceo", config().picture), active: true, order: null,
+    now: { kind, text: sentence }, next: { points: arrival.slice(-NEXT_COUNT).map((m) => `Message from ${who(m.source)}: ${brief(heard(m.text), 90)}`),
       more: Math.max(0, arrival.length - NEXT_COUNT),
-      items: arrival.slice(-12).map((m) => ({ kind: "message", label: "From " + who(m.source), text: long(m.text.replace(LINK, "(link)")) })) } }];
+      items: arrival.slice(-12).map((m) => ({ kind: "message", label: "From " + who(m.source), text: long(heard(m.text).replace(LINK, "(link)")) })) },
+    delivered: ceoDeliveredToday() }];
   for (const [name, v] of Object.entries(bs)) {
     const job = order(name);
     const b = v.work_folder && job.buildplan ? planState(v.work_folder) : null;
@@ -547,11 +616,11 @@ export function channelLines(n = 8, length = 140): Record<string, unknown>[] {
   } catch {
     // no configuration: the founder is "You"
   }
-  Object.assign(names, { ceo: "CEO", shell: "Shell", founder });
+  Object.assign(names, { ceo: ceoName(), shell: heard("Shell"), founder });
   const out: { t: string; source: string; to: string; toAll: string[]; fromName: string; toName: string; text: string }[] = [];
   for (const m of channel().slice(-3 * n)) {
     const z = { t: m.time.slice(11, 16), source: m.source, to: m.to, toAll: [m.to], fromName: names[m.source] ?? m.source,
-      toName: names[m.to] ?? m.to, text: long(m.text.replace(LINK, "(link)"), length) };
+      toName: names[m.to] ?? m.to, text: long((m.source === "shell" ? heard(m.text) : m.text).replace(LINK, "(link)"), length) };
     const previous = out.at(-1);
     if (previous && previous.source === z.source && previous.t === z.t && previous.text === z.text) {
       if (!previous.toAll.includes(z.to)) {
@@ -605,7 +674,8 @@ export function ideasView(): Record<string, unknown>[] {
     .filter(([, i]) => i.status !== "dropped").slice(0, 12)
     .map(([k, i]) => ({ ...Object.fromEntries(["title", "idea", "who_pays", "why_now", "smallest_test", "expected_revenue", "risks", "evidence_links", "ceo_note"]
       .map((f) => [f, long((i as Record<string, unknown>)[f])])), id: k, status: i.status, t: dayTime(i.time),
-    project: i.project ? (i.existing ? i.project : basename(i.project)) : null, existing: Boolean(i.existing) }));
+    project: i.project ? (i.existing ? i.project : basename(i.project)) : null, existing: Boolean(i.existing),
+    from: i.source === "founder" ? "you" : i.source === "ceo" ? "ceo" : "team" }));
 }
 
 /** Finance entries per month, running costs and the last entries. */
@@ -637,20 +707,36 @@ export function history(days = 7): Record<string, unknown>[] {
 }
 
 /** The path of the image for post nr, only from the posts' image folder. */
-export function postImage(nr: string): string | null {
+export const postImage = (nr: string): string | null => postMedia(nr, "image", [".png", ".jpg", ".jpeg"]);
+/** The path of the video for post nr, from the same folder. */
+export const postVideo = (nr: string): string | null => postMedia(nr, "video", [".mp4"]);
+
+function postMedia(nr: string, kind: "image" | "video", endings: string[]): string | null {
   if (!/^\d{1,5}$/.test(nr)) return null;
-  const p = allPosts()[nr];
-  if (!p?.image) return null;
-  const path = real(p.image);
+  const stored = allPosts()[nr]?.[kind];
+  if (!stored) return null;
+  const path = real(stored);
   const folder = real(join(home(), "post_images"));
   return path && folder && path.startsWith(folder + sep) && !path.slice(folder.length + 1).includes(sep)
-    && [".png", ".jpg", ".jpeg"].includes(extname(path).toLowerCase()) ? path : null;
+    && endings.includes(extname(path).toLowerCase()) ? path : null;
 }
 
+/** The newest comments on the company accounts and what became of them. */
+export const commentsView = (n = 20): Record<string, unknown>[] => comments().slice(-n).reverse().map((c) => ({ nr: c.nr, platform: c.platform, author: c.author,
+  text: c.text, t: dayTime(isoLocal(new Date(c.time))), link: c.link.startsWith("https://") ? c.link : null, status: c.status, answer: c.answer ?? null }));
+
 export function postsView(n = 6, length = 280): Record<string, unknown>[] {
+  const numbers = Object.fromEntries(postNumbers().map((p) => [p.link, p.numbers]));
   return Object.entries(allPosts()).sort(([, a], [, b]) => (b.time ?? "").localeCompare(a.time ?? "")).filter(([, p]) => p.status === "online")
     .slice(0, n).map(([nr, p]) => ({ nr, platform: p.platform, text: long(p.text, length), t: dayTime(p.time ?? ""), by: p.source ?? null,
-      link: String(p.link ?? "").startsWith("https://") ? p.link : null, image: postImage(nr) ? `/postimage/${nr}` : null }));
+      link: String(p.link ?? "").startsWith("https://") ? p.link : null, image: postImage(nr) ? `/postimage/${nr}` : null,
+      numbers: numbers[p.link ?? ""] ?? null }));
+}
+
+/** Whether the agents' Chromium runs, as the service found at its start; nothing before the first check. */
+function browserState(): { name: string; ok: boolean; text: string }[] {
+  const s = readJson<{ ok?: boolean; text?: string }>(join(paths.state, "browser.json"), {});
+  return typeof s.ok === "boolean" ? [{ name: "Browser of the agents", ok: s.ok, text: s.text ?? "" }] : [];
 }
 
 /** One point per service: is it running, and how did its last run end (read only). */
@@ -673,7 +759,7 @@ export const servicesView = {
         text = ok ? (last ? "last " + dayTime(last) : "not run yet") : "last run failed";
       }
       return [{ name: d.title, ok, text }];
-    }).concat([signOfLife()]);
+    }).concat([signOfLife(), ...browserState()]);
   },
 };
 
@@ -691,6 +777,7 @@ export function settingsView(): Record<string, unknown> {
   const to = outreach.firstContactCountries();
   return { reasoning: c.reasoning ?? "high", block_minutes: c.block_minutes ?? 90, conversation_k: Math.round(conversationLimit(c) / 1000),
     board_active: c.board_active !== false, activity: activity(c),
+    mail_notices: c.mail_notices !== false, notice_mailbox: inbox.connectedMailbox(),
     night_rest: Boolean(c.night_rest), night_rest_from: c.night_rest_from ?? 22, night_rest_until: c.night_rest_until ?? 7,
     first_contacts_per_day: s.first_contacts_per_day ?? 10, runtime: c.runtime || DEFAULT_RUNTIME, model: c.model ?? null,
     freedom: Object.fromEntries(ACTIONS.map((k) => [k, freedom(k, c)])), preset: presetOf(c),
@@ -719,25 +806,37 @@ export function welcomeSeen(): boolean {
   return true;
 }
 
+/** A file the CEO gave the founder with a message, by the message's time and its place there; checked again like at sending. */
+export function chatFile(time: string, n: number): string | null {
+  const path = dialog().find((m) => m.source === "ceo" && m.time === time && m.files?.[n])?.files?.[n];
+  return path ? founderFile(config(), path) : null;
+}
+
 export function situation(): Record<string, unknown> {
   const k = quota();
   const z = humansCounts(today());
   const metrics = readJson<Record<string, { value?: number }>>(ceoFiles.metrics, {});
-  const chat = jsonlTail<{ source?: string; time?: string; text?: string }>(ceoFiles.founderArchive, 14).map((m) => ({
-    source: m.source === "ceo" ? "ceo" : "you", t: (m.time ?? "").slice(11, 16), day: (m.time ?? "").slice(0, 10), text: long(m.text) }));
+  // what the CEO already took, then what still waits in its inbox: the founder's message shows as soon as it is sent
+  const said = [...jsonlTail<{ source?: string; time?: string; text?: string; files?: string[] }>(ceoFiles.founderArchive, 14),
+    ...jsonlTail<{ source?: string; time?: string; text?: string; files?: string[] }>(ceoFiles.founderInbox, 14)].slice(-14);
+  const chat = said.map((m) => ({
+    source: m.source === "ceo" ? "ceo" : "you", t: (m.time ?? "").slice(11, 16), day: (m.time ?? "").slice(0, 10), text: long(m.text),
+    ...(m.source === "ceo" && m.files?.length ? { files: m.files.map((f, i) => ({ name: basename(f), url: `/chatfile?t=${encodeURIComponent(m.time ?? "")}&n=${i}` })) } : {}) }));
   const lastCeo = [...chat].reverse().find((m) => m.source === "ceo");
   return {
     now: isoLocal(unitNow(), "minutes"), studio: config().studio ?? "", founder: config().founder ?? "", next_block: nextBlock(), paused: existsSync(join(paths.state, "PAUSE")),
     signed_out: noneSignedIn(config()),
+    // whether the founder also talks with the team in Telegram (without reading the bot's token)
+    telegram: credentials.has("telegram-bot"),
     welcome: welcomeView(),
     numbers: { reached: (z.person ?? 0) + (z.public ?? 0), replies: z.reply ?? 0, payments: metrics.paying_customers?.value ?? 0,
       turnover: monthTurnover() },
     history: history(), for_you: forYou(), replies: replies(), board: board(),
-    ceo: lastCeo ? { t: lastCeo.t, sentence: firstSentence(lastCeo.text) } : null, deadlines: deadlines(),
+    ceo: lastCeo ? { t: lastCeo.t, sentence: leadSentence(lastCeo.text) } : null, deadlines: deadlines(),
     tracks: Object.fromEntries(Object.entries(readTracks()).map(([key, v]) => [key, v && typeof v === "object" ? { ...v, short: brief(v.state, 120) } : v])),
-    texts: zentraleTexts(), sales: salesView(), channels: channelEffort(), team: team(), tasks: tasks(), channel: channelLines(50, 20000), posts: postsView(12, 20000), chat,
+    texts: zentraleTexts(), sales: salesView(), channels: channelEffort(), team: team(), tasks: tasks(), channel: channelLines(50, 20000), posts: postsView(12, 20000), comments: commentsView(), chat,
     quota: { percent: k.percent, reset: resetText(k) }, budget: budget(), ideas: ideasView(), updates: updatesView(), project_folders: projectFolders(), finance: finance(), limits: limits(),
-    settings: settingsView(), shell: servicesView.list(), for_sale: Object.values(forSale()).map((p) => ({ name: p.name, since: dayTime(p.since) })),
+    settings: settingsView(), shell: servicesView.list(), update: updateView(), for_sale: Object.values(forSale()).map((p) => ({ name: p.name, since: dayTime(p.since) })),
     requests: requestsView(), projects: projectsView(), knowledge: knowledgeView(), routines: routinesView(),
     fallback: fallbackView(config()), config_history: configHistory(10).map((h) => ({ t: dayTime(h.time), message: h.message, files: h.files })),
   };
@@ -805,14 +904,14 @@ export function thread(who: string): Record<string, unknown> | null {
   const job = order(who);
   const since = job.since ?? "";
   const names: Record<string, string> = Object.fromEntries(Object.entries(bs).map(([k, v]) => [k, v.person || v.title || k]));
-  Object.assign(names, { ceo: "CEO", shell: "Shell" });
+  Object.assign(names, { ceo: ceoName(), shell: heard("Shell") });
   const items: { time: string; kind: string; who: string; text: string }[] = [];
-  if (job.text) items.push({ time: since, kind: "order", who: names[job.source === "shell" ? "shell" : "ceo"] ?? "CEO", text: long(job.text, 3000) });
+  if (job.text) items.push({ time: since, kind: "order", who: names[job.source === "shell" ? "shell" : "ceo"] ?? ceoName(), text: long(job.text, 3000) });
   for (const m of channel()) {
     if (m.time < since || (m.source !== who && m.to !== who)) continue;
     if (m.to === who && m.text.startsWith("Order: ")) continue; // the order itself is the first item
     items.push({ time: m.time, kind: m.source === who ? "sent" : "received", who: m.source === who ? `to ${names[m.to] ?? m.to}` : names[m.source] ?? m.source,
-      text: long(m.text.replace(LINK, "(link)")) });
+      text: long((m.source === "shell" ? heard(m.text) : m.text).replace(LINK, "(link)")) });
   }
   for (const r of jsonlTail<{ time: string; what: string; evidence?: string }>(join(home(), who + "_results.jsonl"), 50)) {
     if (r.time >= since) items.push({ time: r.time, kind: "result", who: names[who], text: long(`${r.what}${r.evidence ? ` (${r.evidence})` : ""}`) });
@@ -837,9 +936,17 @@ export function projectsView(): Record<string, unknown>[] {
 }
 
 /** What the founder was told, on Telegram or only here, newest first. */
+/** The shell's notices say "CEO"; a founder with an AI employee knows it by its name. */
+export function withEmployeeName(text: string): string {
+  const name = ceoName();
+  return name === "CEO" ? text : text.replace(/^CEO(?=: | has a task for you: )/, name).replace(/^I stopped the CEO: it tried /, `I stopped ${name}: it tried `)
+    .replace(/^The CEO is stopped until you write to it: /, `${name} is stopped until you write to it: `).replace(/\bThe CEO (?=proposes a new project: |started a new product: |wrote a plan for |changed its plan for |approved post |brought in |switched off )/g, `${name} `)
+    .replace(/^New weekly goal of the CEO:/, `New weekly goal of ${name}:`);
+}
+
 export function updatesView(n = 30): Record<string, unknown>[] {
   return jsonlTail<{ time: string; kind: string; text: string }>(updatesFile(), n).reverse()
-    .map((u) => ({ t: dayTime(u.time), kind: u.kind, text: long(u.text.replace(LINK, "(link)")) }));
+    .map((u) => ({ t: dayTime(u.time), kind: u.kind, text: long(withEmployeeName(u.text).replace(LINK, "(link)")) }));
 }
 
 /** The files of the shared knowledge, newest change first, with their first line. */

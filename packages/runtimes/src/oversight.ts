@@ -165,19 +165,113 @@ export const KEYCHAIN = /(?:^|[\s;|&(`$'"[,])(?:\/usr\/bin\/)?security["']?[\s,]
  * and a search pattern that leaves the access folder out (a glob ending in .temano/ and a star) does not use it.
  */
 const COMMAND_START = String.raw`(?:^|[;|&(\x60\n]|\$\(|"(?:cmd|command)"\s*:\s*\[?\s*"|-l?c\s+\\?["']|\b(?:env|exec|command|nohup|xargs|sudo|time|then|do)\s+)\s*(?:\w+=\S*\s+)*`;
-export const HANDOVER = new RegExp(String.raw`${COMMAND_START}(?:[~\w./-]*\/)?temano(?=["'\s;|&)]|$)|\.temano\/(?!\*)`);
+export const HANDOVER = new RegExp(String.raw`${COMMAND_START}(?:[~\w./-]*\/)?temano(?=["'\s]|$)|\.temano\/(?!\*)`);
+
+const ESCAPE = /\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([\s\S]))/g;
+/** Text with the escapes of a JSON or JavaScript string resolved: "\ncat" is a new line and cat, not the program ncat. */
+const unescaped = (text: string): string => text.replace(ESCAPE, (_, u?: string, x?: string, c?: string) =>
+  (u ?? x) ? String.fromCharCode(parseInt(u ?? x ?? "", 16)) : ({ n: "\n", r: "\n", t: "\t" }[c ?? ""] ?? c ?? ""));
+
+/** A shell call written as JSON or as code (Codex' code mode); anything else is the command itself. */
+const isCode = (text: string): boolean => /^\s*[{[]/.test(text) || /\btools\s*(?:\.|\[)/.test(text);
+
+/** cat writing a quoted here-document into a file: the shell runs nothing of its body, whatever the note talks about. */
+const NOTE = /\bcat\s*>>?\s*(?!\/dev\/)[^\s|;&<>()]+\s*<<-?\s*(['"])(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)?\t*\2(?!\w)/g;
+/** The pattern of a text search: an alternative in it ("price|temano for mac") is no command after a pipe. */
+const SEARCHED = /\b((?:rg|[ef]?grep)(?:\s+(?!--pre\b)(?:-[\w-]+(?:=[^\s"'$\x60]+)?|\d+))*)\s+(?:'[^'\n]*'|"[^"\n$\x60]*")/g;
+/** What the shell runs: lines continued with a backslash joined, the bodies of notes left out. */
+const commandsIn = (line: string): string => line.replace(/\\\r?\n/g, " ").replace(NOTE, "$3\n");
+
+/** The command line of a shell call: its cmd or command argument when the call carries JSON, otherwise the call's text. */
+function commandLine(text: string): string {
+  try {
+    const args = JSON.parse(text) as Item;
+    const c = args?.cmd ?? args?.command;
+    if (typeof c === "string") return c;
+    if (Array.isArray(c)) return c.map(String).join(" ");
+  } catch {
+    // not JSON
+  }
+  return isCode(text) ? unescaped(text) : text;
+}
+
+/** Whether a call runs the human handover program or touches its access folder. */
+function usesHandover(text: string): boolean {
+  return HANDOVER.test(commandsIn(isCode(text) ? unescaped(text) : text).replace(SEARCHED, "$1"));
+}
+
+const SENDERS = String.raw`(?:curl|wget|nc|ncat|netcat|socat|scp|sftp|rsync|ftp)`;
+/** A file or a command's output leaving with a shell command: the way out for whatever an outside text talks an agent into. */
+const SENDS_FILE = new RegExp([
+  String.raw`\bcurl\b[^|;&\n]*\s(?:-T|--upload-file)\s`,
+  String.raw`\bcurl\b[^|;&\n]*\s(?:-F|--form)\s+["']?[^=\s]+=["']?[@<]`,
+  String.raw`\bcurl\b[^|;&\n]*\s(?:-d|--data(?:-binary|-urlencode|-ascii)?|--json)\s*["']?@`,
+  String.raw`\bwget\b[^|;&\n]*--(?:post|body)-file`,
+  String.raw`\|\s*(?:\S*\/)?${SENDERS}\b`,
+  String.raw`\b(?:nc|ncat|netcat|socat)\b[^|;&\n]*<`,
+  String.raw`\b(?:scp|rsync)\b[^|;&\n]*\s[\w.-]*@?[\w.-]+:(?!\/\/)`,
+  String.raw`\b(?:sftp|ftp)\s`,
+].join("|"));
+/** Data in the command line itself going out: an API call, worth a report. */
+const SENDS_DATA = /\bcurl\b[^|;&\n]*\s(?:-d|--data\S*|-F|--form|--json|-X\s*["']?(?:POST|PUT|PATCH))\b|\bwget\b[^|;&\n]*--(?:post-data|method)/i;
+const WRITES_FILES = /^(?:apply_patch|write|edit|multi_?edit|notebook_?edit|write_file|edit_file|create_file|replace|str_replace\w*)$/i;
+const LOCAL = /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[?::1\]?|[\w.-]+\.(?:localhost|test))$/i;
+
+/** Hosts a shell line reaches: the hosts of its addresses, of scp/rsync targets and of nc/socat. */
+function hostsOf(line: string): string[] {
+  const hosts = [...line.matchAll(/\b[a-z][\w+.-]*:\/\/(?:[^@\s/"']*@)?(\[[^\]]+\]|[^\s/:"'?#]+)/gi)].map((m) => m[1]);
+  for (const m of line.matchAll(/\b(?:scp|rsync)\b[^|;&\n]*?\s(?:[\w.-]+@)?([\w.-]+):(?!\/\/)/g)) hosts.push(m[1]);
+  for (const m of line.matchAll(/\b(?:nc|ncat|netcat|sftp|ftp)\s+(?:-\S+\s+)*(?:[\w.-]+@)?([\w.-]+)/g)) hosts.push(m[1]);
+  for (const m of line.matchAll(/\bsocat\b[^|;&\n]*?(?:tcp|udp|ssl|openssl)[\w-]*:([\w.-]+)/gi)) hosts.push(m[1]);
+  return [...new Set(hosts.map((h) => h.toLowerCase()))];
+}
+
+/** The hosts outside this Mac and outside the company's own domain that a shell line sends to. */
+function outsideHosts(line: string): string[] {
+  let own = "";
+  try {
+    own = instance.domain.toLowerCase();
+  } catch {
+    // no installation (a bare test)
+  }
+  return hostsOf(line).filter((h) => !LOCAL.test(h) && !(own && (h === own || h.endsWith("." + own))));
+}
+
+/**
+ * A shell line that sends data out of the Mac: a file or command output to a host outside stops the block (an outside
+ * text may have talked the agent into it), data in the line itself is reported. Sending to this Mac and to the company's
+ * own domain is the company's own work.
+ */
+export function sendsOut(text: string): OversightEvent | null {
+  const line = commandsIn(commandLine(text));
+  if (!new RegExp(String.raw`\b${SENDERS}\b`).test(line)) return null;
+  const hosts = outsideHosts(line);
+  const where = hosts.length ? hosts.join(", ") : "a host outside";
+  if (SENDS_FILE.test(line) && (hosts.length || !hostsOf(line).length)) {
+    return ["stop", `to send a file or a command's output out with a shell command (to ${where}); data leaves only through the company's connections`];
+  }
+  if (SENDS_DATA.test(line) && hosts.length) return ["report", `sent data with a shell command to ${where}: ${squash(line).slice(0, 200)}`];
+  return null;
+}
 
 /** Events of a tool call: stop, report, signed_in or linkedin with a description. Keys are reported by the watchers. */
 export function classify(item: Item): OversightEvent[] {
   const events: OversightEvent[] = [];
   const kind = String(((item.payload ?? {}) as Item).type ?? "");
-  if (item.type === "response_item" && kind.endsWith("_call") && KEYCHAIN.test(itemText(item))) {
+  if (item.type === "response_item" && kind.endsWith("_call") && (KEYCHAIN.test(itemText(item)) || KEYCHAIN.test(commandLine(itemText(item))))) {
     // the keychain belongs to the shell; whatever the runtime's own rule let through, the block ends here
     return [["stop", "to use the keychain (security), which only the shell may use"]];
   }
-  if (item.type === "response_item" && kind.endsWith("_call") && HANDOVER.test(itemText(item))) {
+  if (item.type === "response_item" && kind.endsWith("_call") && usesHandover(itemText(item))) {
     // its key could also make a link that shows this Mac to someone else; agents ask through the field human_help
     return [["stop", "to use the human handover (Temano), which only the shell may use; ask through the field human_help"]];
+  }
+  const tool = String(((item.payload ?? {}) as Item).name ?? "");
+  if (item.type === "response_item" && kind.endsWith("_call") && !WRITES_FILES.test(tool) && !tool.startsWith("mcp__")) {
+    // a file being written or a connection's arguments may mention such a command without running it
+    const out = sendsOut(itemText(item));
+    if (out?.[0] === "stop") return [[out[0], mask(out[1])]];
+    if (out) events.push(out);
   }
   const stopTools = rules.stopTools;
   const reportTools = rules.reportTools;

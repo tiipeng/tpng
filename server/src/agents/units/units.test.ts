@@ -1,12 +1,12 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addDays, addHours, isoLocal, localDate, paths, today, writeJson } from "@avs/core";
+import { addDays, addHours, instance, isoLocal, localDate, paths, today, writeJson } from "@avs/core";
 import { mailFiles } from "@avs/mail";
 import { runCeoBlock, ceoDue } from "../ceo/block.js";
 import { config, save as saveCeo, state as ceoState } from "../ceo/settings.js";
 import { serviceLog } from "../impact.js";
-import { createProject, projects, takeOver } from "../plans.js";
+import { createProject, plans, projects, takeOver } from "../plans.js";
 import { metrics, pipeline, updatePipeline, type NewEntry } from "../sales.js";
 import { answer, setUpCompany, unitAnswer, type TestCompany } from "../../testing/company.js";
 import { agentConfig } from "./prompts.js";
@@ -78,6 +78,15 @@ describe("orders", () => {
     expect(agentConfig(config(), v("sales")).write_dirs).not.toContain(folder);
   });
 
+  it("a plan that names a product by its folder is for that product", async () => {
+    // an AI employee works in the first product's folder and may call it by the folder's name in its first plan
+    const folder = config().work_folder;
+    await takeOver({ product: basename(folder), goal: "Three posts a week", milestones: [
+      { nr: 1, what: "Drafts", done_when: "in HQ", who: "CEO", status: "open", evidence: "" }] });
+    expect(Object.keys(projects())).toEqual([config().product]);
+    expect(plans()[config().product].goal).toBe("Three posts a week");
+  });
+
   it("products with the same slug get separate project folders", async () => {
     const plan = { product: "Demo Package", goal: "First goal", milestones: [
       { nr: 1, what: "Build", done_when: "visible", who: "Ben", status: "open", evidence: "" }] };
@@ -93,6 +102,22 @@ describe("orders", () => {
     await takeOver(other);
     expect(projects()).toEqual(all);
     void createProject;
+  });
+
+  it("without a domain of its own a project names no address", async () => {
+    const saved = instance.values;
+    instance.values = { ...saved, domain: "" };
+    try {
+      await takeOver({ product: "Candle Box", goal: "First sale", milestones: [
+        { nr: 1, what: "Build", done_when: "visible", who: "CEO", status: "open", evidence: "" }] });
+      const folder = projects()["Candle Box"];
+      const readme = readFileSync(join(folder, "README.md"), "utf8");
+      expect(readme).toContain("no domain of its own");
+      expect(readme).not.toMatch(/https:\/\/[\w-]+\.:|@\./);
+      expect(existsSync(serviceLog()) ? readFileSync(serviceLog(), "utf8") : "").not.toContain("address not created");
+    } finally {
+      instance.values = saved;
+    }
   });
 
   it("the post decision asks whether a stranger would stop", () => {
@@ -433,7 +458,7 @@ describe("messages and results", () => {
     expect(note).toContain("finished the order");
     expect(note).toContain("Evidence: Page live: c2");
     const schema = JSON.parse(readFileSync(join(t.tmp, "runs", "sales", readFileSyncDirLast("sales"), "units.schema.json"), "utf8"));
-    expect(schema.properties.goal.properties.state.enum).toEqual(["open", "done", "blocked", "none"]);
+    expect(schema.properties.goal.properties.state.enum).toEqual(["open", "later", "done", "blocked", "none"]);
   });
 
   it("a stuck or blocked goal tells the CEO", async () => {
@@ -487,6 +512,63 @@ describe("messages and results", () => {
     text = ceoSection(st)!; // in the next block only what is new
     expect(text).toContain("Lena (Sales): nothing evidenced delivered.");
     expect(text).toContain("Outside actions and reported expenses: none.");
+  });
+
+  it("a wake-up call that finds nothing lets the unit rest until something comes", async () => {
+    t.units.sales.self_directed = true;
+    t.config({ units: t.units, activity: "full" });
+    await block("sales", [{ answer: unitAnswer() }], "wake_up", "Wake-up call.");
+    const st = unitState("sales");
+    expect(st.rested).toBe(true);
+    st.last_end = isoLocal(addHours(new Date(), -1)); // full would wake it after half an hour
+    saveUnit("sales", st);
+    expect(due("sales")).toBeNull();
+    // a message wakes it as before, and a block for anything else ends the rest
+    deliver("product", "sales", "The page is up, have a look.", true);
+    expect(due("sales")?.[0]).toBe("message");
+    await block("sales", [{ answer: unitAnswer() }], "message", "New message from product.");
+    const after = unitState("sales");
+    expect(after.rested).toBe(false);
+    after.last_end = isoLocal(addHours(new Date(), -1));
+    saveUnit("sales", after);
+    expect(due("sales")?.[0]).toBe("wake_up");
+  });
+
+  it("an order whose rest has its time stays open and wakes the unit then", async () => {
+    giveOrder();
+    const before = ceoInbox().length;
+    await block("sales", [{ answer: unitAnswer({ goal: { state: "later", proof: "The check is due tomorrow." }, next_wake_up_hours: 13 }) }]);
+    let st = unitState("sales");
+    expect([st.order_open, st.continue, ceoInbox().length]).toEqual([true, false, before]);
+    expect(due("sales")).toBeNull();
+    // a message in between is read, the order keeps its time
+    deliver("product", "sales", "The page is up.", true);
+    await block("sales", [{ answer: unitAnswer({ goal: { state: "none", proof: "" } }) }], "message", "New message from product.");
+    expect(unitState("sales").order_due).toBe(st.order_due);
+    st = unitState("sales");
+    expect(st.order_open).toBe(true);
+    st.order_due = isoLocal(addHours(new Date(), -1));
+    saveUnit("sales", st);
+    expect(due("sales")).toEqual(["wake_up", "The time you named for your order has come."]);
+    await block("sales", [{ answer: unitAnswer({ goal: { state: "blocked", proof: "No access." } }) }], "wake_up", "x");
+    expect([unitState("sales").order_open, unitState("sales").order_due]).toEqual([undefined, undefined]);
+  });
+
+  it("empty wake-up calls in a row come less and less often", async () => {
+    t.units.sales.self_directed = true;
+    t.config({ units: t.units });
+    const pause = async (answer = {}, kind = "wake_up") => {
+      await block("sales", [{ answer: unitAnswer({ next_wake_up_hours: 1, ...answer }) }], kind, "x");
+      return Math.round((Date.parse(unitState("sales").next_due!) - Date.now()) / 3_600_000);
+    };
+    const pauses = [];
+    for (let i = 0; i < 5; i++) pauses.push(await pause());
+    expect(pauses).toEqual([1, 2, 4, 8, 8]);
+    expect(await pause({ results: [{ what: "Page is up", evidence: "abc" }] })).toBe(1);
+    await pause();
+    expect(await pause()).toBe(2);
+    await pause({}, "message");
+    expect(await pause()).toBe(1);
   });
 
   it("a self-directed unit works on its weekly goal without an order", async () => {

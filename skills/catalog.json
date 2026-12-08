@@ -60,6 +60,18 @@
    "license": "CC-BY-SA-4.0",
    "version": null,
    "url": "https://github.com/trailofbits/skills"
+  },
+  "blader": {
+   "name": "blader, humanizer",
+   "license": "MIT",
+   "version": "a32f244",
+   "url": "https://github.com/blader/humanizer"
+  },
+  "nlb": {
+   "name": "Next Level Builder, ui-ux-pro-max",
+   "license": "MIT",
+   "version": "81926e8",
+   "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill"
   }
  },
  "skills": {
@@ -324,6 +336,32 @@
    "source": "anth",
    "roles": [
     "finance"
+   ]
+  },
+  "humanizer": {
+   "title": "Text that reads like a person wrote it",
+   "line": "Finds the tells of generated text and rewrites it without changing what it says.",
+   "source": "blader",
+   "roles": [
+    "marketing",
+    "sales"
+   ]
+  },
+  "emil-design-eng": {
+   "title": "Interface details that feel right",
+   "line": "Hover and press states, timing and transitions: the small things that make a UI feel finished.",
+   "source": "emil",
+   "roles": [
+    "product",
+    "review"
+   ]
+  },
+  "ui-ux-pro-max": {
+   "title": "Look up proven design choices",
+   "line": "Searches styles, palettes, font pairings and UX rules on this machine for the product at hand.",
+   "source": "nlb",
+   "roles": [
+    "product"
    ]
   }
  }

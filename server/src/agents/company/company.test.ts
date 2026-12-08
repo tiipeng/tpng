@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,13 +9,14 @@ import { answer, setUpCompany, unitAnswer, type TestCompany } from "../../testin
 import { applyAnswer } from "../ceo/answer.js";
 import { allIdeas } from "../ideas.js";
 import { newProject } from "../../hq/edits.js";
-import { intake, projectFolders } from "../../hq/intake.js";
+import { browseFolders, intake, projectFolders } from "../../hq/intake.js";
 
 const savedIntake = intake.home;
 import { knowledgeEntries, knowledgeView, projectsView, readFile, runsView, thread } from "../../hq/views.js";
 import { ceoDue } from "../ceo/block.js";
 import { config, messenger, state } from "../ceo/settings.js";
 import { apply, unitDue } from "../units/block.js";
+import { first, UNIT } from "../../scheduler/rules.js";
 import { setWeeklyGoal } from "../units/goals.js";
 import { readInbox } from "../units/messages.js";
 import { assign, order, runIdea } from "../units/orders.js";
@@ -44,12 +45,18 @@ afterEach(() => t.restore());
 const unit = (name: string) => settings()[1][name];
 
 describe("products for sale", () => {
-  it("sales works only while requirements has accepted a product", () => {
-    assign("sales", "Find customers.\n\nDone when: one pilot.");
-    expect(unitDue("sales", unit("sales"), unitState("sales"))?.[0]).toBe("order");
+  it("sales works on its own only while requirements has accepted a product, and on the CEO's order or weekly goal always", () => {
     rmSync(join(t.tmp, "for_sale.json"));
     expect(unitDue("sales", unit("sales"), unitState("sales"))).toBeNull();
     expect(unitDue("marketing", unit("marketing"), unitState("marketing"))).not.toBe("halt"); // only sales waits
+    // the CEO's weekly goal is enough too: an AI employee's helper for customer mails gets one in the first block
+    t.units.sales.self_directed = true;
+    t.config({ units: t.units });
+    setWeeklyGoal("sales", "Answer every purchase inquiry within a day", "a draft per inquiry");
+    expect(first(UNIT, "sales", unit("sales"), unitState("sales"))[2]).not.toBe("u_nothing_to_sell");
+    // a business that sells without a product in tpng: the CEO's order is enough
+    assign("sales", "Find customers.\n\nDone when: one pilot.");
+    expect(unitDue("sales", unit("sales"), unitState("sales"))?.[0]).toBe("order");
   });
 
   it("an accepted product is for sale once and everyone who sells hears of it", () => {
@@ -245,6 +252,28 @@ describe("projects come into the company", () => {
     expect(newProject({ title: "Other", text: "z", folder: join(t.tmp, "missing") })).toContain("There is no folder");
   });
 
+  it("the folder browser walks the home folder of the company's computer, and nothing outside it", () => {
+    intake.home = () => t.tmp;
+    const home = t.tmp;
+    mkdirSync(join(t.tmp, "code", "shop"), { recursive: true });
+    mkdirSync(join(t.tmp, ".secret"), { recursive: true });
+    symlinkSync("/etc", join(t.tmp, "code", "out"));
+    try {
+      const top = browseFolders()!;
+      expect(top).toMatchObject({ path: home, parent: null, allowed: false });
+      expect(top.folders.map((f) => f.name)).toContain("code");
+      expect(top.folders.map((f) => f.name)).not.toContain(".secret");
+      const code = browseFolders(join(t.tmp, "code"))!;
+      expect(code).toMatchObject({ parent: home, allowed: true, folders: [{ name: "shop", path: join(home, "code", "shop"), allowed: true }] });
+      expect(browseFolders("/etc")).toBeNull();
+      expect(browseFolders(join(t.tmp, "code", "out"))).toBeNull(); // a link out of the home folder
+      expect(browseFolders(join(t.tmp, "..", ".."))).toBeNull();
+      expect(browseFolders(join(t.tmp, "missing"))).toBeNull();
+    } finally {
+      intake.home = savedIntake;
+    }
+  });
+
   it("a bare folder name is a folder in the company's projects folder, and the form offers those folders", () => {
     intake.home = () => t.tmp;
     const base = join(t.tmp, "company-projects");
@@ -287,6 +316,8 @@ describe("what HQ shows about projects, knowledge and blocks", () => {
     expect(c).toMatchObject({ name: "Club app", phase: "building", step: "being built", done: 1, stories: 2, reviewed: 1, milestones: 2, for_sale: null });
     expect(String(c.page)).toContain("https://club.");
     expect(a).toMatchObject({ name: "My app", phase: "building", step: "brief being written", page: null, plan: null });
+    // the first product, which the founder named when setting up, is a project too, though the shell did not create it
+    expect(projectsView().map((p) => p.folder)).toEqual([club, app, config().work_folder]);
     markForSale(club);
     expect(projectsView()[0]).toMatchObject({ phase: "selling", step: "for sale" });
     expect((projectsView()[0] as { for_sale: string | null }).for_sale).toBeTruthy();

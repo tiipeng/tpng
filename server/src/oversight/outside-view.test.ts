@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { RUNTIMES } from "@avs/runtimes";
 import { setUpCompany, type TestCompany } from "../testing/company.js";
 import { outsideModel } from "./outside-view.js";
 
 describe("the outside view and the board without Claude", () => {
   let t: TestCompany;
   const saved = { ...outsideModel };
+  const ready = RUNTIMES.codex.ready;
   beforeEach(() => {
     t = setUpCompany();
     outsideModel.claude = async () => ({ why: "is not installed" });
+    // signed in, whatever the machine running the tests has
+    RUNTIMES.codex.ready = () => [true, "signed in"];
   });
   afterEach(() => {
+    RUNTIMES.codex.ready = ready;
     Object.assign(outsideModel, saved);
     t.restore();
   });

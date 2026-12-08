@@ -63,7 +63,7 @@ function salesKey(): string | null {
   const own = credentials.get(KEY);
   if (own || !other) return own;
   const key = credentials.keychain(other.service, other.account);
-  if (!key) log(`Stripe sales: keychain entry ${other.service} not readable (missing, or macOS waits for approval)`);
+  if (!key) log(`Stripe sales: entry ${other.service} not readable (missing, or macOS waits for approval)`);
   return key;
 }
 
@@ -132,7 +132,7 @@ export async function checkSales(): Promise<number> {
       book.failing = true;
       writeJson(bookFile(), book);
       notify("The shell can no longer read sales from Stripe: the key is not valid any more or may not read Checkout Sessions. "
-        + "Store a new restricted read key (keychain avs-stripe-read).", "problem");
+        + "Store a new restricted read key (vault entry avs-stripe-read).", "problem");
     }
     return 0;
   }

@@ -1,12 +1,16 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { log, paths } from "@avs/core";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { createFolders, folder, log, masterKeyFile, paths, processCommand, secretsFolder } from "@avs/core";
+import { companyProjects } from "@avs/hosting";
 import { pollForever, telegram } from "@avs/telegram";
-import { recoverCeo, serveCeo } from "./agents/ceo/block.js";
-import { ceoSettings } from "./agents/ceo/settings.js";
+import { recoverCeo, serveCeo, serveMail } from "./agents/ceo/block.js";
+import { ceoSettings, config, tools } from "./agents/ceo/settings.js";
+import { ensureBrowserScript, ensureBrowserTools } from "@avs/tools";
 import { recoverUnits, serveUnits } from "./agents/units/service.js";
 import { maybeRunBoard } from "./oversight/board.js";
 import { maybeLookAtProducts } from "./oversight/product-view.js";
+import { noteVersion } from "./update.js";
 import { wire } from "./wiring.js";
 import { beat } from "./oversight/liveness.js";
 import { restartRound } from "./restart.js";
@@ -16,21 +20,12 @@ import { restartRound } from "./restart.js";
  * Pause: create the file state/PAUSE; deleting it resumes. Restart: `tpng restart` (state/RESTART) once no block runs.
  */
 
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/** One service per installation: the lock file names the running one. */
-function lock(): boolean {
+/** One service per installation: the lock file names the running one. After a reboot its number may belong to another program. */
+export function lock(): boolean {
   const path = join(paths.state, "service.lock");
   if (existsSync(path)) {
     const pid = Number(readFileSync(path, "utf8").trim());
-    if (pid && pid !== process.pid && alive(pid)) return false;
+    if (pid && pid !== process.pid && /\bbin\/service\.js\b/.test(processCommand(pid))) return false;
   }
   const fd = openSync(path, "w");
   writeFileSync(fd, String(process.pid));
@@ -54,17 +49,28 @@ export async function serve(): Promise<number> {
     });
   }
   log(`Service started (pid ${process.pid})`);
+  noteVersion();
   const seen = { free: 0 };
   setInterval(() => {
     if (restartRound(seen)) process.exit(0); // launchd keeps the service alive and starts the new code
   }, 5000);
+  for (const p of createFolders()) log(`Folder created: ${p}`); // an update may bring a new one
   wire();
+  // the helpers the agents' instructions name, with Playwright and Chromium; HQ shows whether that Chromium runs
+  ensureBrowserTools(tools(), log, (r) => {
+    writeFileSync(join(paths.state, "browser.json"), JSON.stringify(r) + "\n");
+    // the browser with the sign-ins sees of this installation only what an agent may upload
+    ensureBrowserScript(tools(), { profile: folder("signed_in_browser"),
+      hidden: [...new Set([homedir(), paths.root, dirname(masterKeyFile()), secretsFolder()])].filter((p) => existsSync(p)),
+      readable: [config().memory, companyProjects.root(), ...["units", "knowledge", "data", "lab"].map(folder)] });
+  });
   if (telegram.chat) void pollForever(log);
   recoverCeo();
   recoverUnits();
   if (ceoSettings.enabled) {
     // the CEO answers the founder while the units work; the units' loop writes the sign of life
     void serveCeo(() => stopping);
+    if (ceoSettings.mailEnabled) void serveMail(() => stopping);
     void serveUnits({ board: maybeRunBoard, products: maybeLookAtProducts }, () => stopping);
   } else {
     beat();

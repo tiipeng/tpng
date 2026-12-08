@@ -13,7 +13,7 @@ import { unitNow, unitSettings } from "../units/settings.js";
 import { applyAnswer } from "./answer.js";
 import { agentEnv, fileHash, holdPaidApps, progressMark, workFolders } from "./means.js";
 import { commitMemory, ensureCeoMemory, newConversation } from "./memory.js";
-import { afterBlock, conversationLimit, lastBlockNote, ownInput } from "../company/conversation.js";
+import { afterBlock, coldConversation, conversationLimit, lastBlockNote, ownInput, dropLostConversation } from "../company/conversation.js";
 import { blockPrompt, firstPrompt } from "./prompt.js";
 import { commitKnowledge, ensureKnowledge } from "../company/knowledge.js";
 import { announceSkills, countSkillUse, ensureSkillLibrary, ensureSkillRequests, provideSkillsTo, takeSkillRequests } from "../company/skills.js";
@@ -60,7 +60,9 @@ export async function runCeoBlock(kind: string, trigger: string): Promise<void> 
   c.model = plannedModel(c, "ceo", c.runtime || DEFAULT_RUNTIME, c.model);
   (c as AgentConfig).compact_tokens = conversationLimit(c);
   switchThread(st, preferred, c.runtime || DEFAULT_RUNTIME);
-  if (preferred === DEFAULT_RUNTIME) noteFallback(c.runtime !== preferred, preferred, c.runtime as string);
+  if (preferred === DEFAULT_RUNTIME) noteFallback((c.runtime || DEFAULT_RUNTIME) !== preferred, preferred, c.runtime || DEFAULT_RUNTIME);
+  const cold = coldConversation(st, conversationLimit(c), unitNow());
+  if (cold) (st.notes ??= []).push(cold);
   const thread = st.thread ?? null;
   const lastNote = lastBlockNote(st, thread);
   if (lastNote) (st.notes ??= []).push(lastNote);
@@ -197,6 +199,7 @@ async function finish(c: CeoConfig, blockId: string, runDir: string, thread: str
     const wait = retry[Math.min(st.errors, retry.length) - 1];
     st.retry_after = isoLocal(addMinutes(unitNow(), wait));
     const error = runtimeError(events, runDir);
+    dropLostConversation(st, error);
     log(`CEO block ${blockId} without answer (exit ${code}): ${error}; retry in ${wait} min`);
     restore(msgs, mails); // the block did not answer them
     restoreInbox("ceo", firmMessages);
@@ -207,6 +210,7 @@ async function finish(c: CeoConfig, blockId: string, runDir: string, thread: str
     note.push(`Your last block contained ${kindOfKey} in a call or an output. Never output keys. Tell ${c.founder} whether it must be renewed and how.`);
   }
   checkWork(c, st, note, answer, reason, mark, journal, outward + acted + browserUse); // the browser counts
+  if (answer) st.rested = kind === "wake_up" && !st.continue;
   delete (st as Record<string, unknown>).outside_in_block;
   (st.notes ??= []).push(...memoryHygiene(c.memory));
   save(st);
@@ -253,26 +257,29 @@ export function recoverCeo(): void {
   const b = st.block;
   if (!b) return;
   delete st.block;
-  killGroup(b.pid);
+  killGroup(b.pid, parseIso(b.start));
   log(`Orphaned CEO block ${b.id} ended`);
   (st.notes ??= []).push(`Your block ${b.id} was aborted by a restart of the shell.`);
   st.continue = true;
   save(st);
 }
 
+/** New mail comes in beside the CEO's blocks, so a customer's mail or the founder's yes does not wait until one ends. */
+export async function serveMail(stopped: () => boolean = () => false): Promise<void> {
+  while (!stopped()) {
+    try {
+      await inbox.fetchMail(log);
+      outageOver("mailbox", "Mailbox");
+    } catch (e) {
+      outage("mailbox", `Mailbox not reachable: ${(e as Error).message}`); // short gaps are normal
+    }
+    await sleep(ceoSettings.mailPollSeconds);
+  }
+}
+
 /** The CEO's own loop in the service. */
 export async function serveCeo(stopped: () => boolean = () => false): Promise<void> {
-  let lastMailCheck = 0;
   while (!stopped()) {
-    if (ceoSettings.mailEnabled && Date.now() / 1000 - lastMailCheck >= ceoSettings.mailPollSeconds) {
-      lastMailCheck = Date.now() / 1000;
-      try {
-        await inbox.fetchMail(log);
-        outageOver("mailbox", "Mailbox");
-      } catch (e) {
-        outage("mailbox", `Mailbox not reachable: ${(e as Error).message}`); // must not stop the CEO; short gaps are normal
-      }
-    }
     try {
       // a requested restart waits for the running blocks, so no new one starts
       const trigger = restartRequested() ? null : ceoDue(state());

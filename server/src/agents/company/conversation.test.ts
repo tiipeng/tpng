@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { codexParse } from "@avs/runtimes";
 import { runCeoBlock } from "../ceo/block.js";
-import { state as ceoState } from "../ceo/settings.js";
+import { save as saveCeo, state as ceoState } from "../ceo/settings.js";
 import { answer, setUpCompany, unitAnswer, type TestCompany } from "../../testing/company.js";
 import { assign } from "../units/orders.js";
 import { runBlock } from "../units/block.js";
-import { unitState } from "../units/settings.js";
-import { afterBlock, conversationLimit, DEFAULT_CONVERSATION_TOKENS, lastBlockNote, ownInput } from "./conversation.js";
+import { saveUnit, unitState } from "../units/settings.js";
+import { afterBlock, CACHE_MINUTES, coldConversation, conversationLimit, DEFAULT_CONVERSATION_TOKENS, lastBlockNote, ownInput } from "./conversation.js";
 
 // A conversation that has grown large ends with one more block, in which the agent writes down what it needs; the
 // block after it starts fresh. The limit is per company and per role.
@@ -92,5 +92,48 @@ describe("a conversation that grew too large", () => {
     await runCeoBlock("wake_up", "Wake-up call");
     expect(resumed()).toBe(false);
     expect(lastPrompt()).toContain("previous conversation grew to about 200k tokens per step");
+  });
+});
+
+describe("a conversation after a long pause", () => {
+  let t: TestCompany;
+  beforeEach(() => {
+    t = setUpCompany(true);
+  });
+  afterEach(() => t.restore());
+  const resumed = () => t.calls().at(-1)!.includes("resume");
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+  it("ends once the cache has run out, unless the limit is switched off", () => {
+    const now = new Date();
+    const st = { thread: "t1", tokens_total: 5, last_end: ago(CACHE_MINUTES - 1) };
+    expect(coldConversation(st, 80_000, now)).toBeNull();
+    expect(st.thread).toBe("t1");
+    expect(coldConversation({ ...st, last_end: ago(30) }, 0, now)).toBeNull();
+    const cold = { ...st, last_end: ago(30), conversation_full: 9 };
+    expect(coldConversation(cold, 80_000, now)).toContain("ended 30 minutes ago");
+    expect(cold).toEqual({ last_end: cold.last_end });
+    expect(coldConversation({ thread: "t1", last_end: ago(600) }, 80_000, now)).toContain("ended 10 hours ago");
+    expect(coldConversation({ last_end: ago(600) }, 80_000, now)).toBeNull(); // nothing to end
+  });
+
+  it("a role and the CEO start fresh after it and are told why; right after a block they resume", async () => {
+    t.plan({ answer: unitAnswer() });
+    await runBlock("marketing", "continue", "Continue");
+    t.plan({ answer: unitAnswer() });
+    await runBlock("marketing", "continue", "Continue");
+    expect(resumed()).toBe(true);
+    saveUnit("marketing", { ...unitState("marketing"), last_end: ago(45) });
+    t.plan({ answer: unitAnswer() });
+    await runBlock("marketing", "wake_up", "Wake-up call.");
+    expect(resumed()).toBe(false);
+    expect(t.calls().at(-1)!.at(-1)).toContain("ended 45 minutes ago");
+
+    t.plan({ answer: answer() });
+    await runCeoBlock("wake_up", "Wake-up call");
+    saveCeo({ ...ceoState(), last_end: ago(45) });
+    t.plan({ answer: answer() });
+    await runCeoBlock("wake_up", "Wake-up call");
+    expect(resumed()).toBe(false);
   });
 });

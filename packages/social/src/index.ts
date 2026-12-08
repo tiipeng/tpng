@@ -1,6 +1,13 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { credentials, instance, paths, readJson, writeJson } from "@avs/core";
+import { BLUESKY_IMAGE_MAX, BLUESKY_PREFIX, BLUESKY_TEXT_MAX, BLUESKY_VIDEO_MAX, blueskyAccount, blueskyReply, blueskySend, blueskyStates, blueskyTalk } from "./bluesky.js";
+import { PREFIX, metaAccount, metaCovers, metaReply, metaSend, metaStates, metaTalk, metaTalks } from "./meta.js";
+import { YOUTUBE_PREFIX, titleOf, youtubeAccount, youtubeSend, youtubeStates, youtubeTalk } from "./youtube.js";
+
+export { youtubeAccount, youtubeApi } from "./youtube.js";
+export { BLUESKY_KEY, blueskyAccount, blueskyApi, blueskyLogin, blueskyStore } from "./bluesky.js";
+export { metaAccount, metaCovers, metaTalks } from "./meta.js";
 
 /**
  * Publishes approved posts through the company's Postiz: one on this Mac (the default) or Postiz Cloud, set in
@@ -13,6 +20,9 @@ import { credentials, instance, paths, readJson, writeJson } from "@avs/core";
  * founder's private ones, the shell never uses. Threads and Facebook take text with or without an image or video,
  * Instagram only with one (a video becomes a Reel), TikTok and YouTube only with a video. The shell uploads the file to
  * Postiz, Postiz makes it public for the platform.
+ *
+ * Facebook, Instagram and Threads go straight to Meta instead once the founder signed in with them in HQ (meta.ts).
+ * YouTube goes straight to the channel once the founder signed in with it (youtube.ts). Bluesky never goes through Postiz (bluesky.ts).
  */
 
 /** This Mac's own Postiz, as installations had it before the address was configurable. */
@@ -85,7 +95,7 @@ export function spendCall(kind: "read" | "write", now = Date.now()): void {
 }
 const IDENTS: Record<string, string[]> = { threads: ["threads"], facebook: ["facebook"], instagram: ["instagram-standalone", "instagram"],
   tiktok: ["tiktok", "tiktok-business"], youtube: ["youtube"] };
-export const PLATFORMS = ["threads", "facebook", "instagram", "tiktok", "youtube"];
+export const PLATFORMS = ["threads", "facebook", "instagram", "tiktok", "youtube", "bluesky"];
 export const NEEDS_IMAGE = ["instagram"];
 export const NEEDS_VIDEO = ["tiktok", "youtube"];
 const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
@@ -205,6 +215,10 @@ export async function channelLines(fresh = false): Promise<ChannelLine[]> {
   });
 }
 
+/** platform → the company's account there, however it is connected; nobody is asked for it. */
+export const connectedAccounts = (): Record<string, string> => Object.fromEntries(PLATFORMS.map((p) =>
+  [p, (p === "bluesky" ? blueskyAccount() : metaAccount(p)) ?? (postizReady() ? accounts()[p] : null)]).filter(([, a]) => a) as [string, string][]);
+
 /** The active Postiz channel of the company account for a platform, or null. Private accounts never count. */
 export function companyChannel(platform: string, integrations: Integration[]): Integration | null {
   const account = accounts()[platform];
@@ -245,13 +259,23 @@ export function videoProblem(path: string): string | null {
   return head.subarray(4, 8).toString("latin1") === "ftyp" ? null : `${basename(path)} is not an MP4 video`;
 }
 
+/** Reason why a text does not fit a platform, or null. */
+export function textProblem(platform: string, text: string): string | null {
+  if (platform !== "bluesky") return null;
+  const length = [...new Intl.Segmenter().segment(text)].length;
+  return length > BLUESKY_TEXT_MAX ? `Bluesky takes at most ${BLUESKY_TEXT_MAX} characters, links included; this text has ${length}` : null;
+}
+
 /** What a platform needs besides text, or null: Instagram an image or video, TikTok and YouTube a video. */
 export function mediaProblem(platform: string, image?: string | null, video?: string | null): string | null {
   const title = platform.charAt(0).toUpperCase() + platform.slice(1);
   if (image && video) return "a post takes an image or a video, not both";
   if (NEEDS_VIDEO.includes(platform) && !video) return `${title} needs a video (field video, MP4)`;
   if (NEEDS_IMAGE.includes(platform) && !image && !video) return `${title} needs an image or a video (field image or video)`;
-  return (image ? imageProblem(image) : null) ?? (video ? videoProblem(video) : null);
+  const cause = (image ? imageProblem(image) : null) ?? (video ? videoProblem(video) : null);
+  if (cause || platform !== "bluesky") return cause;
+  if (image && statSync(image).size > BLUESKY_IMAGE_MAX) return "Bluesky takes an image of at most 2 MB: make it smaller or save it as JPEG";
+  return video && statSync(video).size > BLUESKY_VIDEO_MAX ? "Bluesky takes a video of at most 300 MB" : null;
 }
 
 /** What Postiz needs per platform besides the media. */
@@ -262,8 +286,7 @@ function settingsFor(platform: string, identifier: string, text: string, video: 
       brand_content_toggle: false, brand_organic_toggle: false, content_posting_method: "DIRECT_POST", video_made_with_ai: aiMade };
   }
   if (platform === "youtube" && video) {
-    const title = (text.split("\n").find((l) => l.trim()) ?? "").trim().slice(0, 100);
-    return { __type: identifier, title: title.length >= 2 ? title : "Video", type: "public", selfDeclaredMadeForKids: "no" };
+    return { __type: identifier, title: titleOf(text), type: "public", selfDeclaredMadeForKids: "no" };
   }
   return { __type: identifier };
 }
@@ -280,9 +303,12 @@ const unexpected = (e: unknown) => {
 export async function sendOut(platformName: string, text: string, image?: string | null, video?: string | null, aiMade = false): Promise<string> {
   const platform = platformName.trim().toLowerCase();
   if (!PLATFORMS.includes(platform)) throw new PostizError(`${platform} does not work automatically yet`);
-  const cause = mediaProblem(platform, image, video);
+  const cause = textProblem(platform, text) ?? mediaProblem(platform, image, video);
   if (cause) throw new PostizError(cause);
   try {
+    if (platform === "bluesky") return await blueskySend(text, image, video);
+    if (platform === "youtube" && video && youtubeAccount()) return await youtubeSend(text, video, aiMade);
+    if (metaCovers(platform)) return await metaSend(platform, text, image, video);
     const channel = companyChannel(platform, await channels());
     if (!channel) throw new PostizError(`the company account ${accounts()[platform] ?? "(none named)"} for ${platform} is not connected in Postiz`);
     const media = image || video;
@@ -304,19 +330,70 @@ export type PostState = [string, string | null, string | null];
  * [state, link, error text] of handed-over posts {post id: handed over at}, read with one call; a post Postiz does not
  * know is missing from the answer.
  */
-export async function postStates(handed: Record<string, string>): Promise<Record<string, PostState>> {
+export async function postStates(all: Record<string, string>): Promise<Record<string, PostState>> {
+  const direct = Object.keys(all).filter((id) => id.startsWith(PREFIX));
+  const bluesky = Object.keys(all).filter((id) => id.startsWith(BLUESKY_PREFIX));
+  const youtube = Object.keys(all).filter((id) => id.startsWith(YOUTUBE_PREFIX));
+  const handed = Object.fromEntries(Object.entries(all).filter(([id]) => ![PREFIX, BLUESKY_PREFIX, YOUTUBE_PREFIX].some((p) => id.startsWith(p))));
   const times = Object.values(handed).map((h) => new Date(h).getTime());
-  if (!times.length) return {};
+  const own = { ...(direct.length ? await metaStates(direct) : {}), ...(bluesky.length ? await blueskyStates(bluesky) : {}),
+    ...(youtube.length ? await youtubeStates(youtube) : {}) };
+  if (!times.length) return own;
   const span = new URLSearchParams({ startDate: iso(new Date(Math.min(...times) - 86_400_000)), endDate: iso(new Date(Math.max(...times) + 86_400_000)) });
   try {
     const list = ((await api("GET", "/posts?" + span.toString())) as { posts: Record<string, unknown>[] }).posts;
-    const out: Record<string, PostState> = {};
+    const out: Record<string, PostState> = { ...own };
     for (const p of list) {
       if (typeof p.id === "string" && p.id in handed) out[p.id] = [p.state as string, (p.releaseURL as string) ?? null, (p.error as string) ?? null];
     }
     return out;
   } catch (e) {
     throw unexpected(e);
+  }
+}
+
+/** Something said to the company under one of its posts. target is what an answer goes to; answered: the company already did. */
+export interface Comment {
+  id: string;
+  target: string;
+  author: string;
+  text: string;
+  time: string;
+  link: string;
+  answered: boolean;
+}
+
+/** A post on a company account, whoever wrote it, with what the platform counts (views, likes, comments, shares). */
+export interface OwnPost {
+  platform: string;
+  text: string;
+  time: string;
+  link: string;
+  numbers: Record<string, number>;
+  comments: Comment[];
+}
+
+/** The platforms where the shell reads what came of the posts and answers comments: connected directly, with the rights for it. YouTube gives only numbers. */
+export const talkPlatforms = (): string[] => [...(blueskyAccount() ? ["bluesky"] : []), ...(youtubeAccount() ? ["youtube"] : []), ...["instagram", "facebook", "threads"].filter(metaTalks)];
+
+/** The account's newest posts since a time, at most so many, with their numbers and comments. */
+export async function talk(platform: string, since: Date, most = 10): Promise<OwnPost[]> {
+  try {
+    if (platform === "youtube") return await youtubeTalk(since, most);
+    return platform === "bluesky" ? await blueskyTalk(since, most) : await metaTalk(platform, since, most);
+  } catch (e) {
+    throw e instanceof PostizError ? e : new PostizError(`${platform} answered unexpectedly`, { cause: e });
+  }
+}
+
+/** Answers a comment (its target) from the company's account. */
+export async function replyTo(platform: string, target: string, text: string): Promise<void> {
+  const cause = textProblem(platform, text);
+  if (cause) throw new PostizError(cause);
+  try {
+    await (platform === "bluesky" ? blueskyReply(target, text) : metaReply(platform, target, text));
+  } catch (e) {
+    throw e instanceof PostizError ? e : new PostizError(`${platform} answered unexpectedly`, { cause: e });
   }
 }
 

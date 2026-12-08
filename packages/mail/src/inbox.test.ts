@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import MailComposer from "nodemailer/lib/mail-composer/index.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { credentials, fileOps } from "@avs/core";
+import { credentials, fileOps, oauth } from "@avs/core";
 import * as confirmation from "./confirmation.js";
 import type { FetchedMessage, GmailConnection } from "./gmail.js";
 import * as inbox from "./inbox.js";
@@ -391,6 +391,24 @@ describe("the Gmail mailbox next to Resend", () => {
     expect(await inbox.gmailFetch(quiet, new Set(["gm-9002"]))).toBe(0); // nothing twice
   });
 
+  it("a newsletter and a mail server's report wake nobody at once, what may come from a customer does", async () => {
+    const list = { "List-Unsubscribe": "<https://news.example/off>" };
+    const store = async (id: string, from: string, subject: string, headers: Record<string, string> = {}, replyTo?: string, arrival = new Date()) =>
+      inbox.storeGmail(id, await rawMail({ from, to: "robin@mail.example", subject, text: "Text", headers, replyTo }), arrival, "robin@mail.example", quiet);
+    await store("gm-201", "News <hi@news.example>", "Ten ideas", list, "team@news.example");
+    await store("gm-202", "reports@mailer.example", "Report domain: studio.example Submitter: mailer.example Report-ID: 1");
+    expect(inbox.unread()).toEqual(["gm-201", "gm-202"]); // read along with the next block
+    expect(inbox.wakes(inbox.unread())).toBe(false);
+    await store("gm-203", "kim@customer.example", "Question");
+    await store("gm-204", "kim@customer.example", "Question to the group", { ...list, "List-Post": "<mailto:hello@studio.example>" });
+    await store("gm-205", "forms@forms.example", "New message", list, "kim@customer.example");
+    await store("gm-206", "shop@shop.example", "Please confirm your account", list);
+    for (const id of ["gm-203", "gm-204", "gm-205", "gm-206"]) expect([id, inbox.wakes([id])]).toEqual([id, true]);
+    expect(inbox.wakes([])).toBe(false);
+    await store("gm-207", "hi@news.example", "Old ideas", list, undefined, minutes(new Date(), -13 * 60));
+    expect(inbox.wakes(["gm-207"])).toBe(true); // nothing lies unread for long
+  });
+
   it("an ambiguous sender is kept confidential on a match", async () => {
     const now = new Date();
     confirmation.register(rules(), "verify@example.com", "robin@mail.example", minutes(now, -1), minutes(now, 5));
@@ -592,10 +610,66 @@ describe("the Gmail mailbox next to Resend", () => {
     expect(ok, text).toBe(true);
     expect(text).toContain("via robin@mail.example");
     expect(t.sent).toEqual([]); // nothing through Resend
-    expect(smtp[0]).toEqual(["login", "robin@mail.example", "apppass"]);
+    expect(smtp[0]).toEqual(["login", "robin@mail.example", { password: "apppass" }]);
     const message = smtp[1] as outreach.SmtpMessage;
     expect(message.from).toContain("robin@mail.example");
     expect(message.headers["In-Reply-To"]).toBe("<Question@customer>");
     expect(JSON.parse(readFileSync(mailFiles.sent, "utf8").trim().split("\n").pop()!)).toHaveProperty("gmail_id");
+  });
+
+  it("a notice to the founder goes from the mailbox's own address to itself, and the inbox never takes it for a customer's mail", async () => {
+    const s = JSON.parse(readFileSync(mailFiles.sender, "utf8")) as { gmail: object };
+    writeFileSync(mailFiles.sender, JSON.stringify({ ...s, gmail: { ...s.gmail, from: "Studio <hello@alias.example>" } }));
+    const out: outreach.SmtpMessage[] = [];
+    outreach.transport.smtp = async (message) => {
+      out.push(message);
+      return message.messageId;
+    };
+    await outreach.noticeToSelf("Lena:\nSending mails", "Please look.");
+    expect(out[0]).toMatchObject({ from: "tpng <robin@mail.example>", to: "robin@mail.example", subject: "Lena: Sending mails" });
+    expect(await inbox.storeGmail("gm-1", await gmailRaw(out[0].from, out[0].subject, out[0].text), new Date(), "robin@mail.example", quiet)).toBe(false);
+  });
+
+  it("after the sign-in with Google the mailbox is reached with a token, also when sender.json names none", async () => {
+    writeFileSync(mailFiles.sender, JSON.stringify(SENDER));
+    vi.spyOn(oauth, "account").mockReturnValue({ address: "team@mail.example", ended: false });
+    vi.spyOn(oauth, "access").mockResolvedValue({ account: "team@mail.example", token: "fresh-token" });
+    const logins: unknown[] = [];
+    inbox.mailNetwork.gmailConnect = async (address, auth) => {
+      logins.push([address, auth]);
+      return imap;
+    };
+    await inbox.gmailFetch(quiet, new Set());
+    expect(logins).toEqual([["team@mail.example", { accessToken: "fresh-token" }]]);
+    const smtp: unknown[] = [];
+    outreach.transport.smtp = async (message, address, auth) => {
+      smtp.push([address, auth]);
+      return message.messageId;
+    };
+    await outreach.sending.sendGmail({ from: "", to: ["kim@customer.example"], subject: "Hello", text: "Hi" }, []);
+    expect(smtp).toEqual([["team@mail.example", { accessToken: "fresh-token" }]]);
+    // when Google ends the sign-in, the app password no longer stands in for another address
+    vi.spyOn(oauth, "account").mockReturnValue({ address: "team@mail.example", ended: true });
+    expect(await inbox.gmailSignIn()).toBeNull();
+  });
+
+  it("a mailbox signed in with Microsoft is read and sent through Microsoft's servers", async () => {
+    vi.spyOn(oauth, "account").mockImplementation((p) => (p === "microsoft" ? { address: "shop@outlook.example", ended: false } : null));
+    const access = vi.spyOn(oauth, "access").mockResolvedValue({ account: "shop@outlook.example", token: "ms-token" });
+    const logins: unknown[] = [];
+    inbox.mailNetwork.gmailConnect = async (address, auth, host) => {
+      logins.push([address, auth, host]);
+      return imap;
+    };
+    await inbox.gmailFetch(quiet, new Set());
+    expect(logins).toEqual([["shop@outlook.example", { accessToken: "ms-token" }, "outlook.office365.com"]]);
+    expect(access).toHaveBeenCalledWith("microsoft");
+    const smtp: unknown[] = [];
+    outreach.transport.smtp = async (message, address, _auth, host) => {
+      smtp.push([address, host, message.from]);
+      return message.messageId;
+    };
+    await outreach.sending.sendGmail({ from: "", to: ["kim@customer.example"], subject: "Hello", text: "Hi" }, []);
+    expect(smtp).toEqual([["shop@outlook.example", "smtp.office365.com", "shop@outlook.example"]]);
   });
 });

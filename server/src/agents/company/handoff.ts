@@ -1,4 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { findProgram, isoLocal, log, paths, parseIso, readJson, writeJson } from "@avs/core";
 import { browserHandoffPlan, browserProfileBusy, browserProfileOwner, codexChrome, founderChrome } from "@avs/runtimes";
@@ -26,6 +27,8 @@ export interface Handoff {
   /** The visible browser of a browser handoff; the shell closes it when the founder hands back. */
   pid?: number;
   closing?: string;
+  /** Without Temano: the founder takes the browser over in HQ (hq/browser.ts); url is the page to start at. */
+  hq?: boolean;
 }
 
 const file = () => join(paths.state, "handoffs.json");
@@ -153,6 +156,41 @@ function waitForFounder(h: Handoff): string {
     + "what does not need it.";
 }
 
+/** The open requests the founder answers in HQ's browser, oldest first. */
+export const hqHandoffs = (): Handoff[] => Object.values(handoffs()).filter((h) => h.hq && h.status === "waiting");
+
+/** After a request for help the agent waits for a live one; one that waits in HQ leaves it its own status. */
+export function statusAfterHelp<T extends string>(who: string, status: T): T | "waiting" | "continue" {
+  const open = Object.values(handoffs()).filter((h) => h.who === who && h.status === "waiting");
+  return open.some((h) => !h.hq) ? "waiting" : open.length ? status : "continue";
+}
+
+/** A browser step for HQ: it waits there without a deadline. */
+function askInHq(who: string, label: string, reason: string, page: string): string {
+  const all = handoffs();
+  const id = `hq-${randomBytes(4).toString("hex")}`;
+  const url = URL.canParse(page) && /^https?:$/.test(new URL(page).protocol) ? page.slice(0, 2000) : "";
+  all[id] = { id, who, label, reason, url, time: isoLocal(unitNow()), status: "waiting", browser: true, hq: true };
+  save(all);
+  notify(`${label} needs you in the company's browser: ${reason}\nIn HQ under "For you"; no deadline.`, "you");
+  return "The founder finds your request in HQ and does the step in the shared browser there, without a deadline; you are woken when "
+    + "they hand back. Go on with what does not need it.";
+}
+
+/** The founder handed back or declined in HQ; wakes the agent. False when the request is not open. */
+export function endHandoff(id: string, status: "done" | "declined"): boolean {
+  const all = handoffs();
+  const h = Object.hasOwn(all, id) ? all[id] : null;
+  if (!h?.hq || h.status !== "waiting") return false;
+  h.status = status;
+  save(all);
+  deliver("shell", h.who, (status === "done"
+    ? "The founder did the step in the shared browser and handed back; the browser is free. Check yourself that it worked, then continue."
+    : "The founder declined the step in the shared browser. Do not try it again on your own; find another way or ask the CEO.")
+    + ` (Your request: ${h.reason})`, true);
+  return true;
+}
+
 /**
  * An agent asks for the founder in person. One open request per agent; the link goes to the founder on Telegram.
  * Returns the note for the agent.
@@ -173,7 +211,10 @@ export function askForHelp(who: string, label: string, reason: string): string {
   } catch {
     // no answer from Temano
   }
-  if (!made.id || !made.url) return "Human help is not available on this Mac right now (Temano did not answer). Tell the CEO what you need.";
+  if (!made.id || !made.url) {
+    return "Human help is not available on this Mac right now (Temano did not answer). Tell the CEO what you need."
+      + (r ? "" : " A step on a web page works: ask again with browser true and the page.");
+  }
   all[made.id] = { id: made.id, who, label, reason: why, url: made.url, time: isoLocal(unitNow()), status: "waiting" };
   save(all);
   notify(`${label} needs you at the Mac: ${why}\n${made.url}\nTap "Zurück an Agent" in Temano when you are done.`, "you");
@@ -181,7 +222,7 @@ export function askForHelp(who: string, label: string, reason: string): string {
 }
 
 /** Open a new visible process with the same profile, not the agent's previous browser context. */
-export async function askForBrowserHelp(who: string, label: string, reason: string): Promise<string> {
+export async function askForBrowserHelp(who: string, label: string, reason: string, page = ""): Promise<string> {
   // the agents' browser is the founder's own Chrome: the tab is already open there, no second browser
   if (founderChrome() || codexChrome()) return askForHelp(who, label, reason);
   const why = reason.replace(/\s+/g, " ").trim().slice(0, 160);
@@ -193,6 +234,7 @@ export async function askForBrowserHelp(who: string, label: string, reason: stri
     return "Your request for human help is still open; the founder has the link. Wait for it.";
   }
   const r = temano.run(["create", "--agent", label, "--grund", why, "--ziel", "mac", "--timeout", "15m"]);
+  if (!r) return askInHq(who, label, why, page);
   let made: { id?: string; url?: string } = {};
   try {
     if (r?.code === 0) made = JSON.parse(r.out);
@@ -214,7 +256,7 @@ export function handoffRound(): string[] {
   const all = handoffs();
   const ended: string[] = [];
   let changed = false;
-  for (const h of Object.values(all).filter((x) => x.status === "waiting")) {
+  for (const h of Object.values(all).filter((x) => x.status === "waiting" && !x.hq)) {
     // `temano status` prints the state as one word; an unknown request or a stopped Temano prints none of them
     const r = temano.run(["status", h.id]);
     if (!r) continue; // Temano is gone from this Mac; nothing to decide now

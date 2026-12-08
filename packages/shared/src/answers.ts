@@ -7,11 +7,12 @@ const firstContact = z.strictObject({ country: z.string(), source: z.string(), r
 const message = z.strictObject({ to: z.string(), text: z.string(), wake: z.boolean() });
 const wakeUpHours = z.int().min(1).max(24);
 const website = z.enum(["preview", "live"]).nullable();
-const humanHelp = z.strictObject({ reason: z.string(), browser: z.boolean() }).nullable()
+const humanHelp = z.strictObject({ reason: z.string(), browser: z.boolean(), page: z.string() }).nullable()
   .describe("Only when a step on this Mac needs the founder in person within the next 15 minutes; a step that can wait is a "
     + "founder_task. Set browser true for a manual step in the shared "
     + "signed-in profile; the shell opens a new visible browser after your block, not the existing context. For other steps "
-    + "set browser false and open the visible window first. Give a short reason without secrets; otherwise null.");
+    + "set browser false and open the visible window first. page is the exact web address where the founder starts, or \"\". Without "
+    + "Temano the founder does browser steps in HQ, and the request waits there without a deadline. Give a short reason without secrets; otherwise null.");
 const founderTask = z.strictObject({
   title: z.string(),
   why: z.string(),
@@ -32,6 +33,21 @@ const founderTask = z.strictObject({
     + "It waits in HQ without a deadline; you are woken with the answer. Never for a yes, an approval "
     + "or a confirmation the browser asks for before a public post, reply or comment: the CEO gives those. Otherwise null.");
 export type FounderTaskAnswer = NonNullable<z.infer<typeof founderTask>>;
+
+/** A new project proposed to the founder: by research (ideas) or by the CEO (proposals). */
+const proposal = z.strictObject({
+  title: z.string(),
+  idea: z.string(),
+  who_pays: z.string(),
+  why_now: z.string(),
+  smallest_test: z.string(),
+  expected_revenue: z.string().describe("How many buyers, where they are found and at what price: the revenue you expect in "
+    + "the first month, with how you got to it."),
+  risks: z.string(),
+  evidence_links: z.string(),
+});
+
+const commentReplies = z.array(z.strictObject({ nr: z.string(), text: z.string() }));
 
 export const ceoAnswer = z.strictObject({
   status: z.enum(["continue", "waiting", "night"]),
@@ -75,9 +91,19 @@ export const ceoAnswer = z.strictObject({
   messages: z.array(message),
   posts: z.array(z.strictObject({ nr: z.string(), ok: z.boolean(), wish: z.string(),
     at: z.string().nullable().describe("Local time YYYY-MM-DD HH:MM for an approved post to go online; null for now.") })),
+  post_drafts: z.array(z.strictObject({ platform: z.string(), text: z.string(), source: z.string(), image: z.string().nullable(),
+    video: z.string().nullable().describe("Path to an MP4 video for the post, or null. A post has an image or a video, not both."),
+    made_with_ai: z.boolean().describe("true if the image or video was generated with AI."),
+    shows_founder: z.boolean().describe("true if the founder is seen or heard in the image or video: it goes online only after their own yes.") }))
+    .describe("Posts you wrote yourself for the company accounts; otherwise empty."),
+  comment_replies: commentReplies,
   accesses: z.array(z.strictObject({ to: z.string(), connection: z.string(), give: z.boolean(), reason: z.string() })),
+  hires: z.array(z.strictObject({ role: z.string(), why: z.string() }))
+    .describe("Prepared roles you bring in (section \"Roles you can bring in\"); otherwise empty."),
+  releases: z.array(z.strictObject({ role: z.string(), why: z.string() })).describe("Roles you switch off again; otherwise empty."),
   project_keys: z.array(z.strictObject({ project: z.string(), key: z.string(), service: z.string() })),
   idea_assessments: z.array(z.strictObject({ id: z.string(), assessment: z.string() })),
+  proposals: z.array(proposal).describe("New projects you propose to the founder; otherwise empty."),
   routines: z.array(z.strictObject({ to: z.string(), text: z.string(), when: z.string() })),
   stop_routines: z.array(z.string()),
   human_help: humanHelp,
@@ -97,7 +123,7 @@ export const ceoAnswer = z.strictObject({
 });
 export type CeoAnswer = z.infer<typeof ceoAnswer>;
 
-const goal = z.strictObject({ state: z.enum(["open", "done", "blocked", "none"]), proof: z.string() });
+const goal = z.strictObject({ state: z.enum(["open", "later", "done", "blocked", "none"]), proof: z.string() });
 const result = z.strictObject({ what: z.string(), evidence: z.string() });
 
 /** Every field a unit may answer; a unit's own schema holds the common fields plus the fields of its role. */
@@ -132,18 +158,10 @@ export const unitFields = {
   website,
   posts: z.array(z.strictObject({ platform: z.string(), text: z.string(), source: z.string(), image: z.string().nullable(),
     video: z.string().nullable().describe("Path to an MP4 video for the post, or null. A post has an image or a video, not both."),
-    made_with_ai: z.boolean().describe("true if the image or video was generated with AI.") })),
-  ideas: z.array(z.strictObject({
-    title: z.string(),
-    idea: z.string(),
-    who_pays: z.string(),
-    why_now: z.string(),
-    smallest_test: z.string(),
-    expected_revenue: z.string().describe("How many buyers, where they are found and at what price: the revenue you expect in "
-      + "the first month, with how you got to it."),
-    risks: z.string(),
-    evidence_links: z.string(),
-  })),
+    made_with_ai: z.boolean().describe("true if the image or video was generated with AI."),
+    shows_founder: z.boolean().describe("true if the founder is seen or heard in the image or video: it goes online only after their own yes.") })),
+  comment_replies: commentReplies,
+  ideas: z.array(proposal),
   bookings: z.array(z.strictObject({
     date: z.string(),
     kind: z.enum(["income", "expense"]),
@@ -168,6 +186,7 @@ export const unitsAnswer = z.strictObject({
   mails: unitFields.mails,
   website: unitFields.website,
   posts: unitFields.posts,
+  comment_replies: commentReplies,
   ideas: unitFields.ideas,
   bookings: unitFields.bookings,
   human_help: humanHelp,

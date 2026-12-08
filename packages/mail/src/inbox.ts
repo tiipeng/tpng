@@ -4,12 +4,12 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { addDays, credentials, instance, localDate, now, outage, outageOver, readJson, writeJson } from "@avs/core";
-import type { MailHead } from "@avs/shared";
+import { addDays, credentials, instance, localDate, now, oauth, outage, outageOver, outside, readJson, writeJson } from "@avs/core";
+import type { MailHead, SenderConfig } from "@avs/shared";
 import { getAddresses, unescapeHtml } from "./addresses.js";
 import * as confirmation from "./confirmation.js";
-import { connectGmail, htmlText, parseMail, type GmailConnection } from "./gmail.js";
-import { mailFiles, sender } from "./settings.js";
+import { connectGmail, htmlText, parseMail, type GmailAuth, type GmailConnection } from "./gmail.js";
+import { MAILBOX_HOSTS, mailFiles, mailHooks, sender, signedInMailbox } from "./settings.js";
 
 /**
  * The company mailbox: fetch incoming mail through Resend and the Gmail mailbox, store it, show it to the CEO.
@@ -69,7 +69,7 @@ export const mailNetwork = {
     }
     return Buffer.concat(chunks).subarray(0, limit + 1);
   },
-  gmailConnect: (address: string, password: string): Promise<GmailConnection> => connectGmail(address, password),
+  gmailConnect: (address: string, auth: GmailAuth, host?: string): Promise<GmailConnection> => connectGmail(address, auth, host),
 };
 
 export const validMailId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id);
@@ -175,6 +175,21 @@ export function optOut(text: string | null | undefined, subject = ""): boolean {
   return Boolean((lines.length && SHORT_NO.test(lines[0])) || OPT_OUT.test(own) || OPT_OUT.test(subject ?? ""));
 }
 
+const CONFIRMS = /\b(?:confirm|verif|activat|code\b|log-?in|sign-?in|password|bestätig|aktivier|anmeld|passwort)/i;
+const DMARC_REPORT = /^\s*report domain:.*submitter:/i;
+const site = (address: string): string => address.slice(address.lastIndexOf("@") + 1).toLowerCase().split(".").slice(-2).join(".");
+
+/**
+ * A newsletter or a mail server's report, which wakes nobody at once. When in doubt it is not: a reply, a mail through a
+ * group address, a confirmation, and a form that passes on a customer's message (its answer goes to another domain).
+ */
+export function bulk(headers: Record<string, string>, from: string, replyTo: string[], subject: string): boolean {
+  if (DMARC_REPORT.test(subject)) return true;
+  if (!headers["list-unsubscribe"] || headers["list-post"] || headers["x-google-group-id"] || headers["in-reply-to"]) return false;
+  const sites = getAddresses(from).map(([, a]) => site(a));
+  return !CONFIRMS.test(subject) && replyTo.every((a) => sites.includes(site(a)));
+}
+
 /** Fetches new mail. Returns the number of new mails. */
 export async function fetchMail(log: Log = console.log): Promise<number> {
   mkdirSync(mailFiles.mailbox, { recursive: true });
@@ -208,6 +223,8 @@ export async function fetchMail(log: Log = console.log): Promise<number> {
     if (Array.isArray(full.attachments) && full.attachments.length) content.attachments = await fetchAttachments(id, log);
     saveContent(id, content);
     if (optOut(content.text as string, content.subject as string)) mail.opt_out = true; // only the flag
+    const headers = Object.fromEntries(Object.entries(full.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+    if (bulk(headers, String(full.from ?? ""), (full.reply_to as string[] | null) ?? [], String(full.subject ?? ""))) mail.bulk = true;
     const path = join(mailFiles.mailbox, `${String(mail.created_at).slice(0, 19).replaceAll(":", "-")}_${id}.pending`);
     writeJson(path, mail);
     deliver(path);
@@ -219,17 +236,43 @@ export async function fetchMail(log: Log = console.log): Promise<number> {
 }
 
 /** The Gmail mailbox from sender.json or null. */
-export function gmailAccount(): { address: string; from?: string } | null {
+export function gmailAccount(): NonNullable<SenderConfig["gmail"]> | null {
   const g = sender()?.gmail;
-  return g && typeof g === "object" && g.address ? g : null;
+  if (g && typeof g === "object" && g.address) return g;
+  const signed = signedInMailbox();
+  return signed ? { address: signed.address } : null;
+}
+
+/** The address of the company's mailbox when there is a way in (a sign-in or a stored password), not only a name in sender.json; or null. */
+export function connectedMailbox(): string | null {
+  const address = gmailAccount()?.address;
+  return address && (signedInMailbox()?.address === address.toLowerCase() || credentials.has("gmail")) ? address : null;
+}
+
+/**
+ * The company's Gmail mailbox with the way in: a fresh token when the founder signed in with Google, otherwise the
+ * app password; null when neither is there. Throws when Google no longer renews the sign-in.
+ */
+export async function gmailSignIn(): Promise<{ address: string; from?: string; reply_to?: string; auth: GmailAuth; hosts: { imap: string; smtp: string } } | null> {
+  const account = gmailAccount();
+  if (!account) return null;
+  const signed = signedInMailbox();
+  if (signed && signed.address === account.address.toLowerCase()) {
+    const a = await oauth.access(signed.provider);
+    if (a) return { ...account, auth: { accessToken: a.token }, hosts: MAILBOX_HOSTS[signed.provider] };
+  }
+  const password = credentials.get("gmail");
+  if (!password) return null;
+  // another provider's mailbox has its ordinary password, in which a space counts
+  return account.hosts ? { ...account, auth: { password }, hosts: account.hosts }
+    : { ...account, auth: { password: password.replaceAll(" ", "") }, hosts: MAILBOX_HOSTS.google };
 }
 
 /** Fetches new mail from the Gmail mailbox. On the first fetch it only remembers the position. */
 export async function gmailFetch(log: Log, seen: Set<string>): Promise<number> {
-  const account = gmailAccount();
-  const password = account ? credentials.get("gmail") : null;
-  if (!account || !password) return 0;
-  const m = await mailNetwork.gmailConnect(account.address, password.replaceAll(" ", ""));
+  const account = await gmailSignIn();
+  if (!account) return 0;
+  const m = await mailNetwork.gmailConnect(account.address, account.auth, account.hosts.imap);
   try {
     const { uidValidity, uidNext } = await m.status();
     const state = readJson<{ uidvalidity: number; uid: number } | null>(mailFiles.gmailState, null);
@@ -271,6 +314,8 @@ export async function storeGmail(gid: string, raw: Buffer, arrival: Date, ownAdd
   const confidentialSenders = (senders.length ? senders : [""])
     .filter((a) => confirmation.confidential(mailFiles.confirmationRules, a, ownAddress, arrival));
   const secret = confidentialSenders.length > 0;
+  if (!secret && await mailHooks.founderAnswer({ from: source, subject: msg.subject, headers: msg.headers,
+    text: msg.plain ?? (msg.html ? htmlText(msg.html, unescapeHtml) : "") })) return false;
   if (!secret && getAddresses(source).map(([, a]) => a.toLowerCase()).includes(ownAddress.toLowerCase())) return false;
   mailFolder(gid);
   const text = msg.plain ?? (msg.html ? htmlText(msg.html, unescapeHtml) : "");
@@ -287,6 +332,7 @@ export async function storeGmail(gid: string, raw: Buffer, arrival: Date, ownAdd
     saveContent(gid, content);
   }
   if (optOut(content.text as string, content.subject as string)) mail.opt_out = true;
+  if (!secret && bulk(msg.headers, source, msg.replyTo, msg.subject)) mail.bulk = true;
   mkdirSync(mailFiles.mailbox, { recursive: true });
   const path = join(mailFiles.mailbox, `${String(mail.created_at).slice(0, 19).replaceAll(":", "-")}_${gid}.pending`);
   writeJson(path, mail);
@@ -478,13 +524,13 @@ export function situation(): string[] {
       lines.push(`### Mail ${m.id}`, "- Confidential mail: content is not shown in the prompt.");
       continue;
     }
-    lines.push(`### Mail ${m.id}`, `- From: ${m.from} · To: ${(m.to ?? []).join(", ")} · ${String(m.created_at).slice(0, 16)}`);
+    lines.push(`### Mail ${m.id}`, `- To: ${(m.to ?? []).join(", ")} · ${String(m.created_at).slice(0, 16)}`);
     if (!("text" in m)) {
-      lines.push("- Mail content is not available. Do not derive an answer from the metadata.");
+      lines.push(`- From: ${m.from}`, "- Mail content is not available. Do not derive an answer from the metadata.");
       continue;
     }
-    lines.push(`- Subject: ${m.subject}`, ...((m.attachments ?? []) as Attachment[]).map(attachmentLine), "```",
-      String(m.text ?? "").slice(0, 3000), "```");
+    lines.push(...((m.attachments ?? []) as Attachment[]).map(attachmentLine),
+      ...outside(`From: ${m.from} · Subject: ${m.subject}`, String(m.text ?? "").slice(0, 3000)));
   }
   return lines.length ? lines : ["- none"];
 }
@@ -533,6 +579,16 @@ export function arrival(m: { created_at?: string | null }): Date {
 export function mailsSince(limit: Date): string[] {
   return allMails().sort((a, b) => arrival(a).getTime() - arrival(b).getTime())
     .filter((m) => arrival(m) > limit).map((m) => m.id);
+}
+
+export const BULK_WAITS_HOURS = 12;
+
+/** Whether one of these mails is worth a block of its own: bulk mail is read along with the next block, or after half a day. */
+export function wakes(ids: string[]): boolean {
+  if (!ids.length) return false;
+  const limit = now().getTime() - BULK_WAITS_HOURS * 3_600_000;
+  const waiting = new Set(allMails().filter((m) => m.bulk === true && arrival(m).getTime() > limit).map((m) => m.id));
+  return ids.some((id) => !waiting.has(id));
 }
 
 export function markRead(ids: string[]): void {

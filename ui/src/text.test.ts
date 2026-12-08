@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { setTexts, t } from "./i18n.js";
+import { setTexts, t, tLines } from "./i18n.js";
 import { b64u8, barHeight, buildLine, dayMonth, dayName, firstLine, money, readable, withFiles } from "./text.js";
 
 describe("texts in HQ", () => {
@@ -49,11 +49,26 @@ describe("HQ in the installation's language", () => {
     expect(dayName("2031-03-04")).toBe("Tu");
   });
 
+  it("a finished sentence from the server takes the most specific translation", () => {
+    setTexts({ locale: "de-DE", texts: { "{done} of {n}": "{done} von {n}", "New weekly goal of {who}:": "Neues Wochenziel von {who}:",
+      "- Product: {goal} (counted: {number})": "- Produkt: {goal} (gezählt: {number})" } });
+    expect(tLines("New weekly goal of Sam:\n- Product: Three drafts (counted: 1 of 3)\n- Other"))
+      .toBe("Neues Wochenziel von Sam:\n- Produkt: Three drafts (gezählt: 1 of 3)\n- Other");
+    setTexts(null);
+  });
+
   it("translates a finished sentence from the server through a text with placeholders", () => {
     setTexts({ texts: { "From {who}": "Von {who}", "reads a message from {who} shortly": "liest gleich eine Nachricht von {who}" } });
     expect(t("From Ben")).toBe("Von Ben");
     expect(t("reads a message from Ben shortly")).toBe("liest gleich eine Nachricht von Ben");
     expect(t("From")).toBe("From");
     setTexts(null);
+  });
+
+  it("a key open at both ends around a short word does not translate single words of a sentence", () => {
+    setTexts({ texts: { "{a} and {b}": "{a} und {b}", "{n} of {m}": "{n} von {m}" } });
+    expect(t("Works only on orders and messages.")).toBe("Works only on orders and messages.");
+    expect(t("One of two")).toBe("One of two");
+    expect(t("{a} and {b}", { a: "Mail", b: "Post" })).toBe("Mail und Post");
   });
 });

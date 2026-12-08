@@ -9,6 +9,8 @@ import { config, inform, notify } from "../ceo/settings.js";
 import { deliver } from "./messages.js";
 import { recordOutside } from "./outside.js";
 import { askFirst, closePostApproval, freedom } from "../company/freedom.js";
+import { plainDoubt } from "../company/outgoing.js";
+import { inbox } from "@avs/mail";
 import { home, label, settings, unitNow, unitSettings } from "./settings.js";
 
 /**
@@ -34,11 +36,11 @@ const inside = (p: string, root: string) => p === root || p.startsWith(root + se
 
 /** Submits a post draft to the CEO; the shell copies an image or video on submission, so exactly what the CEO saw gets approved. */
 export function offerPost(name: string, post: { platform: string; text: string; source?: string; image?: string | null; video?: string | null;
-  made_with_ai?: boolean }, note: string[]): number {
+  made_with_ai?: boolean; shows_founder?: boolean }, note: string[]): number {
   const image = (post.image ?? "").trim() || null;
   const video = (post.video ?? "").trim() || null;
   const platform = post.platform.trim().toLowerCase();
-  let cause = social.PLATFORMS.includes(platform) ? social.mediaProblem(platform, image, video)
+  let cause = social.PLATFORMS.includes(platform) ? social.textProblem(platform, post.text) ?? social.mediaProblem(platform, image, video)
     : (image ? social.imageProblem(image) : null) ?? (video ? social.videoProblem(video) : null);
   const media = image || video;
   if (media && !cause) {
@@ -59,11 +61,15 @@ export function offerPost(name: string, post: { platform: string; text: string; 
     copyFileSync(media, goal);
     stored = { ...stored, [image ? "image" : "video"]: goal };
   }
-  all[nr] = { ...stored, source: name, status: "waiting", time: isoLocal(unitNow()) } as Post;
+  // a post the company may publish on its own that carries a key, an internal file or other people's addresses waits for
+  // the founder, and so does one that shows them
+  const doubt = freedom("post") === "self" ? plainDoubt(post.text, inbox.ownership.ownAddresses())
+    ?? (media && post.shows_founder ? "you are seen or heard in it" : null) : null;
+  all[nr] = { ...stored, source: name, status: "waiting", time: isoLocal(unitNow()), ...(doubt ? { held: true } : {}) } as Post;
   writeJson(postsPath(), all);
-  if (freedom("post") === "ask") {
+  if (freedom("post") === "ask" || doubt) {
     // the founder decides instead of the CEO
-    askFirst("post", name, (settings()[1][name] ? label(settings()[1][name]) : name), `post ${nr} for ${post.platform}: ${post.text.slice(0, 200)}`, nr);
+    askFirst("post", name, writer(name), `post ${nr} for ${post.platform}: ${post.text.slice(0, 200)}${doubt ? ` (held: ${doubt})` : ""}`, nr);
     note.push(`Post ${nr} waits for ${config().founder}'s approval; you hear the decision.`);
     return 1;
   }
@@ -76,13 +82,13 @@ export function offerPost(name: string, post: { platform: string; text: string; 
 export function openPostsText(c: { founder: string }): string[] {
   const all = Object.entries(posts());
   // with "ask" the founder decides the drafts, not the CEO
-  const waiting = freedom("post") === "self" ? all.filter(([, p]) => p.status === "waiting") : [];
+  const waiting = freedom("post") === "self" ? all.filter(([, p]) => p.status === "waiting" && !p.held) : [];
   const later = all.filter(([, p]) => p.status === "scheduled");
   const lines: string[] = [];
   if (waiting.length) {
     lines.push(`Open post drafts for the company accounts. ${c.founder} has handed the approval to you: decide in the field `
-      + "posts (nr, ok, wish, at) the way they would. An approved post for Threads, Facebook, Instagram, TikTok or YouTube "
-      + `goes online through Postiz, with its image or video if there is one (look at it): right away, or at the time in at (local time, `
+      + "posts (nr, ok, wish, at) the way they would. An approved post for Threads, Facebook, Instagram, TikTok, YouTube or Bluesky "
+      + `goes online by itself (through Meta, Bluesky or Postiz), with its image or video if there is one (look at it): right away, or at the time in at (local time, `
       + `YYYY-MM-DD HH:MM). For other platforms it goes to ${c.founder} for copying. Before every yes ask yourself: would `
       + "a stranger stop for this? Correct and compliant is not enough; reject what is merely correct, and say in the field "
       + "wish what is missing:",
@@ -95,6 +101,9 @@ export function openPostsText(c: { founder: string }): string[] {
   }
   return lines;
 }
+
+/** Who wrote a post: the CEO is no unit, and a unit may be gone by the time its post is online. */
+const writer = (name: string): string => (name === "ceo" ? config().person || "The CEO" : settings()[1][name] ? label(settings()[1][name]) : name);
 
 const dayTime = (iso: string) => (iso ? strftime(parseIso(iso), "%d.%m. %H:%M") : "?");
 
@@ -111,11 +120,11 @@ export async function publishPost(nr: string, p: Post): Promise<string | null> {
     postId = await social.sendOut(p.platform, p.text, p.image, p.video, Boolean(p.made_with_ai));
   } catch (e) {
     if (!(e instanceof social.PostizError)) throw e;
-    log(`Post ${nr} not handed to Postiz: ${e.message}`);
+    log(`Post ${nr} not handed over: ${e.message}`);
     return e.message;
   }
   updatePost(nr, { status: "handed_over", postiz_id: postId, handed_over: isoLocal(unitNow()) });
-  log(`Post ${nr} handed to Postiz`);
+  log(`Post ${nr} handed over to ${p.platform}`);
   return null;
 }
 
@@ -156,17 +165,17 @@ export async function checkPosts(): Promise<void> {
     } else continue;
     updatePost(nr, { status, link: s ? s[1] : null });
     const text = `Post ${nr} (${p.platform}) ${short}`;
-    if (status === "online") recordOutside(label(settings()[1][p.source]), text);
+    if (status === "online") recordOutside(writer(p.source), text);
     if (status === "online") inform(text);
     else notify(text + founder, "problem");
-    for (const to of [p.source, "ceo"]) deliver("shell", to, text, false);
+    for (const to of new Set([p.source, "ceo"])) deliver("shell", to, text, false);
   }
 }
 
 /** Hands an approved post to Postiz now; what does not go out comes to the founder to copy. Returns the text for whoever decided. */
 async function goOut(nr: string, p: Post, byCeo: boolean): Promise<string> {
   const cause = await publishPost(nr, p);
-  if (!cause) return `Post ${nr} (${p.platform}) is handed to Postiz; the shell reports whether it went online.`;
+  if (!cause) return `Post ${nr} (${p.platform}) is handed over for publishing; the shell reports whether it went online.`;
   const copy = `That did not work automatically (${cause}), here to copy:\n\n${p.text}`;
   if (byCeo) {
     notify(`The CEO approved post ${nr} for ${p.platform}. ${copy}`, "you");
@@ -195,6 +204,7 @@ export async function postDecision(nr: string, ok: boolean, rest = "", byCeo = f
   const p = all[String(nr)];
   if (!p) return `There is no post ${nr}.`;
   if (p.status !== "waiting" && p.status !== "scheduled") return `Post ${nr} has already been decided.`;
+  if (byCeo && p.held) return `Post ${nr} waits for ${config().founder}'s decision; it is not yours to decide.`;
   let when: Date | null = null;
   if (ok && at?.trim()) {
     try {

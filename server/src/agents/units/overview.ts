@@ -12,6 +12,7 @@ import { channel, takeInbox } from "./messages.js";
 import { order } from "./orders.js";
 import { outsideLine, outsidePath, tourText } from "./outside.js";
 import { openPostsText } from "./posts.js";
+import { accountLines, commentLines } from "../company/comments.js";
 import { quota, resetText } from "./quota.js";
 import { activeNames, home, label, settings, unitNow, unitSettings, unitState, unitToday, type Unit } from "./settings.js";
 import { routineLines } from "../company/routines.js";
@@ -70,7 +71,7 @@ export function ceoSection(ceoState: CeoState, still = false): string | null {
     ceoState.company_inbox = [];
     return lines.join("\n");
   }
-  lines.push(...openPostsText(c), ...tourText(names, bs, ceoState.tour_until ?? ""), channelLine(names, bs),
+  lines.push(...openPostsText(c), ...accountLines(), ...commentLines("ceo"), ...tourText(names, bs, ceoState.tour_until ?? ""), channelLine(names, bs),
     ...projectOverviewLines(sales(), isoLocal(addDays(unitNow(), -7)), true), ...keysText(c.founder));
   ceoState.tour_until = isoLocal(unitNow());
   const fresh = takeInbox("ceo");

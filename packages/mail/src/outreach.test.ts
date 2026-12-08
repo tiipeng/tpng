@@ -99,9 +99,9 @@ describe("mail from the studio address", () => {
     expect(outreach.sentToday()).toBe(1);
   });
 
-  it("a plain reply rejects a wrong sender and an unknown mail", async () => {
+  it("a plain reply rejects a wrong sender, an unknown mail and a subject with an approval code", async () => {
     writeFileSync(join(mailFiles.mailbox, "x2_m2.json"), JSON.stringify({ id: "m2", from: "other@company.example", message_id: "<m2@c>" }));
-    for (const m of [mail("other@company.example", "m1"), mail(undefined, "missing")]) {
+    for (const m of [mail("other@company.example", "m1"), mail(undefined, "missing"), { ...mail(undefined, "m1"), subject: "Re: [f3-0123456789abcdef]" }]) {
       const [ok, text] = await outreach.ceoMail(m);
       expect(ok, text).toBe(false);
     }

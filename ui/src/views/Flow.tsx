@@ -18,6 +18,7 @@ interface FlowData {
   people: Row[]; handoffs: Handoff[]; waits: Wait[]; outputs: Output[];
   counts: { blocks: number; running: number; minutes: number; handoffs: number; open: number; waits: number; you: number };
   next: { who: string; name: string; at: string; why: string } | null;
+  paused?: boolean;
 }
 interface Step { kind: "said" | "files" | "search" | "work" | "failed"; text: string; count?: number; failed?: number }
 interface BlockData extends Block { who: string; name: string; title: string; image: string | null; day: string; steps: Step[];
@@ -287,13 +288,13 @@ export function Flow() {
       {!v ? <p className="lbl">{t("Loading …")}</p> : <>
         <div className="figs4">
           <div className="card fig4"><span className="lbl">{t("Next block")}</span><b>{v.next?.at ?? "–"}</b>
-            <span className="lbl">{v.next ? v.next.name + " · " + t(v.next.why) : t("Nobody has a time; they wake on a message or an order.")}</span></div>
+            <span className="lbl">{v.next ? v.next.name + " · " + t(v.next.why) : v.paused ? t("Paused: nobody starts a block until you resume.") : t("Nobody has a time; they wake on a message or an order.")}</span></div>
           <div className="card fig4"><span className="lbl">{v.today ? t("Blocks today") : t("Blocks")}</span><b>{v.counts.blocks}</b>
-            <span className="lbl">{(v.counts.running ? t("{n} running", { n: v.counts.running }) + " · " : "") + duration(v.counts.minutes)}</span></div>
+            <span className="lbl">{(v.counts.running ? (v.counts.running === 1 ? t("1 running") : t("{n} running", { n: v.counts.running })) + " · " : "") + duration(v.counts.minutes)}</span></div>
           <div className="card fig4"><span className="lbl">{t("Handoffs")}</span><b>{v.counts.handoffs}</b>
             <span className="lbl">{v.counts.open ? t("{n} still open", { n: v.counts.open }) : t("none open")}</span></div>
           <div className="card fig4"><span className="lbl">{t("Waiting")}</span><b>{v.counts.waits}</b>
-            <span className={"lbl" + (v.counts.you ? " youtext" : "")}>{v.counts.you ? t("{n} wait for you", { n: v.counts.you }) : t("nobody waits for you")}</span></div>
+            <span className={"lbl" + (v.counts.you ? " youtext" : "")}>{v.counts.you === 1 ? t("1 waits for you") : v.counts.you ? t("{n} wait for you", { n: v.counts.you }) : t("nobody waits for you")}</span></div>
         </div>
         <section className="card lanescard">
           <div className="cardhead">

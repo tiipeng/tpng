@@ -13,6 +13,7 @@ import { settings, unitSettings } from "../agents/units/settings.js";
 import { newRole, retireRole, setSwitch } from "./edits.js";
 import { pictures, roleFile, settingsView, team, welcomeSeen, welcomeView, zentraleTexts } from "./views.js";
 import { toneSection } from "../agents/company/tone.js";
+import { mailFiles } from "@avs/mail";
 
 // The founder configures means, limits and rhythm, never single steps: first contacts, presets, the weekly report and
 // the roles of the team.
@@ -83,6 +84,23 @@ describe("presets", () => {
     expect(await setSwitch({ what: "freedom", action: "contact", value: "self" })).toBe(true);
     expect(settingsView().preset).toBeNull();
     expect(await setSwitch({ what: "preset", value: "reckless" })).toBeNull();
+  });
+});
+
+describe("switches of a fresh install", () => {
+  it("are written even when the field is not in the file yet", async () => {
+    const c = JSON.parse(readFileSync(ceoFiles.config, "utf8")) as Record<string, unknown>;
+    delete c.board_active;
+    writeFileSync(ceoFiles.config, JSON.stringify(c, null, 1) + "\n");
+    writeFileSync(mailFiles.sender, JSON.stringify({ from: "Sample <hello@example.invalid>", allowed_domains: [] }, null, 1) + "\n");
+    expect(await setSwitch({ what: "board_active", value: false })).toBe(true);
+    expect(await setSwitch({ what: "first_contacts_per_day", value: 5 })).toBe(true);
+    expect(await setSwitch({ what: "country", country: "JP", value: false })).toBe(true);
+    expect(config().board_active).toBe(false);
+    const sender = JSON.parse(readFileSync(mailFiles.sender, "utf8")) as Record<string, unknown>;
+    expect(sender.first_contacts_per_day).toBe(5);
+    expect(sender.first_contact_countries).not.toContain("JP");
+    expect(sender.allowed_domains).toEqual([]);
   });
 });
 

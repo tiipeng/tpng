@@ -1,8 +1,11 @@
+import { useEffect, useState } from "react";
+import { connectionsOf, signInAt } from "../api.js";
+import { needsToConnect, type Need } from "../connect.js";
 import { t } from "../i18n.js";
 import { Avatar, Empty, ExpandRow, Icon, ICONS, LongText, WithFiles } from "../parts.js";
 import { useUi } from "../state.js";
 import { barHeight, dayMonth, dayName, euro, longDate } from "../text.js";
-import type { Person } from "../types.js";
+import type { Connection, Person } from "../types.js";
 import { needsYou, NeedsList } from "./Decisions.js";
 
 // Home answers one question: what matters today and what needs me. The CEO's word on the day, what waits for the
@@ -20,6 +23,8 @@ function isoWeek(iso: string): number {
 function Brief() {
   const { situation: L, go, openPerson } = useUi();
   const ceo = L.team.find((p) => p.id === "ceo");
+  // an AI employee is the CEO under its own name
+  const label = ceo && ceo.name !== "CEO" ? ceo.name : t("Your CEO");
   const last = [...L.chat].reverse().find((m) => m.source === "ceo");
   const word = L.ceo?.sentence ?? last?.text ?? "";
   const when = L.ceo?.t ?? (last ? last.t : "");
@@ -30,7 +35,7 @@ function Brief() {
       <section className="card brief">
         <div className="briefhead">
           {ceo && <Avatar p={ceo} />}
-          <div className="brieftext"><span className="lbl">{t("Your CEO")}</span>
+          <div className="brieftext"><span className="lbl">{label}</span>
             <p className="briefword">{t("No AI is signed in for the team yet. Nothing starts until you sign one in: in the terminal, tpng setup.")}</p></div>
         </div>
       </section>
@@ -41,8 +46,8 @@ function Brief() {
       <div className="briefhead">
         {ceo && <Avatar p={ceo} />}
         <div className="brieftext">
-          <span className="lbl">{when ? t("Your CEO · {time}", { time: when }) : t("Your CEO")}</span>
-          <div className="briefword">{word ? <LongText text={word} title={t("Your CEO")} lines={3} /> : t("Your CEO writes here what matters today.")}</div>
+          <span className="lbl">{when ? `${label} · ${when}` : label}</span>
+          <div className="briefword">{word ? <LongText text={word} title={label} lines={3} /> : ceo && ceo.name !== "CEO" ? t("{name} writes here what matters today.", { name: ceo.name }) : t("Your CEO writes here what matters today.")}</div>
         </div>
         <button className="pillbtn" onClick={() => go("ceo")}>{t("Reply")}</button>
       </div>
@@ -60,6 +65,91 @@ function Brief() {
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+const LATER = "tpng-connect-later";
+
+/** The mailbox sign-in, with what the team may do there said before the founder goes to the provider. */
+function MailboxConsent({ need, way, freedom, back }: { need: Need; way: Connection; freedom: Record<string, string>; back: () => void }) {
+  const who = need.names.join(", ");
+  const provider = way.connect?.kind === "signin" ? way.connect : null;
+  if (!provider) return null;
+  const may = [t("read the mails in the mailbox"), t("prepare answers"),
+    ...(freedom.mail === "self" ? [t("send mails from your address")] : freedom.mail === "ask" ? [t("send mails, but only after your yes")] : [])];
+  const not = [...(freedom.mail === "never" ? [t("send mails")] : []), t("see your password or change the account")];
+  const go = async () => {
+    const url = await signInAt(provider.provider);
+    if (url) location.href = url;
+  };
+  return (
+    <section className="card connectcard">
+      <h2 className="h2">{t("{name} gets access to your mailbox", { name: who })}</h2>
+      <div className="consent"><span className="yes">{t("{name} may", { name: who })}</span>{may.map((x) => <span key={x}>{x}</span>)}</div>
+      <div className="consent"><span className="lbl">{t("{name} may not", { name: who })}</span>{not.map((x) => <span key={x} className="lbl">{x}</span>)}</div>
+      <p className="lbl">{t("{provider} opens now. Sign in and confirm; then you come back here. You can disconnect any time in Connections.", { provider: provider.name })}</p>
+      <div className="row">
+        <button type="button" className="pillbtn lg pri" onClick={() => void go()}>{t("On to {name}", { name: provider.name })}</button>
+        <button type="button" className="pillbtn lg" onClick={back}>{t("Cancel")}</button>
+      </div>
+    </section>
+  );
+}
+
+/** What the team still needs connected for its work, until the founder connects it or puts it off for the day. */
+function ToConnect() {
+  const { situation: L } = useUi();
+  const [needs, setNeeds] = useState<Need[]>([]);
+  const [freedom, setFreedom] = useState<Record<string, string>>({});
+  const [consent, setConsent] = useState<{ need: Need; way: Connection } | null>(null);
+  const today = L.now.slice(0, 10);
+  const [later, setLater] = useState(() => localStorage.getItem(LATER) === today);
+  const ceo = L.team.find((p) => p.id === "ceo");
+  const lead = ceo && ceo.name !== "CEO" ? ceo.name : null;
+  useEffect(() => {
+    if (later || L.signed_out) return;
+    void connectionsOf().then((v) => {
+      if (!v) return;
+      setNeeds(needsToConnect(v, lead));
+      setFreedom(v.freedom);
+    }).catch(() => undefined);
+  }, [later, L.signed_out, lead]);
+  if (later || L.signed_out || !needs.length) return null;
+  if (consent) return <MailboxConsent need={consent.need} way={consent.way} freedom={freedom} back={() => setConsent(null)} />;
+  const open = (c: Connection) => { location.hash = "connections/" + c.id; };
+  const choose = (need: Need, way: Connection) => (way.connect?.kind === "signin" && way.connect.app ? setConsent({ need, way }) : open(way));
+  return (
+    <section className="card connectcard">
+      <div>
+        <h2 className="h2">{needs.length === 1 ? t("One connection is still missing") : t("{n} connections are still missing", { n: needs.length })}</h2>
+        <p className="lbl">{t("You connect them yourself; the AI never sees your password.")}</p>
+      </div>
+      {needs.map((n) => (
+        <div key={n.kind} className="connectrow">
+          <div className="connecthead">
+            {(() => {
+              const p = L.team.find((x) => x.name === n.names[0]);
+              return p ? <Avatar p={{ ...p, working: false }} /> : <span className="connectmark">{n.names[0].charAt(0)}</span>;
+            })()}
+            <div><b>{n.kind === "social" ? "Instagram" : t("Your mailbox")}</b>
+              <span className="lbl">{n.kind === "social"
+                ? t(freedom.post === "ask" ? "for {name}: posts what you approve" : "for {name}: posts for the company", { name: n.names.join(", ") })
+                : t("for {name}: reads customer mails, prepares answers", { name: n.names.join(", ") })}</span></div>
+          </div>
+          <div className="row">
+            {n.kind === "social"
+              ? <button type="button" className="pillbtn lg pri" onClick={() => open(n.ways[0])}>{t("Connect Instagram")}</button>
+              : n.ways.map((w) => (
+                <button key={w.id} type="button" className="pillbtn lg" onClick={() => choose(n, w)}>
+                  {w.connect?.kind === "signin" ? t("With {name}", { name: w.connect.name }) : t("Another mailbox")}</button>))}
+          </div>
+          <span className="lbl small">{n.kind === "social" ? t("Needs a business or creator account; switching takes a minute in Instagram.")
+            : t("Gmail, Outlook, Microsoft 365, IONOS, Strato, GMX, WEB.DE and every other mailbox with IMAP.")}</span>
+        </div>
+      ))}
+      <button type="button" className="textbtn" onClick={() => { localStorage.setItem(LATER, today); setLater(true); }}>
+        {t("Later")}</button>
     </section>
   );
 }
@@ -108,8 +198,8 @@ function Office() {
   const moments: Moment[] = [];
   for (const task of L.tasks) {
     const who = byId.get(task.id);
-    if (!who || L.paused) continue;
-    if (task.now.kind === "go" && task.id !== "ceo") moments.push({ t: "99:99", who, text: task.order?.text ?? t(task.now.text), kind: "now" });
+    if (!who) continue;
+    if (task.now.kind === "go" && task.id !== "ceo" && !L.paused) moments.push({ t: "99:99", who, text: task.order?.text ?? t(task.now.text), kind: "now" });
     for (const d of task.delivered ?? []) moments.push({ t: d.t, who, text: d.what, kind: "done" });
   }
   const today = L.now.slice(8, 10) + "." + L.now.slice(5, 7) + ".";
@@ -120,7 +210,12 @@ function Office() {
   moments.sort((a, b) => b.t.localeCompare(a.t));
   const shown = moments.slice(0, 7);
   const caption = L.signed_out ? t("No AI is signed in yet") : L.paused ? t("Paused, everyone is asleep")
-    : people.some((p) => p.working) ? t("{names} at work", { names: people.filter((p) => p.working).map((p) => p.name).join(", ") }) : t("The team rests. New mail wakes the CEO.");
+    : people.some((p) => p.working) ? t("{names} at work", { names: people.filter((p) => p.working).map((p) => p.name).join(", ") })
+    // what really wakes the team next: the next wake-up call, otherwise a message from the founder
+    // the founder wrote and the CEO has not answered yet: it reads the message within the next minutes
+    : L.chat.at(-1)?.source === "you" ? t("The CEO reads your message shortly.")
+    : L.next_block ? t("The team rests until {at}; a message from you wakes it earlier.", { at: L.next_block.at })
+    : t("The team rests until you write.");
   return (
     <section className="card office2">
       <div className="cardhead"><h2 className="h2">{t("Today in the office")}</h2><span className="lbl">{caption}</span></div>
@@ -229,6 +324,7 @@ export function Home() {
         <span className="livestamp"><i className={"dot" + (L.paused ? " off" : "")} />{L.paused ? t("Paused") : t("Live · {time}", { time: L.now.slice(11, 16) })}</span>
       </header>
       <Brief />
+      <ToConnect />
       <div className="split">
         <section id="needs" className="sect main2">
           <div className="sh"><h2 className="h2">{t("Needs you")}</h2><span className="lbl">{needs ? String(needs) : ""}</span></div>

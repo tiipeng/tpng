@@ -13,6 +13,16 @@ import { parsePlist, toPlist, type PlistValue } from "./plist.js";
 /** The services of the Python shell, replaced by SERVICES when an installation moves to this code. */
 export const OLD_SERVICES = ["worker", "zentrale", "zentrale-tunnel", "projektseiten", "wartung", "sicherung"];
 
+/**
+ * Homebrew's Node names itself by its version's folder (…/Cellar/node/22.1.0/bin/node), which the next "brew upgrade"
+ * removes, and the company would not start any more; Homebrew's link to the current version stays.
+ */
+export function lastingNode(path: string, exists = existsSync): string {
+  const m = /^(.*)\/Cellar\/(node(?:@\d+)?)\/[^/]+\/bin\/node$/.exec(path);
+  const link = m ? join(m[1], "opt", m[2], "bin", "node") : path;
+  return exists(link) ? link : path;
+}
+
 export const launchd = {
   agents: join(homedir(), "Library", "LaunchAgents"),
   /** Runs launchctl; tests replace it. */
@@ -21,7 +31,7 @@ export const launchd = {
     return { status: r.status ?? 1, stderr: (r.stderr ?? "").trim() };
   },
   /** Node for the services: the one running this command. */
-  node: process.execPath,
+  node: lastingNode(process.execPath),
   /** Waits that long (tests make it instant). */
   pause(ms: number): void {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

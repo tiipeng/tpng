@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { instanceConfig, oversightConfig, type InstanceConfig, type OversightConfig } from "@avs/shared";
 import { paths, resolvePath } from "./paths.js";
@@ -18,6 +18,7 @@ let oversight: OversightConfig | undefined;
 export const DEFAULT_FOLDERS: Record<string, string> = {
   tools: "tools", units: "units", mail_files: "mail", lab: "lab", signed_in_browser: "browser/google", data: "data",
   backups: "backups", archive: "archive", knowledge: "knowledge", learned_skills: "skills", skill_requests: "skills-asked", added_skills: "skills-added",
+  from_founder: "from-founder",
   projects: "~/Projects", company_projects: "projects",
 };
 
@@ -77,4 +78,17 @@ export const instance = {
 /** A folder of the installation: from instance.json, otherwise the default; relative paths start at the root. */
 export function folder(name: string): string {
   return resolvePath(instance.values.folders?.[name] || DEFAULT_FOLDERS[name]);
+}
+
+/** Folders only the founder's accounts may read. */
+const PRIVATE = new Set(["signed_in_browser", "mail_files"]);
+
+/** The folders a company needs; "projects", the founder's own ones outside the installation, only a backup looks for. */
+export const neededFolders = (): string[] => Object.keys(DEFAULT_FOLDERS).filter((name) => name !== "projects");
+
+/** Creates missing folders, private ones only for the owner. Returns the new ones. */
+export function createFolders(): string[] {
+  const absent = neededFolders().filter((name) => !existsSync(folder(name)));
+  for (const name of absent) mkdirSync(folder(name), { recursive: true, mode: PRIVATE.has(name) ? 0o700 : 0o755 });
+  return absent.map((name) => folder(name));
 }

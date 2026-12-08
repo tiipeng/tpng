@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
+import { uptime } from "node:os";
+import { processCommand } from "@avs/core";
 
 /** A running agent block: its own process group, output into files. */
 export interface AgentProcess {
@@ -58,8 +60,12 @@ export async function interrupt(proc: AgentProcess): Promise<void> {
   }
 }
 
-/** Ends a process group left over from a crashed service. */
-export function killGroup(pid: number): void {
+/**
+ * Ends a block's process group left over from a crashed service. After a restart of the machine or the container its
+ * number may belong to something else: nothing from before the boot is left, and the shell's own services are no block.
+ */
+export function killGroup(pid: number, started: Date): void {
+  if (!(pid > 1) || started.getTime() < Date.now() - uptime() * 1000 || /\/dist\/(?:bin\/|main\.js)/.test(processCommand(pid))) return;
   try {
     process.kill(-pid, "SIGKILL");
   } catch {

@@ -1,33 +1,36 @@
-import { appendFileSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, join, sep } from "node:path";
-import { addHours, instance, isoLocal, log, readJson, strftime, today, writeJson } from "@avs/core";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { addHours, credentials, instance, isoLocal, log, readJson, SERVICES, strftime, today, writeJson } from "@avs/core";
 import { inbox, outreach } from "@avs/mail";
-import { agentSetup, mask } from "@avs/runtimes";
+import { mask } from "@avs/runtimes";
 import type { CeoAnswer, CeoState } from "@avs/shared";
 import { telegram } from "@avs/telegram";
 import { ceoPublish } from "@avs/hosting";
 import { similarity } from "../../text/similarity.js";
-import { allIdeas, putIdea } from "../ideas.js";
+import { addIdea, allIdeas, putIdea } from "../ideas.js";
 import { setRoutine, stopRoutine } from "../company/routines.js";
 import { takeOver } from "../plans.js";
 import { putTracks } from "../tracks.js";
 import { access, checkExchange } from "../units/accesses.js";
+import { staff } from "../units/hiring.js";
 import { deliver } from "../units/messages.js";
 import { assign } from "../units/orders.js";
 import { recordOutside } from "../units/outside.js";
-import { postDecision } from "../units/posts.js";
+import { offerPost, postDecision } from "../units/posts.js";
+import { answerComments } from "../company/comments.js";
 import { askFirst, freedom, holdMail, refused } from "../company/freedom.js";
 import { setWeeklyGoal } from "../units/goals.js";
 import { askFounder } from "../company/founder-tasks.js";
 import { assignCompanyKey } from "../../hq/keys.js";
-import { askForBrowserHelp, askForHelp, handoffs } from "../company/handoff.js";
+import { askForBrowserHelp, askForHelp, statusAfterHelp } from "../company/handoff.js";
 import { unitNow } from "../units/settings.js";
+import { founderFiles } from "./files.js";
 import { nightEnd } from "./prompt.js";
-import { archive, ceoFiles, ceoSettings, config, dialog, founderMessages, inform, notify, todayCounts, type CeoConfig } from "./settings.js";
+import { archive, ceoFiles, ceoSettings, config, dialog, founderMessages, founderWords, inform, notify, todayCounts, type CeoConfig } from "./settings.js";
 
 /** The CEO's answer: the shell carries out every field it has. */
 
-const LOCAL_PATH = /(?<![\w.])\/(?:Users|private|tmp)\/[^\s)]*[^\s).,;:!?]/g;
+const LOCAL_PATH = /(?<![\w.])\/(?:Users|home|private|tmp)\/[^\s)]*[^\s).,;:!?]/g;
 
 /** The actions with the shell's keys the CEO can trigger; tests replace them. */
 export const ceoActions = {
@@ -65,28 +68,10 @@ export function repeats(text: string): boolean {
   return recent.some((r) => similarity(norm(text), r) >= ceoSettings.similar);
 }
 
-async function sendFiles(c: CeoConfig, paths: string[]): Promise<void> {
-  const roots = [c.work_folder, c.memory, ...c.more_folders, agentSetup.lab].map((p) => {
+async function sendFiles(files: string[]): Promise<void> {
+  for (const file of files) {
     try {
-      return realpathSync(p);
-    } catch {
-      return p;
-    }
-  });
-  for (const path of paths) {
-    let ok: boolean;
-    try {
-      const real = realpathSync(path);
-      ok = statSync(real).isFile() && statSync(real).size < 20_000_000 && roots.some((r) => real.startsWith(r + sep));
-    } catch {
-      ok = false;
-    }
-    if (!ok) {
-      log(`Attachment refused: ${path}`);
-      continue;
-    }
-    try {
-      await ceoActions.sendFile(path, basename(path));
+      await ceoActions.sendFile(file, basename(file));
     } catch (e) {
       log(`Attachment NOT sent: ${(e as Error).message}`);
     }
@@ -109,7 +94,7 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
   const counts = todayCounts(st);
   counts.linkedin = (counts.linkedin ?? 0) + (a.linkedin_actions || 0);
   for (const m of a.mails ?? []) {
-    const held = holdMail(m, "ceo", "The CEO");
+    const held = await holdMail(m, "ceo", "The CEO");
     if (held) {
       note.push(held);
       continue;
@@ -189,6 +174,18 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
     notify(`New idea "${idea.title}". CEO: ${firstSentence(n.assessment.trim()).slice(0, 300)} Run or discard it in HQ.`, "decide");
     acted++;
   }
+  for (const p of a.proposals ?? []) {
+    // a new project the CEO proposes; the founder runs or discards it in HQ
+    const id = addIdea("ceo", p, isoLocal(unitNow()));
+    if (!id) {
+      note.push(`Proposal "${p.title}" not taken: without a title or already open.`);
+      continue;
+    }
+    putIdea(id, { ceo_note: "My own proposal.", ceo_note_time: isoLocal(unitNow()) });
+    notify(`The CEO proposes a new project: "${p.title.trim()}". ${firstSentence(p.idea.trim()).slice(0, 300)} Run or discard it in HQ.`, "decide");
+    note.push(`Proposal "${p.title}" waits for ${c.founder}.`);
+    acted++;
+  }
   for (const r of a.routines ?? []) {
     note.push(setRoutine(r.to, r.text, r.when));
     acted++;
@@ -196,9 +193,15 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
   for (const id of a.stop_routines ?? []) note.push(stopRoutine(id) ? `Routine ${id} stopped.` : `There is no routine ${id}.`);
   if (a.founder_task) note.push(askFounder("ceo", "CEO", a.founder_task));
   if (a.human_help?.reason) {
-    note.push(a.human_help.browser ? await askForBrowserHelp("ceo", "CEO", a.human_help.reason)
+    note.push(a.human_help.browser ? await askForBrowserHelp("ceo", "CEO", a.human_help.reason, a.human_help.page)
       : askForHelp("ceo", "CEO", a.human_help.reason));
-    a.status = Object.values(handoffs()).some((h) => h.who === "ceo" && h.status === "waiting") ? "waiting" : "continue";
+    a.status = statusAfterHelp("ceo", a.status ?? "continue");
+  }
+  // whom the CEO brings in or lets go comes before the orders it gives them
+  for (const [h, on] of [...(a.hires ?? []).map((x) => [x, true] as const), ...(a.releases ?? []).map((x) => [x, false] as const)]) {
+    const [text, done] = staff(h.role, h.why, on);
+    note.push(text);
+    acted += done ? 1 : 0;
   }
   for (const z of a.accesses ?? []) {
     // the CEO hands out its access itself, before the orders
@@ -220,6 +223,9 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
     if (!ok) note.push(text);
     acted += ok ? 1 : 0;
   }
+  // posts the CEO wrote itself wait like a unit's: for the founder's yes or for the CEO's own decision
+  for (const p of a.post_drafts ?? []) acted += offerPost("ceo", p, note);
+  if (a.comment_replies?.length) acted += await answerComments("ceo", a.comment_replies, note);
   for (const d of freedom("post") === "self" ? a.posts ?? [] : []) {
     // the CEO approves posts itself
     note.push(await postDecision(d.nr, d.ok, d.wish ?? "", true, d.at ?? null));
@@ -238,10 +244,11 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
   for (const m of a.means_requests ?? []) {
     // only what the founder can do personally appears as a task
     if (m.who === "development") {
-      parts.push(`To development (nothing for you to do): ${m.what.replace(/[. ]+$/, "")}. What for: ${m.what_for.replace(/[. ]+$/, "")}. `
-        + "It sees this at the maintenance round or when you talk to it.");
+      parts.push(founderWords.say(`To development${SERVICES.maintenance.wanted!() ? " (nothing for you to do)" : ""}: ${m.what.replace(/[. ]+$/, "")}. What for: ${m.what_for.replace(/[. ]+$/, "")}. `
+        + (SERVICES.maintenance.wanted!() ? "It sees this at the maintenance round or when you talk to it."
+          : "It is in HQ under \"For you\", to pass on to whoever looks after tpng.")));
     } else {
-      parts.push(`I need from you: ${m.what}\nWhat for: ${m.what_for}\nCost: ${m.cost}\nYour steps: ${m.steps}`);
+      parts.push(founderWords.say(`I need from you: ${m.what}\nWhat for: ${m.what_for}\nCost: ${m.cost}\nYour steps: ${m.steps}`));
     }
   }
   if (a.daily_report) {
@@ -251,12 +258,14 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
   if (parts.length) {
     const linked = (a.message ?? "").match(LOCAL_PATH) ?? [];
     const text = mask(founderText(parts.join("\n\n———\n\n")));
-    archive([{ time: isoLocal(unitNow()), source: "ceo", text }]);
+    // HQ offers them with the message, so a founder without Telegram gets them too
+    const files = founderFiles(c, [...new Set([...(a.attachments ?? []), ...linked])].slice(0, 5));
+    archive([{ time: isoLocal(unitNow()), source: "ceo", text, ...(files.length ? { files } : {}) }]);
     // Telegram only when the founder wrote or must act; everything else waits in the CEO chat of HQ
     const needed = (a.means_requests ?? []).some((m) => m.who !== "development");
     if (kind === "founder" || needed) {
       notify(text, "you");
-      await sendFiles(c, [...new Set([...(a.attachments ?? []), ...linked])].slice(0, 5));
+      if (files.length && credentials.has("telegram-bot")) await sendFiles(files);
     } else inform("CEO: " + text);
   }
   st.continue = ["continue", "night"].includes(a.status);

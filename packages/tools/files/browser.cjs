@@ -2,7 +2,9 @@
 // "bootstrap_check_in … Permission denied". Usage:
 //   const { launch } = require('<tools>/browser.cjs');
 //   const browser = await launch();            // like chromium.launch(), options are added
-const { chromium } = require(require("path").join(__dirname, "node_modules", "playwright"));
+const path = require("path");
+process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(__dirname, "browsers");
+const { chromium } = require(path.join(__dirname, "node_modules", "playwright"));
 const SANDBOX_ARGS = ["--single-process", "--no-zygote", "--disable-gpu"];
 
 async function launch(options = {}) {

@@ -1,6 +1,6 @@
 import { t } from "../i18n.js";
 import { Avatar, Empty, ExpandRow, Icon, ICONS, LongText, Runs, isOpen, LEVELS, Row, RuntimeRows, Section, Segmented, Stepper, TextSheet, Toggle } from "../parts.js";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { threadOf } from "../api.js";
 import { useUi } from "../state.js";
 import { Board, Chat, KnowledgeArea, PublishedArea } from "./TeamAreas.js";
@@ -107,7 +107,7 @@ function Name({ a }: { a: UnitFile }) {
     return (
       <div className="lit">
         <b style={{ fontSize: 20 }}>{a.name}</b>
-        <span className="lbl">{a.title} · <button className="textbtn rename" onClick={() => { setFailed(false); setEdit(a.name); }}>{t("Rename")}</button></span>
+        <span className="lbl">{t(a.title)} · <button className="textbtn rename" onClick={() => { setFailed(false); setEdit(a.name); }}>{t("Rename")}</button></span>
       </div>
     );
   }
@@ -196,27 +196,42 @@ function NewRoleSheet() {
   if (!sheet || sheet.kind !== "newrole") return null;
   const sh = sheet;
   const flip = (f: string) => setSheet({ ...sh, fields: sh.fields.includes(f) ? sh.fields.filter((x) => x !== f) : [...sh.fields, f] });
+  // the same rules as the server, so the founder sees what is missing before tapping Add, not after
+  const missing = [
+    sh.title.trim().length < 2 && t("a title"),
+    !/^[\p{L}][\p{L} .'-]{0,39}$/u.test(sh.person.trim()) && t("a first name"),
+    sh.text.trim().length < 20 && t("a description of at least 20 characters"),
+  ].filter(Boolean) as string[];
+  // Return in a field goes on to the next one instead of sending the form half filled
+  const onward = (next: string) => (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    document.getElementById(next)?.focus();
+  };
   return (
     <form className="sheet card" onSubmit={async (e) => {
       e.preventDefault();
+      if (missing.length) return;
       if (await post("/role", { title: sh.title, person: sh.person, text: sh.text, fields: sh.fields })) setSheet(null);
     }}>
       <label className="vh" htmlFor="roletitle">{t("Title")}</label>
-      <input type="text" id="roletitle" placeholder={t("Title, for example Customer care")} maxLength={60} value={sh.title}
-        onChange={(e) => setSheet({ ...sh, title: e.target.value })} />
+      <input type="text" id="roletitle" placeholder={t("Title, for example Customer care")} maxLength={60} value={sh.title} enterKeyHint="next"
+        onKeyDown={onward("roleperson")} onChange={(e) => setSheet({ ...sh, title: e.target.value })} />
       <label className="vh" htmlFor="roleperson">{t("Name")}</label>
-      <input type="text" id="roleperson" placeholder={t("First name of the person")} maxLength={40} value={sh.person}
-        onChange={(e) => setSheet({ ...sh, person: e.target.value })} />
+      <input type="text" id="roleperson" placeholder={t("First name of the person")} maxLength={40} value={sh.person} enterKeyHint="next"
+        onKeyDown={onward("roletext")} onChange={(e) => setSheet({ ...sh, person: e.target.value })} />
       <label className="vh" htmlFor="roletext">{t("Role")}</label>
       <textarea id="roletext" placeholder={t("What this person is responsible for, what good work looks like, what not to do")} value={sh.text}
         onChange={(e) => setSheet({ ...sh, text: e.target.value })} />
       {ROLE_FIELDS.map(([f, name]) => (
         <Row key={f} label={t(name)}><Toggle on={sh.fields.includes(f)} label={t(name)} onClick={() => flip(f)} /></Row>
       ))}
+      <p className="lbl" style={{ whiteSpace: "normal", margin: 0 }}>{t("Works in an own rhythm with a weekly goal from the CEO.")}</p>
+      {missing.length > 0 && <p className="lbl" style={{ whiteSpace: "normal", margin: 0 }}>{t("Still missing: {what}", { what: missing.join(", ") })}</p>}
       <div className="row">
-        <span className="lbl" style={{ flex: 1 }}>{t("Works in an own rhythm with a weekly goal from the CEO.")}</span>
+        <span className="sp" />
         <button type="button" className="pillbtn" onClick={() => setSheet(null)}>{t("Cancel")}</button>
-        <button type="submit" className="pillbtn pri">{t("Add")}</button>
+        <button type="submit" className="pillbtn pri" disabled={missing.length > 0}>{t("Add")}</button>
       </div>
     </form>
   );
@@ -254,7 +269,7 @@ function PersonCard({ p, task }: { p: Person; task: Task | undefined }) {
       {p.active && (today || next || task?.order) && (
         <dl className="pcdl">
           {(today || task?.order) && <><dt>{today ? t("Today") : t("Order")}</dt><dd>{today ?? task?.order?.text}</dd></>}
-          {next && <><dt>{t("Next")}</dt><dd>{next}</dd></>}
+          {next && <><dt>{t("Next")}</dt><dd>{t(next)}</dd></>}
         </dl>
       )}
     </button>
@@ -370,7 +385,8 @@ function PersonPage({ p }: { p: Person }) {
                   put={(w) => put({ what: "minutes_per_day", value: w || null })} />
               </Row>
               <Row label={t("Fresh conversation from")}>
-                <Stepper value={a.settings.conversation_k} suffix="k" zero={t("like the company")} step={10} min={0} max={500}
+                <Stepper value={a.settings.conversation_k} suffix="k" base={L.settings.conversation_k}
+                  zero={t("like the company") + (L.settings.conversation_k ? ` (${L.settings.conversation_k} k)` : "")} step={10} min={0} max={500}
                   put={(w) => put({ what: "conversation_tokens", value: w || null })} />
               </Row>
             </div>
@@ -378,8 +394,8 @@ function PersonPage({ p }: { p: Person }) {
           <Section title="Accesses" label={t("{n} on", { n: a.accesses.filter((z) => z.to).length })}>
             <div className="list">
               {a.accesses.map((z) => (
-                <Row key={z.name} label={<>{z.name}{z.fixed && <span className="lbl">{" · " + t("fixed")}</span>}</>}>
-                  <Toggle on={z.to} label={t("Access {name}", { name: z.name })} disabled={z.fixed} onClick={() => put({ what: "access", connection: z.name, value: !z.to })} />
+                <Row key={z.name} label={<>{t(z.name)}{z.fixed && <span className="lbl">{" · " + t("fixed")}</span>}</>}>
+                  <Toggle on={z.to} label={t("Access {name}", { name: t(z.name) })} disabled={z.fixed} onClick={() => put({ what: "access", connection: z.name, value: !z.to })} />
                 </Row>
               ))}
             </div>

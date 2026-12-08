@@ -24,9 +24,13 @@ export interface GmailConnection {
   logout(): Promise<void>;
 }
 
-/** Connects to the Gmail mailbox with the app password. */
-export async function connectGmail(address: string, password: string): Promise<GmailConnection> {
-  const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: address, pass: password },
+/** How the shell signs in to the mailbox: with a token from the sign-in with Google, or with the older app password. */
+export type GmailAuth = { accessToken: string } | { password: string };
+
+/** Connects to the mailbox: Gmail's, or another provider's IMAP host (Microsoft's) when the founder signed in there. */
+export async function connectGmail(address: string, auth: GmailAuth, host = "imap.gmail.com"): Promise<GmailConnection> {
+  const client = new ImapFlow({ host, port: 993, secure: true,
+    auth: "accessToken" in auth ? { user: address, accessToken: auth.accessToken } : { user: address, pass: auth.password },
     logger: false, socketTimeout: 30_000 });
   await client.connect();
   return {
@@ -54,7 +58,8 @@ export async function connectGmail(address: string, password: string): Promise<G
     async fetch(uid) {
       const m = await client.fetchOne(String(uid), { source: true, internalDate: true, emailId: true }, { uid: true });
       if (!m || !m.source) return [];
-      return [{ gmailId: String(m.emailId ?? ""), internalDate: new Date(m.internalDate ?? Date.now()), raw: m.source }];
+      // a mailbox without Gmail's message ids (Microsoft's) is known by the message's UID
+      return [{ gmailId: m.emailId ? String(m.emailId) : `u${String(uid)}`, internalDate: new Date(m.internalDate ?? Date.now()), raw: m.source }];
     },
     async logout() {
       await client.logout();
@@ -72,6 +77,8 @@ export interface ParsedMail {
   replyTo: string[];
   messageId: string | null;
   subject: string;
+  /** The header values by lower-case name. */
+  headers: Record<string, string>;
   plain?: string;
   html?: string;
   attachments: { filename?: string; contentType: string; content: Buffer }[];
@@ -92,6 +99,7 @@ export async function parseMail(raw: Buffer): Promise<ParsedMail> {
     replyTo: addresses("reply-to"),
     messageId: m.messageId ?? null,
     subject: m.subject ?? "",
+    headers: Object.fromEntries(m.headerLines.map((h) => [h.key, h.line.slice(h.line.indexOf(":") + 1).trim()])),
     plain: m.text ? m.text : undefined,
     html: typeof m.html === "string" && m.html ? m.html : undefined,
     attachments: m.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType, content: a.content })),

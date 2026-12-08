@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { folder, paths } from "@avs/core";
+import { folder, oauth, paths } from "@avs/core";
 import { senderConfig, type SenderConfig } from "@avs/shared";
 
 /** Where the mail module keeps its files; tests point them at a temporary folder. */
@@ -31,7 +31,32 @@ export function sender(): SenderConfig | null {
   if (!existsSync(mailFiles.sender)) return null;
   const data = JSON.parse(readFileSync(mailFiles.sender, "utf8"));
   const r = senderConfig.safeParse(data);
-  return r.success ? r.data : (data as SenderConfig);
+  const s = r.success ? r.data : (data as SenderConfig);
+  const signed = signedInMailbox()?.address;
+  // the mailbox the founder signed in to in HQ is the company's own; its sender name stays when it is the same one
+  if (signed && signed !== s.gmail?.address?.toLowerCase()) s.gmail = { address: signed };
+  return s;
+}
+
+/** The providers whose sign-in brings a mailbox, and where it is reached over IMAP and SMTP. */
+export const MAILBOX_HOSTS: Record<string, { imap: string; smtp: string }> = {
+  google: { imap: "imap.gmail.com", smtp: "smtp.gmail.com" },
+  microsoft: { imap: "outlook.office365.com", smtp: "smtp.office365.com" },
+};
+
+/** The mailbox the founder connected by signing in (with Google or Microsoft), or null. */
+export function signedInMailbox(): { provider: string; address: string } | null {
+  for (const provider of Object.keys(MAILBOX_HOSTS)) {
+    const a = oauth.account(provider);
+    if (a && !a.ended && a.address) return { provider, address: a.address };
+  }
+  return null;
+}
+
+/** The Gmail address the founder connected through the sign-in with Google, or null. */
+export function signedInGmail(): string | null {
+  const a = oauth.account("google");
+  return a && !a.ended && a.address ? a.address : null;
 }
 
 /** What the mail module asks the rest of the shell; the service fills it in. */
@@ -41,4 +66,6 @@ export const mailHooks = {
   /** The names of the AI staff: mails go out under the founder's name, never under theirs. */
   persons: (): string[] => [],
   studio: (): string => "",
+  /** Is this incoming mail the founder's answer to a notice? It is dealt with there and never stored. */
+  founderAnswer: async (_m: { from: string; subject: string; text: string; headers: Record<string, string> }): Promise<boolean> => false,
 };

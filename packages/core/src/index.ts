@@ -6,3 +6,5 @@ export * from "./git.js";
 export * from "./instance.js";
 export * from "./credentials.js";
 export * from "./services.js";
+export * from "./oauth.js";
+export * from "./outside.js";

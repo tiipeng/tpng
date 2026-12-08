@@ -97,6 +97,6 @@ describe("Google admin view", () => {
     credentials.get = () => null;
     await refreshGoogleAdmin();
     expect(calls).toEqual([]);
-    expect(googleAdminText().join("\n")).toContain("keychain avs-google-admin");
+    expect(googleAdminText().join("\n")).toContain("vault entry avs-google-admin");
   });
 });

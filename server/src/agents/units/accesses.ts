@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { addHours, isoLocal, log, parseIso, readJson, resolvePath, writeJson } from "@avs/core";
+import { addHours, isoLocal, log, outside, parseIso, readJson, resolvePath, writeJson } from "@avs/core";
 import { inbox } from "@avs/mail";
 import { BROWSER_MCP, cleanBrowserUsage, codexChromeUsage } from "@avs/runtimes";
 import type { Access, CeoAnswer, Connections, UnitState } from "@avs/shared";
@@ -58,8 +58,8 @@ export function mailboxText(v: Unit, st: UnitState, head = true): string[] {
     if (m.confidential === true) {
       lines.push(`### Mail ${m.id}`, "- Confidential mail: content is not shown in the prompt.");
     } else {
-      lines.push(`### Mail from ${m.from} · ${String(m.created_at).slice(0, 16).replace("T", " ")} UTC`, `- Subject: ${m.subject}`, "```",
-        String(m.text || "Content not available.").slice(0, 3000), "```");
+      lines.push(`### Mail · ${String(m.created_at).slice(0, 16).replace("T", " ")} UTC`,
+        ...outside(`From: ${m.from} · Subject: ${m.subject}`, String(m.text || "Content not available.").slice(0, 3000)));
     }
     st.mailbox_until = inbox.arrival(m).toISOString().slice(0, 19) + "+00:00";
   }

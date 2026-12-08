@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { plannedModel } from "../company/model-plan.js";
 import { basename, join } from "node:path";
-import { addHours, addMinutes, addSeconds, gitLines, isoLocal, log, paths, sleep, strftime, writeJson } from "@avs/core";
+import { addHours, addMinutes, addSeconds, gitLines, isoLocal, parseIso, log, paths, sleep, strftime, writeJson } from "@avs/core";
 import { ceoPublish } from "@avs/hosting";
 import { outreach } from "@avs/mail";
 import { BROWSER_MCP, cleanBrowserUsage, codexChromeUsage, DEFAULT_RUNTIME, interrupt, mask, readEvents, rules, runtimeError, runtimeOf, startAgent, type OversightEvent } from "@avs/runtimes";
@@ -19,6 +19,7 @@ import { channel, deliver, restoreInbox, takeInbox } from "./messages.js";
 import { buildNext, goalStatus, order, planNext, writeOrder } from "./orders.js";
 import { ONLY_OUTSIDE, outsideSinceOrder, recordOutside, WHOM } from "./outside.js";
 import { offerPost } from "./posts.js";
+import { answerComments } from "../company/comments.js";
 import { askFirst, freedom, holdMail, refused } from "../company/freedom.js";
 import { agentConfig, blockPrompt, currentRole, ensureMemory, EXCHANGE_HEAD, firstPrompt, hasFrame, publish } from "./prompts.js";
 import { home as settingsHome, label, saveUnit, settings, todayCounts, unitNow, unitState, unitToday, type Unit } from "./settings.js";
@@ -26,13 +27,13 @@ import { announceSkills, countSkillUse, provideSkillsTo, takeSkillRequests } fro
 import { noteFallback, switchThread, usableRuntime } from "../company/fallback.js";
 import { markRoutine } from "../company/routines.js";
 import { askFounder } from "../company/founder-tasks.js";
-import { askForBrowserHelp, askForHelp, handoffs } from "../company/handoff.js";
+import { askForBrowserHelp, askForHelp, statusAfterHelp } from "../company/handoff.js";
 import { browserProfile, hasGoogleAdmin } from "./accesses.js";
 import { refreshGoogleAdmin } from "../company/google-admin.js";
 import { refreshObserved } from "../company/observed.js";
 import { openUnitChrome } from "./chrome.js";
 import { reviewDone } from "../buildplan.js";
-import { afterBlock, conversationLimit, lastBlockNote, ownInput } from "../company/conversation.js";
+import { afterBlock, coldConversation, conversationLimit, lastBlockNote, ownInput, dropLostConversation } from "../company/conversation.js";
 import { doneCheck } from "../company/done-check.js";
 import { memoryHygiene } from "../company/memory-limits.js";
 
@@ -82,6 +83,7 @@ export async function runBlock(name: string, kind: string, trigger: string): Pro
   const job = order(name);
   if (job.new) {
     delete st.stopped;
+    delete st.order_due;
     st.order_open = true;
     // one second earlier, so an action in the same second counts (comparison with "after")
     st.order_since = isoLocal(addSeconds(unitNow(), -1));
@@ -104,6 +106,8 @@ export async function runBlock(name: string, kind: string, trigger: string): Pro
   const using = a.runtime || DEFAULT_RUNTIME;
   switchThread(st, preferred, using);
   if (preferred === DEFAULT_RUNTIME) noteFallback(using !== preferred, preferred, using);
+  const cold = coldConversation(st, conversationLimit(c, v), unitNow());
+  if (cold) (st.notes ??= []).push(cold);
   const thread = st.thread ?? null;
   const lastNote = lastBlockNote(st, thread);
   if (lastNote) (st.notes ??= []).push(lastNote);
@@ -190,6 +194,7 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
   thread: string | null, reason: string | null, stop: string | null, code: number | null, outward: number,
   messages: ReturnType<typeof takeInbox>, head: string | null, minutes: number): Promise<void> {
   const st = unitState(name);
+  const kind = st.block?.occasion;
   delete st.block;
   st.thread = thread || runtimeOf(a).thread(runDir);
   let answer: (UnitAnswer & Record<string, unknown>) | null = null;
@@ -224,6 +229,7 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
     const hours = Math.min(answer.next_wake_up_hours ?? 24, v.exchange_ceo_hours ?? 24);
     st.next_due = isoLocal(addHours(unitNow(), hours));
     if (readFileSync(join(runDir, "prompt.md"), "utf8").includes(EXCHANGE_HEAD)
+      && (answer.results?.length || answer.outside_actions?.length) // with nothing new it may stay silent
       && !(answer.messages ?? []).some((m) => m.to.trim().toLowerCase() === "ceo")) {
       note.push("Your report to the CEO is still missing. Make up for it in this block.");
     }
@@ -232,7 +238,15 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
     const job = order(name);
     const build = Boolean(job.buildplan && st.order_open);
     const planning = Boolean((job.plan_for || job.acceptance) && st.order_open);
-    let finished = goal === "complete" || (goal !== "active" && answer.status === "waiting");
+    // the rest of the order has its time: it stays open without empty rounds, and a block for a message in between changes nothing
+    const later = Boolean(st.order_open) && !(build || planning)
+      && (goal === "later" || (goal === null && st.order_due !== undefined && parseIso(st.order_due) > unitNow()));
+    if (later) {
+      if (goal === "later") st.order_due = isoLocal(addHours(unitNow(), answer.next_wake_up_hours ?? 24));
+      st.next_due = st.order_due;
+      st.continue = false;
+    } else delete st.order_due;
+    let finished = !later && (goal === "complete" || (goal !== "active" && answer.status === "waiting"));
     const lacksOutside = !(build || planning) && finished && goal !== "blocked" && v.outside_actions && st.order_open && !outsideSinceOrder(name, v, st);
     if (lacksOutside) st.continue = true;
     let stuck = false;
@@ -305,6 +319,7 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
     const wait = retry[Math.min(st.errors, retry.length) - 1];
     st.retry_after = isoLocal(addMinutes(unitNow(), wait));
     const error = runtimeError(events, runDir);
+    dropLostConversation(st, error);
     log(`Unit ${name}, Block ${blockId} without answer (exit ${code}): ${error}; retry in ${wait} min`);
     if (st.errors === 3) {
       deliver(name, "ceo", `My last three blocks ended without an answer (${error.slice(0, 200)}). The shell keeps trying.`, true);
@@ -320,6 +335,17 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
     notify(`I stopped ${label(v)}: the unit tried ${stop}. The call may already have run. It only continues when the CEO gives it a new order.`, "problem");
     deliver(name, "ceo", `The shell stopped me: I tried ${stop}. I only continue with a new order.`, true);
     log(`Unit ${name}, Block ${blockId} stopped: ${stop}`);
+  }
+  if (answer) {
+    st.rested = kind === "wake_up" && !st.continue;
+    // a unit that finds nothing to do tends to ask for the next hour again and again: after the second empty wake-up call
+    // the pause doubles, up to a working day's half; anything else that wakes it, or a result, starts over
+    const empty = st.rested && !st.order_due && !answer.results?.length && !answer.outside_actions?.length && (head === null || headOf(a) === head);
+    st.empty_wakes = empty ? (st.empty_wakes ?? 0) + 1 : 0;
+    if (st.empty_wakes > 1 && st.next_due) {
+      const pause = isoLocal(addHours(unitNow(), Math.min(8, 2 ** (st.empty_wakes - 1))));
+      if (parseIso(pause) > parseIso(st.next_due)) st.next_due = pause;
+    }
   }
   st.last_end = isoLocal(unitNow());
   note.push(...memoryHygiene(v.memory));
@@ -343,10 +369,10 @@ export async function apply(_c: CeoConfig, v: Unit, name: string, st: UnitState,
     if (a.human_help.browser && !browserProfile(v).includes(rules.signedIn)) {
       note.push("Human help not requested: this unit does not have access to the shared browser.");
     } else {
-      note.push(a.human_help.browser ? await askForBrowserHelp(name, label(v), a.human_help.reason)
+      note.push(a.human_help.browser ? await askForBrowserHelp(name, label(v), a.human_help.reason, a.human_help.page)
         : askForHelp(name, label(v), a.human_help.reason));
     }
-    a.status = Object.values(handoffs()).some((h) => h.who === name && h.status === "waiting") ? "waiting" : "continue";
+    a.status = statusAfterHelp(name, a.status ?? "continue");
   }
   if (a.pipeline?.length) {
     if (v.pipeline) {
@@ -419,7 +445,7 @@ export async function apply(_c: CeoConfig, v: Unit, name: string, st: UnitState,
       note.push("Mails from the studio address are sent by sales.");
       break;
     }
-    const held = holdMail(m, name, label(v));
+    const held = await holdMail(m, name, label(v));
     if (held) {
       note.push(held);
       continue;
@@ -439,6 +465,7 @@ export async function apply(_c: CeoConfig, v: Unit, name: string, st: UnitState,
     }
     acted += offerPost(name, p, note);
   }
+  if (a.comment_replies?.length) acted += await answerComments(name, a.comment_replies, note);
   return acted;
 }
 

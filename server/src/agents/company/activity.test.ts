@@ -30,8 +30,16 @@ describe("activity of the company", () => {
     expect(wakeDue({ activity: "full" }, tomorrow, undefined, at(15))).toBe(false);
   });
 
+  it("a wake-up call that ended waiting rests until the agent's own time, whatever the level", () => {
+    const tomorrow = iso(new Date(2031, 10, 16, 9));
+    expect(wakeDue({ activity: "full" }, tomorrow, iso(at(9)), at(12), true)).toBe(false);
+    expect(wakeDue({ activity: "full" }, iso(at(11)), iso(at(9)), at(12), true)).toBe(true);
+    expect(wakeDue({ activity: "full" }, undefined, iso(at(9)), at(12), true)).toBe(true);
+  });
+
   it("the agents learn the pause", () => {
     expect(activityText({ activity: "active" })).toContain("at the latest 2 hours after your block");
     expect(activityText({ activity: "full" })).toContain("at the latest 30 minutes after your block");
+    expect(activityText({ activity: "full" })).toContain("answer waiting: then you rest until your own time");
   });
 });

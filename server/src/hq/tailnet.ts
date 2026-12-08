@@ -2,11 +2,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { findProgram, instance } from "@avs/core";
+import { findProgram, instance, paths } from "@avs/core";
 
 /**
  * HQ in the founder's Tailscale network instead of on the internet. It listens with its own HTTPS address on
- * this Mac's Tailscale address; who asks is told by Tailscale itself (whois on the connection's address), so there is
+ * this Mac's Tailscale address (plain HTTP where Tailscale gives the service no certificate, as on a Linux server
+ * without root; the connection is encrypted by Tailscale anyway); who asks is told by Tailscale itself (whois on the connection's address), so there is
  * no link and no password. Only devices of the same Tailscale user get in, never this Mac itself (that is where the
  * agents run).
  */
@@ -65,6 +66,15 @@ export const tailnet = {
     return [readFileSync(cert, "utf8"), readFileSync(key, "utf8")];
   },
 };
+
+/** Where HQ keeps its Tailscale certificate. */
+export const tlsFolder = (): string => join(paths.state, "hq-tls");
+
+/** HQ's address in the tailnet: HTTP when HQ asked for a certificate and got none, otherwise HTTPS. */
+export function tailnetAddress(self: Self): string {
+  const plain = existsSync(tlsFolder()) && !existsSync(join(tlsFolder(), "cert.pem"));
+  return `${plain ? "http" : "https"}://${self.dns}:${tailnet.port}`;
+}
 
 /** "tailscale" when instance.json says so (hq_access), otherwise the sign-in link. */
 export const hqAccess = (): "tailscale" | "link" => ((instance.values as { hq_access?: string }).hq_access === "tailscale" ? "tailscale" : "link");

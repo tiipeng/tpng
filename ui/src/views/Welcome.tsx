@@ -12,7 +12,7 @@ const TOUR: [View, string, string][] = [
   ["ceo", "CEO", "Talk to your CEO like in a chat. The CEO plans, hands out the work and answers you."],
   ["team", "Team", "Everyone on your team: what they do now and did today. Open a person to rename them, change their picture or how they write."],
   ["flow", "Flow", "How the team works: everyone's blocks through the day, when the next one comes, who hands what to whom and who waits for whom."],
-  ["work", "Work", "What the team builds and sells, how far each project is, and the ideas waiting for your yes."],
+  ["work", "Work", "What the team builds and sells, how far each project is, and the proposals waiting for your yes."],
   ["money", "Money", "Budget, AI and sales at a glance, and who uses how much AI, so the cost never surprises you."],
   ["settings", "Settings", "What the team may do on its own, the AI, the rhythm, keys and limits. Only you change this."],
 ];
@@ -83,7 +83,7 @@ export function Welcome({ close }: { close: () => void }) {
       <div className="wl-card" key={step}>
         {step === 0 && (
           <>
-            <div className="wl-who">{ceo && <Avatar p={ceo} />}<span><b>{t("Your CEO")}</b><small>{L.studio}</small></span></div>
+            <div className="wl-who">{ceo && <Avatar p={ceo} />}<span><b>{ceo && ceo.name !== "CEO" ? ceo.name : t("Your CEO")}</b><small>{L.studio}</small></span></div>
             <Typed text={w.greeting} done={() => setTyped(true)} />
             <div className="wl-actions">
               <button className="sx-next" onClick={next} disabled={!typed}>{t("Meet your team")} <kbd>↵</kbd></button>

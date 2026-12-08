@@ -3,7 +3,7 @@ import { passwordSettings, setPassword } from "@avs/server/hq/password";
 
 /**
  * tpng password: the founder sets HQ's password for this Mac, typed twice and never shown. Only its scrypt
- * fingerprint goes into the keychain; every earlier session ends.
+ * fingerprint goes into the vault; every earlier session ends.
  */
 
 /** Reads a line without echoing it. */
@@ -51,7 +51,7 @@ export async function passwordCommand(print: (line: string) => void, read = read
     return 1;
   }
   if (!setPassword(first)) {
-    print(`The keychain did not take it${credentials.storeError ? `: ${credentials.storeError}` : ""}. Nothing changed.`);
+    print(`The vault did not take it${credentials.storeError ? `: ${credentials.storeError}` : ""}. Nothing changed.`);
     return 1;
   }
   print("Saved. On this Mac HQ now asks for this password; earlier sessions have ended.");

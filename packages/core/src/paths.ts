@@ -53,10 +53,20 @@ export function resolvePath(value: string): string {
 }
 
 /**
- * What build tools keep in the user folder: git's settings, package caches, installed language versions, test browsers
- * and fonts. The sandboxes of agents and project servers close the user folder except these and the company's folders.
+ * The Node the installer put next to the code (~/.tpng/node), with Codex among its programs; null in a checkout, which
+ * uses the machine's own.
  */
-export const TOOL_FOLDERS = [".gitconfig", ".config/git", ".npm", ".yarn", ".bun", ".deno", ".nvm", ".pyenv", ".cargo", ".rustup", ".gem", ".cocoapods", ".swiftpm", ".gradle", "go",
+export function ownNode(): string | null {
+  const dir = join(paths.code, "..", "node");
+  return existsSync(join(dir, "bin", "node")) ? dir : null;
+}
+
+/**
+ * What build tools keep in the user folder: git's settings, package caches, installed language versions, test browsers,
+ * fonts and the user's own programs (~/.local/bin and lib, where npm --prefix puts a runtime on a Linux server; not
+ * ~/.local/share, which holds the keyrings). The sandboxes of agents and project servers close the user folder except these and the company's folders.
+ */
+export const TOOL_FOLDERS = [".gitconfig", ".config/git", ".local/bin", ".local/lib", ".npm", ".yarn", ".bun", ".deno", ".nvm", ".pyenv", ".cargo", ".rustup", ".gem", ".cocoapods", ".swiftpm", ".gradle", "go",
   ".cache/codex-runtimes", ".cache/uv", ".cache/prisma", ".cache/chrome-devtools-mcp", ".cache/fontconfig", "Library/Caches/ms-playwright",
   "Library/Caches/org.webkit.Playwright", "Library/Caches/pip", "Library/Caches/uv", "Library/Caches/prisma-nodejs", "Library/Python",
   "Library/Fonts"];

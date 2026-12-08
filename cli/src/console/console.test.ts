@@ -1,11 +1,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { paths } from "@avs/core";
 import { save, state } from "@avs/server/agents/ceo/settings";
 import { unitSettings } from "@avs/server/agents/units/settings";
 import { setUpCompany, type TestCompany } from "@avs/server/testing/company";
-import "./commands.js";
+import { hqSignInBase, openHq } from "./commands.js";
 import { commands, findCommand, helpText, words, type Ctx } from "./registry.js";
 
 // The founder's commands, as they run in the console and on their own.
@@ -87,5 +87,28 @@ describe("the console's commands", () => {
     writeFileSync(join(paths.logs, "service.log"), "a\nb\nc\n");
     await run("logs service 2");
     expect(out).toEqual(["b", "c"]);
+  });
+});
+
+describe("tpng hq on a server", () => {
+  let t: TestCompany;
+  beforeEach(() => {
+    t = setUpCompany();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    t.restore();
+  });
+
+  it("the link points where HQ listens, so the founder's phone in the same network can open it", () => {
+    expect(hqSignInBase("100.64.0.7")).toMatch(/^http:\/\/100\.64\.0\.7:\d+$/);
+    expect(hqSignInBase("0.0.0.0")).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/); // a container: its port mapping decides
+    expect(hqSignInBase("")).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(hqSignInBase("fd7a:115c::5")).toMatch(/^http:\/\/\[fd7a:115c::5\]:\d+$/);
+    vi.stubEnv("AVS_HQ_KEY", "unit-key");
+    vi.stubEnv("TPNG_HQ_HOST", "100.64.0.7");
+    const out: string[] = [];
+    expect(openHq({ print: (l) => out.push(l) }, false)).toBe(0);
+    expect(out.join("\n")).toMatch(/http:\/\/100\.64\.0\.7:\d+\/signin\?t=unit-key/);
   });
 });

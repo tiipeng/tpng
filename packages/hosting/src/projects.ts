@@ -22,6 +22,9 @@ export const companyProjects = {
   },
 };
 
+/** Whether company projects get addresses of their own: only when the company has a domain. */
+export const hasOwnAddresses = (): boolean => Boolean(instance.domain?.trim());
+
 /** The own address of a company project: https://<folder name>.<domain>. */
 export const projectAddress = (projectFolder: string): string => `https://${basename(projectFolder)}.${instance.domain}`;
 

@@ -1,9 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { credentials, instance } from "@avs/core";
-import { hqAccess, tailnet } from "./tailnet.js";
+import { hqAccess, tailnet, tailnetAddress } from "./tailnet.js";
 
 /**
- * Sign-in to HQ: a link the bot sends on /hq. HQ puts the key for it into the keychain itself
+ * Sign-in to HQ: a link the bot sends on /hq. HQ puts the key for it into the vault itself
  * (avs-hq); nobody has to know it, and it is never printed.
  */
 
@@ -17,7 +17,7 @@ export const hqSettings = {
 /** The key for the sign-in link; tests replace it. */
 export const hqKey = {
   key(): string {
-    if (process.env.AVS_HQ_KEY) return process.env.AVS_HQ_KEY; // the demo brings its own key and never touches the keychain
+    if (process.env.AVS_HQ_KEY) return process.env.AVS_HQ_KEY; // the demo brings its own key and never touches the vault
     let value = credentials.get("hq");
     if (!value) {
       value = randomBytes(32).toString("base64url");
@@ -41,21 +41,21 @@ export const hqAddress = (): string => instance.values.hq_url || `http://localho
 export function hqLinkText(): string {
   if (hqAccess() === "tailscale") {
     const self = tailnet.self();
-    return self ? `HQ: https://${self.dns}:${tailnet.port}\nIt opens on your devices with Tailscale; no link or password needed.`
+    return self ? `HQ: ${tailnetAddress(self)}\nIt opens on your devices with Tailscale; no link or password needed.`
       : "HQ is in your Tailscale network, but Tailscale does not run on the Mac right now.";
   }
   return `HQ: ${hqAddress()}/signin?t=${hqKey.key()}\nThe link signs in this device. Don't pass it on.`;
 }
 
-export const SIGN_IN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+/** The page for a device without a sign-in, in the founder's language. */
+export const signInPage = (say: (text: string) => string): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icon.jpg">
 <title>HQ</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F5F5F7;color:#1D1D1F;
 font:15px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}form{width:min(360px,calc(100% - 32px));display:flex;flex-direction:column;
 gap:12px}h1{font-size:28px;margin:0}p{margin:0;color:#6E6E73}input{font:inherit;font-size:16px;padding:12px 14px;border:0;border-radius:12px;
 background:#fff}button{font:inherit;font-weight:600;padding:12px;border:0;border-radius:12px;background:#0071E3;color:#fff}</style></head>
-<body><form id="f"><h1>HQ</h1><p>On this Mac: run <b>tpng hq</b> in the terminal. With Telegram: send /hq
-to your bot and open the link. In the app from the home screen: copy the link and paste it here.</p><label for="l" style="position:absolute;left:-9999px">Sign-in link</label>
-<input id="l" placeholder="Paste sign-in link" autocomplete="off"><button>Sign in</button></form><script>
+<body><form id="f"><h1>HQ</h1><p>${say("This device is not signed in yet. Type tpng hq in the terminal of the computer tpng runs on, or send /hq to your Telegram bot. Open the link you get, or paste it here.")}</p>
+<label for="l" style="position:absolute;left:-9999px">${say("Sign-in link")}</label><input id="l" placeholder="${say("Paste sign-in link")}" autocomplete="off"><button>${say("Sign in")}</button></form><script>
 document.getElementById('f').onsubmit=function(e){e.preventDefault();var v=document.getElementById('l').value.trim(),m=v.match(/[?&]t=([^&#\\s]+)/);
 location.href='/signin?t='+encodeURIComponent(m?decodeURIComponent(m[1]):v);};</script></body></html>`;
 

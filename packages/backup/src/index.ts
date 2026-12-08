@@ -58,7 +58,10 @@ export const backupWorld = {
     const p = backupWorld.run(["gh", "repo", "view", `${instance.githubAccount}/${name}`, "--json", "visibility", "--jq", ".visibility"]);
     return p.status === 0 && p.stdout.trim() === "PRIVATE";
   },
-  notify: (text: string): unknown => telegram.send(text),
+  /** How a problem reaches the founder; the service's backup command routes it like every other notice (HQ and messenger). */
+  notify: (text: string): unknown => telegram.send("Problem: " + text),
+  /** Whether the installation backs up to GitHub; without an account the state copy stays on this machine. */
+  remote: (): boolean => Boolean(instance.githubAccount),
 };
 
 function git(path: string, args: string[], check = true): string {
@@ -159,10 +162,14 @@ export function stateSources(): Record<string, string> {
     "avs-projects": folder("company_projects") };
 }
 
-/** Copies the state and pushes it. Returns the findings that were taken out of the copy. */
+/**
+ * Copies the state and pushes it. Returns the findings that were taken out of the copy. Without a GitHub account the
+ * copy is only committed here: a history of the state on this machine, and nothing leaves it, so no key check is needed.
+ */
 export function backUpState(goal = join(folder("backups"), backupNames().branch), sources?: Record<string, string>, repo = backupNames().repo): [string, string][] {
   const BRANCH = backupNames().branch;
-  if (!backupWorld.isPrivate(repo)) throw new Aborted(`${repo}: the target is not confirmed as private, state not pushed`);
+  const remote = backupWorld.remote();
+  if (remote && !backupWorld.isPrivate(repo)) throw new Aborted(`${repo}: the target is not confirmed as private, state not pushed`);
   mkdirSync(goal, { recursive: true });
   if (!existsSync(join(goal, ".git"))) git(goal, ["init", "-q", "-b", BRANCH]);
   const all = sources ?? stateSources();
@@ -185,11 +192,11 @@ export function backUpState(goal = join(folder("backups"), backupNames().branch)
     if (p.status !== 0 && p.status !== 24) throw new Aborted(`Copy of ${name}: ${(p.stderr ?? "").trim().slice(-200)}`); // 24: a file vanished
     if (name === "state" || name === "queue") copyMailbox(join(source, "mailbox"), join(goal, name, "mailbox"));
   }
-  const hits = findings("dir", goal).filter(([, f]) => !f.includes("/.git/"));
+  const hits = remote ? findings("dir", goal).filter(([, f]) => !f.includes("/.git/")) : [];
   for (const [, file] of hits) rmSync(file, { force: true });
   git(goal, ["add", "-A"]);
   if (git(goal, ["status", "--porcelain"]).trim()) git(goal, ["commit", "-q", "--no-verify", "-m", "State " + strftime(now(), "%d.%m.%Y %H:%M")]);
-  if (git(goal, ["rev-parse", "--verify", "-q", "HEAD"], false).trim()) {
+  if (remote && git(goal, ["rev-parse", "--verify", "-q", "HEAD"], false).trim()) {
     git(goal, ["push", "--no-verify", backupWorld.address(repo), `${BRANCH}:refs/heads/${BRANCH}`]);
   }
   return hits.map(([r, d]) => [r, d.startsWith(goal) ? relative(goal, d) : d]);
@@ -303,9 +310,10 @@ export const backupRun = {
       if (!(e instanceof Aborted)) throw e;
       errors.push(`State: ${e.message}`);
     }
-    process.stdout.write(`${isoLocal(now())} Backup ${errors.length ? "with problems: " + errors.join(" | ") : "done"}\n`);
+    const where = backupWorld.remote() ? "" : " (on this machine only: no GitHub account set)";
+    process.stdout.write(`${isoLocal(now())} Backup ${errors.length ? "with problems: " + errors.join(" | ") : "done" + where}\n`);
     if (errors.length) {
-      await backupWorld.notify("Problem: the nightly backup did not get everything done:\n\n" + errors.map((f) => "- " + f).join("\n"));
+      await backupWorld.notify("The nightly backup did not get everything done:\n\n" + errors.map((f) => "- " + f).join("\n"));
     }
     return errors.length ? 1 : 0;
   },

@@ -1,9 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isoLocal, paths, today } from "@avs/core";
 import { buildplanFiles } from "../agents/buildplan.js";
-import { messenger } from "../agents/ceo/settings.js";
+import { messenger, updatesFile } from "../agents/ceo/settings.js";
 import { addIdea, allIdeas } from "../agents/ideas.js";
 import { runBlock } from "../agents/units/block.js";
 import { deliver, readInbox, takeInbox } from "../agents/units/messages.js";
@@ -68,6 +68,12 @@ describe("HQ and the build plan", () => {
     expect(items[2].text).toBe("Take the domain demo.studio.example.");
     expect((ben.delivered as unknown as { what: string; evidence: string }[])[0]).toMatchObject({ what: "S-001", evidence: "green" });
     expect(opened.ceo.now.kind).toBe("wait");
+    expect(opened.ceo.delivered).toEqual([]);
+    // a CEO that works alone delivers too: its reports of the day, without the greeting
+    for (const text of ["CEO: Hi Sam! The shop is built. Orders pass.", "Approval needed", "CEO: Tested at three widths."]) {
+      appendFileSync(updatesFile(), JSON.stringify({ time: isoLocal(new Date()), kind: "info", text }) + "\n");
+    }
+    expect((tasks()[0].delivered as unknown as { what: string }[]).map((d) => d.what)).toEqual(["Tested at three widths.", "The shop is built."]);
     t.config({ ceo_on_call: true });
     expect((Object.fromEntries(tasks().map((a) => [a.id, a])) as Record<string, Record<string, Record<string, string>>>).ceo.now.text)
       .toContain("on call only");

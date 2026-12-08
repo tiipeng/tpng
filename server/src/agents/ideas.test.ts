@@ -97,6 +97,30 @@ describe("ideas", () => {
     expect(allIdeas()[k].status).toBe("started");
   });
 
+  it("the CEO proposes a new project; the founder hears of it and decides", async () => {
+    const st = state();
+    await applyAnswer(config(), st, answer({ proposals: [{ ...IDEA, expected_revenue: "10 restaurants at 19 €" }, { ...IDEA, title: "" }] }) as unknown as CeoAnswer, "b", null);
+    const [k, i] = Object.entries(allIdeas())[0];
+    expect([k, i.source, i.status, i.ceo_note]).toEqual(["menu-translator", "ceo", "new", "My own proposal."]);
+    expect(told.at(-1)).toContain('Decision: The CEO proposes a new project: "Menu translator". Restaurants translate their menu');
+    expect((st.notes ?? []).join(" ")).toContain('Proposal "" not taken');
+    // nobody else is woken to assess its own proposal
+    expect(readInbox("ceo").some((m) => m.text.includes("New idea"))).toBe(false);
+  });
+
+  it("a company with its CEO alone: a project the founder runs is the CEO's to plan and build", async () => {
+    for (const u of Object.values(t.units)) (u as { active: boolean }).active = false;
+    t.config({ units: t.units });
+    const k = addIdea("ceo", IDEA, new Date().toISOString())!;
+    expect(await runIdea(k)).toContain("the CEO plans and builds it");
+    const i = allIdeas()[k];
+    expect(i.status).toBe("started");
+    const told = readInbox("ceo").at(-1)!;
+    expect(told.wake).toBe(true);
+    expect(told.text).toContain(`chose to run "Menu translator": project folder ${i.project}`);
+    expect(told.text).toContain('field plan, product "Menu translator"');
+  });
+
   it("finance books costs and income once", async () => {
     assign("finance", "Book the costs.\n\nDone when: booked.");
     const b = [{ date: "2031-11-01", kind: "expense", amount: 20, currency: "usd", what: "Codex subscription", evidence: "Invoice", recurring: "monthly" },

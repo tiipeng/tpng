@@ -119,7 +119,7 @@ function ceo_on_call(): RuleResult {
 }
 
 function ceo_mail(): RuleResult {
-  return inbox.unread().length ? ["mail", "New mail to the studio address"] : null;
+  return inbox.wakes(inbox.unread()) ? ["mail", "New mail to the studio address"] : null;
 }
 
 function ceo_quota(): RuleResult {
@@ -128,7 +128,7 @@ function ceo_quota(): RuleResult {
   return null;
 }
 
-/** The founder's weekly token cap: only the founder and requests, no other block. */
+/** The founder's weekly token cap: only the founder and requests, no other block, not even for a mail; otherwise a full mailbox would cost without end. */
 function ceo_tokens(): RuleResult {
   return capReached() ? HALT : null;
 }
@@ -152,11 +152,11 @@ function ceo_continue(st: CeoState): RuleResult {
 }
 
 function ceo_wake_up(st: CeoState): RuleResult {
-  if (wakeDue(config(), st.next_due, st.last_end, unitNow())) return ["wake_up", "Wake-up call. Continue where it brings the most."];
+  if (wakeDue(config(), st.next_due, st.last_end, unitNow(), st.rested)) return ["wake_up", "Wake-up call. Continue where it brings the most."];
   return null;
 }
 
-export const CEO: Rule<[CeoState]>[] = [ceo_off, ceo_signed_out, ceo_founder, ceo_blocked, ceo_call, ceo_conduct, ceo_on_call, ceo_mail, ceo_quota, ceo_tokens, ceo_night,
+export const CEO: Rule<[CeoState]>[] = [ceo_off, ceo_signed_out, ceo_founder, ceo_blocked, ceo_call, ceo_conduct, ceo_tokens, ceo_on_call, ceo_mail, ceo_quota, ceo_night,
   ceo_post, ceo_continue, ceo_wake_up];
 
 // Units
@@ -165,13 +165,16 @@ function u_off(_name: string, v: Unit): RuleResult {
   return isActive(v) ? null : HALT;
 }
 
-/** Sales works only while a product is for sale (accepted by requirements). */
 function u_signed_out(): RuleResult {
   return noneSignedIn(config()) ? HALT : null;
 }
 
-function u_nothing_to_sell(_name: string, v: Unit): RuleResult {
-  return v.pipeline && !Object.keys(forSale()).length ? HALT : null;
+/**
+ * Sales works on its own only while a product is for sale (accepted by requirements); once the CEO has given it an
+ * order or a weekly goal it works like everyone else, also for a business that sells without a product in tpng.
+ */
+function u_nothing_to_sell(name: string, v: Unit): RuleResult {
+  return v.pipeline && !Object.keys(forSale()).length && !order(name).text && !weeklyGoal(name).goal ? HALT : null;
 }
 
 function u_blocked(name: string, _v: Unit, st: UnitState): RuleResult {
@@ -244,7 +247,7 @@ function u_message(name: string): RuleResult {
 /** If the CEO gave the unit the company mailbox, a new mail wakes it, for example the confirmation of a company account. */
 /** New mail wakes one unit only, the mailbox owner; the others read it in their next block. */
 function u_mailbox(name: string, v: Unit, st: UnitState): RuleResult {
-  return mailboxOwner() === name && mailboxAccess.newMailboxMails(v, st).length ? ["mailbox", "New mail to the studio address."] : null;
+  return mailboxOwner() === name && inbox.wakes(mailboxAccess.newMailboxMails(v, st)) ? ["mailbox", "New mail to the studio address."] : null;
 }
 
 /** A routine the CEO set is due: the unit does it, with or without an order. */
@@ -292,8 +295,14 @@ function u_due(_name: string, v: Unit, st: UnitState): RuleResult {
   return null;
 }
 
+/** What was left of the open order has its time now, whatever the unit's wake mode; before that no wake-up call disturbs it. */
+function u_order_due(_name: string, _v: Unit, st: UnitState): RuleResult {
+  if (!st.order_open || !st.order_due) return null;
+  return parseIso(st.order_due) <= unitNow() ? ["wake_up", "The time you named for your order has come."] : HALT;
+}
+
 function u_wake_up(_name: string, v: Unit, st: UnitState): RuleResult {
-  if (v.wake === "regular" && spare(v, st) && wakeDue(config(), st.next_due, st.last_end, unitNow())) {
+  if (v.wake === "regular" && spare(v, st) && wakeDue(config(), st.next_due, st.last_end, unitNow(), st.rested)) {
     if (freeForOwnWork(v, st)) return ["wake_up", "Wake-up call. No open order: work on your weekly goal on your own."];
     return ["wake_up", "Wake-up call. Continue where it brings the most for the order."];
   }
@@ -301,4 +310,4 @@ function u_wake_up(_name: string, v: Unit, st: UnitState): RuleResult {
 }
 
 export const UNIT: Rule<[string, Unit, UnitState]>[] = [u_off, u_signed_out, u_nothing_to_sell, u_blocked, u_tokens, u_quota, u_daily_limit, u_order, u_message, u_mailbox,
-  u_routine, u_night, u_without_order, u_reserve, u_continue, u_due, u_wake_up];
+  u_routine, u_night, u_without_order, u_reserve, u_continue, u_due, u_order_due, u_wake_up];

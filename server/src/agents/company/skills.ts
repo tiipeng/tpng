@@ -1,5 +1,5 @@
-import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, closeSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, sep } from "node:path";
 import { addDays, folder, isoLocal, parseIso, paths, readJson, writeJson } from "@avs/core";
 import { buildplanFiles } from "../buildplan.js";
 import { inform } from "../ceo/settings.js";
@@ -27,6 +27,8 @@ export const skillLibrary = {
 export const shippedSkills = { folder: (): string => join(paths.code, "skills") };
 export const addedSkills = { folder: (): string => folder("added_skills") };
 export const skillRequests = { folder: (): string => folder("skill_requests") };
+/** Where a requested skill waits for the founder: out of its agent's reach, so what was checked is what comes in. */
+const waiting = (id: string): string => join(skillRequests.folder(), ".checked", id);
 
 const README = `# Learned skills
 
@@ -164,12 +166,15 @@ export function provideSkillsTo(workFolder: string, who: string): string[] {
   for (const n of skillNames(skillLibrary.folder())) if (!removed.has(n) && !sources.has(n)) sources.set(n, join(skillLibrary.folder(), n));
   for (const sub of [".agents", ".claude"]) {
     const goal = join(workFolder, sub, "skills");
+    // an agent may have made the folder a link: the shell never deletes or writes outside the work folder
+    if (lstatSync(join(workFolder, sub), { throwIfNoEntry: false })?.isSymbolicLink() && !(existsSync(join(workFolder, sub))
+      && realpathSync(join(workFolder, sub)).startsWith(realpathSync(workFolder) + sep))) continue;
     rmSync(goal, { recursive: true, force: true });
     if (!sources.size) continue;
     mkdirSync(goal, { recursive: true });
     for (const [name, from] of sources) cpSync(from, join(goal, name), { recursive: true });
   }
-  if (existsSync(join(workFolder, ".git"))) {
+  if (existsSync(join(workFolder, ".git", "HEAD"))) {
     const exclude = join(workFolder, ".git", "info", "exclude");
     const text = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
     const lines = [".agents/skills/", ".claude/skills/"].filter((l) => !text.split("\n").includes(l));
@@ -219,12 +224,16 @@ export function checkSkill(dir: string): SkillCheck {
     for (const name of readdirSync(d)) {
       if (name === ".git") continue;
       const p = join(d, name);
-      const st = statSync(p);
+      const st = lstatSync(p);
       if (st.isDirectory()) {
         walk(p);
         continue;
       }
       out.files++;
+      if (!st.isFile()) {
+        out.binaries++; // a link or a pipe is never followed
+        continue;
+      }
       const bytes = head(p, 2_000_000);
       if (bytes.subarray(0, 8000).includes(0)) {
         out.binaries++;
@@ -281,8 +290,13 @@ export function takeSkillRequests(who: string, label: string): SkillRequest[] {
   for (const name of skillNames(dir)) {
     const id = `${who}--${name}`;
     if (!NAME.test(name) || all[id]?.status === "open" || !existsSync(join(dir, name, "REQUEST.md"))) continue;
-    const f = requestFields(readFileSync(join(dir, name, "REQUEST.md"), "utf8").slice(0, 8000));
-    const check = checkSkill(join(dir, name));
+    const goal = waiting(id);
+    rmSync(goal, { recursive: true, force: true });
+    cpSync(join(dir, name), goal, { recursive: true, filter: (from) => lstatSync(from).isDirectory() || lstatSync(from).isFile() });
+    rmSync(join(dir, name), { recursive: true, force: true });
+    if (!existsSync(join(goal, "SKILL.md")) || !existsSync(join(goal, "REQUEST.md"))) continue; // they were links
+    const f = requestFields(readFileSync(join(goal, "REQUEST.md"), "utf8").slice(0, 8000));
+    const check = checkSkill(goal);
     const r: SkillRequest = { id, who, name, why: (f.why ?? "").slice(0, 600), source: (f.source ?? "").slice(0, 300), version: (f.version ?? "").slice(0, 80),
       license: (f.license || check.license || "").slice(0, 80), time: isoLocal(unitNow()), check, status: "open" };
     all[id] = r;
@@ -306,7 +320,8 @@ export function checkText(c: SkillCheck): string {
 export function decideSkillRequest(id: string, approve: boolean): boolean {
   const all = skillRequestsAll();
   const r = all[id];
-  const from = r ? join(skillRequests.folder(), r.who, r.name) : "";
+  // a request from before the waiting folder still lies in the agent's own
+  const from = !r ? "" : existsSync(waiting(id)) ? waiting(id) : join(skillRequests.folder(), r.who, r.name);
   if (!r || r.status !== "open" || !existsSync(join(from, "SKILL.md"))) return false;
   if (approve) {
     const goal = join(addedSkills.folder(), r.name);
@@ -345,7 +360,8 @@ export function announceSkills(who: string): string[] {
     const changed = statSync(file).mtimeMs;
     if (seen[n] === changed) continue;
     if (!(n in seen)) usage[n] = { ...(usage[n] ?? { created: isoLocal(unitNow()), uses: 0 }), by: who };
-    inform(`${n in seen ? "Skill changed" : "New skill"} by ${who}: ${n}. ${skillDescription(file)} ${checkText(checkSkill(join(skillLibrary.folder(), n)))}`.trim());
+    // the check on its own line, so HQ can show it in the founder's language
+    inform(`${n in seen ? "Skill changed" : "New skill"} by ${who}: ${n}. ${skillDescription(file)}`.trim() + "\n" + checkText(checkSkill(join(skillLibrary.folder(), n))));
     seen[n] = changed;
     out.push(n);
   }

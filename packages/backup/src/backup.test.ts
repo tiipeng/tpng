@@ -209,6 +209,30 @@ describe.skipIf(!hasGitleaks)("key check before the backup", () => {
   });
 });
 
+describe("state copy without a GitHub account", () => {
+  it("is kept with its history on this machine, asks GitHub nothing and is no problem", () => {
+    const t = mkdtempSync(join(tmpdir(), "avs-backup-local-"));
+    const source = join(t, "source");
+    mkdirSync(source);
+    writeFileSync(join(source, "LESSONS.md"), "Learned.\n");
+    const asked: string[] = [];
+    backupWorld.remote = () => false;
+    backupWorld.isPrivate = (name) => {
+      asked.push(name);
+      return false;
+    };
+    Object.assign(process.env, IDENT);
+    const copy = join(t, "copy");
+    expect(backUpState(copy, { ceo: source }, "x")).toEqual([]);
+    writeFileSync(join(source, "LESSONS.md"), "Learned more.\n");
+    backUpState(copy, { ceo: source }, "x");
+    expect(asked).toEqual([]);
+    expect(git(copy, "log", "--format=%s").trim().split("\n")).toHaveLength(2);
+    expect(readFileSync(join(copy, "ceo", "LESSONS.md"), "utf8")).toBe("Learned more.\n");
+    expect(git(copy, "remote").trim()).toBe("");
+  });
+});
+
 describe("message to the founder", () => {
   it("the founder hears only about problems", async () => {
     const sent: string[] = [];

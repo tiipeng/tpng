@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
-import { DEFAULT_FOLDERS, folder, paths, secretsFolder, secretStore, TOOL_FOLDERS } from "@avs/core";
+import { dirname, join, resolve, sep } from "node:path";
+import { DEFAULT_FOLDERS, folder, masterKeyFile, ownNode, paths, secretsFolder, secretStore, TOOL_FOLDERS } from "@avs/core";
 import type { CeoConfig } from "@avs/shared";
 import { runtimeHome } from "./agent-config.js";
 
@@ -12,7 +12,13 @@ export const agentSetup = {
     return folder("lab");
   },
   envKeys: ["HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "TERM"],
-  path: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+  /** The installer's own Node comes first, so a company works on a Mac without any other. */
+  path: [...(ownNode() ? [join(ownNode()!, "bin")] : []), "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"].join(":"),
+  /**
+   * Where else the shell finds the runtimes it starts: the user's own programs (npm --prefix ~/.local on a Linux server,
+   * Claude's installer on a Mac). Not on the agents' PATH; only the shell looks here, after the agents' PATH.
+   */
+  programDirs: [join(homedir(), ".local", "bin")],
   /** The user's own Codex configuration, used when the company has no Codex home of its own. */
   codexConfig: join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml"),
   /** The user's own Codex conversations. */
@@ -51,7 +57,7 @@ const within = (p: string, parent: string) => p === parent || p.startsWith(paren
  */
 export function closedPaths(open: string[], closed: string[] = [], home = homedir()): string[] {
   const opened = [...new Set(open.filter(Boolean).map((p) => resolve(p)))];
-  const readable = [...new Set([paths.root, ...COMPANY_FOLDERS.map(folder), ...opened, ...TOOL_FOLDERS.map((t) => join(home, t))]
+  const readable = [...new Set([paths.root, ...COMPANY_FOLDERS.map(folder), ...opened, ...(ownNode() ? [ownNode()!] : []), ...TOOL_FOLDERS.map((t) => join(home, t))]
     .map((p) => resolve(p)))];
   const out: string[] = [];
   const walk = (dir: string) => {
@@ -70,8 +76,8 @@ export function closedPaths(open: string[], closed: string[] = [], home = homedi
     }
   };
   if (!readable.some((r) => within(home, r))) walk(home);
-  // the shell's own secrets, when they are files under the installation (off a Mac): never an agent's
-  const secrets = secretStore() === "files" ? [secretsFolder()] : [];
+  // the shell's own vault and its master key: never an agent's
+  const secrets = secretStore() === "vault" ? [secretsFolder(), dirname(masterKeyFile())] : [];
   const inner = [folder("backups"), folder("signed_in_browser"), ...secrets, ...closed].filter(Boolean).map((p) => resolve(p))
     .filter((c) => !opened.some((o) => within(o, c)));
   return [...new Set([...secretPaths(home), ...out, ...inner])];
@@ -82,8 +88,8 @@ export function agentHomes(c: Pick<CeoConfig, "runtimes">): string[] {
   return Object.keys(c.runtimes ?? {}).map((name) => runtimeHome(c, name)).filter((h): h is string => Boolean(h));
 }
 
-/** A program on the agents' PATH, or the bare name. */
-export function which(name: string, path = agentSetup.path): string {
+/** A program on the agents' PATH or in the user's own program folder, or the bare name. */
+export function which(name: string, path = [agentSetup.path, ...agentSetup.programDirs].join(":")): string {
   for (const dir of path.split(":")) {
     const candidate = join(dir, name);
     try {

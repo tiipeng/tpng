@@ -38,6 +38,13 @@ export function firstSentence(text: unknown): string {
   return short(m ? m[1] : t);
 }
 
+/** The first sentence that says something: a short greeting like "Hi Sam!" before more text is skipped. */
+export function leadSentence(text: unknown): string {
+  const t = String(text ?? "").split(/\s+/).filter(Boolean).join(" ");
+  const greeting = /^[^.!?\s]+(?: [^.!?\s]+){0,2}! (?=\S)/.exec(t);
+  return firstSentence(greeting ? t.slice(greeting[0].length) : t);
+}
+
 export const dayTime = (iso: string): string => `${iso.slice(8, 10)}.${iso.slice(5, 7)}. ${iso.slice(11, 16)}`;
 
 const HASH = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/g; // commit ids

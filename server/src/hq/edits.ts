@@ -37,6 +37,7 @@ const MODEL_PLAN_TEXT: Record<string, string> = {
  */
 
 const REASONING_LEVELS = ["low", "medium", "high"];
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/;
 const IMAGE_BYTES = 6_000_000;
 
@@ -152,19 +153,23 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
   const unit = typeof data.unit === "string" && data.unit in bs ? data.unit : null;
   const cfg = ceoFiles.config;
   if (what === "reasoning" && REASONING_LEVELS.includes(value as string) && !("unit" in data)) {
-    if (setFieldValue(cfg, ["reasoning"], value)) forInformation(`Your reasoning effort is ${value} from the next block on.`);
+    if (addField(cfg, ["reasoning"], value)) forInformation(`Your reasoning effort is ${value} from the next block on.`);
   } else if (what === "first_contacts_per_day" && number(value, 0, 50)) {
-    if (setFieldValue(mailFiles.sender, ["first_contacts_per_day"], value)) forInformation(`At most ${value} first contacts a day go out now.`);
+    if (addField(mailFiles.sender, ["first_contacts_per_day"], value)) forInformation(`At most ${value} first contacts a day go out now.`);
   } else if (what === "active" && unit && typeof value === "boolean") {
-    if (setFieldValue(cfg, ["units", unit, "active"], value)) {
+    if (addField(cfg, ["units", unit, "active"], value)) {
       forInformation(`${label(bs[unit])} ${value ? "works again" : "is switched off and does not work"}.`);
     }
   } else if (what === "access" && unit && typeof value === "boolean") {
     return setAccess(unit, String(data.connection ?? ""), value);
+  } else if (what === "field" && unit && typeof value === "boolean" && ROLE_FIELDS.includes(data.field as string)) {
+    setRoleField(unit, data.field as string, value);
   } else if (what === "board_active" && typeof value === "boolean") {
-    if (setFieldValue(cfg, ["board_active"], value)) {
+    if (addField(cfg, ["board_active"], value)) {
       forInformation(`The board ${value ? "writes its report every morning again" : "is paused and writes no report"}.`);
     }
+  } else if ((what === "mail_notices" || what === "auto_update") && typeof value === "boolean") {
+    addField(cfg, [what], value);
   } else if (what === "activity" && isActivity(value)) {
     if (addField(cfg, ["activity"], value)) {
       const cap = ACTIVITY[value];
@@ -172,13 +177,13 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
         : `agents with a wake-up call work again at the latest ${cap >= 1 ? `${cap} hours` : `${Math.round(cap * 60)} minutes`} after their last block`}.`);
     }
   } else if (what === "night_rest" && typeof value === "boolean") {
-    if (setFieldValue(cfg, ["night_rest"], value)) {
+    if (addField(cfg, ["night_rest"], value)) {
       const c = config();
       forInformation(`Night rest from ${c.night_rest_from ?? 22} to ${c.night_rest_until ?? 7} o'clock is now `
         + `${value ? "on: only urgent things at night" : "off"}.`);
     }
   } else if ((what === "night_rest_from" || what === "night_rest_until") && number(value, 0, 23)) {
-    if (setFieldValue(cfg, [what], value)) forInformation(`Night rest now ${what === "night_rest_from" ? "starts" : "ends"} at ${value} o'clock.`);
+    if (addField(cfg, [what], value)) forInformation(`Night rest now ${what === "night_rest_from" ? "starts" : "ends"} at ${value} o'clock.`);
   } else if (what === "freedom" && ACTIONS.includes(data.action as Action) && LEVELS.includes(value as Level)) {
     const action = data.action as Action;
     if (setFreedom(action, value as Level)) forInformation(`${ACTION_NAMES[action]}: ${LEVEL_TEXT(config().founder)[value as Level]} from now on.`);
@@ -196,7 +201,7 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
   } else if (what === "tone" && typeof value === "string" && value.length <= 300 && (unit || data.unit === "ceo")) {
     const who = unit ? label(bs[unit]) : "The CEO";
     if (addField(cfg, unit ? ["units", unit, "tone"] : ["tone"], value.trim())) {
-      forInformation(`${who} ${value.trim() ? `writes in this voice from now on: ${TONES[value.trim()] ?? value.trim()}` : "writes in its own voice again"}.`);
+      forInformation(`${who} ${value.trim() ? `writes in this voice from now on: ${(TONES[value.trim()] ?? value.trim()).replace(/\.$/, "")}` : "writes in its own voice again"}.`);
     }
   } else if (what === "model_plan" && typeof value === "string" && (MODEL_PLANS as readonly string[]).includes(value)) {
     if (addField(cfg, ["model_plan"], value)) {
@@ -208,7 +213,10 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
   } else if (what === "weekly_report" && typeof value === "boolean") {
     if (addField(cfg, ["weekly_report"], value)) keepConfigHistory(`Founder in HQ: weekly report ${value ? "on" : "off"}`);
   } else if ((what === "weekly_report_day" && number(value, 0, 6)) || (what === "weekly_report_hour" && number(value, 0, 23))) {
-    if (addField(cfg, [what], value)) keepConfigHistory(`Founder in HQ: ${what} ${value}`);
+    if (addField(cfg, [what], value)) {
+      keepConfigHistory(what === "weekly_report_day" ? `Founder in HQ: weekly report on ${WEEKDAY_NAMES[value as number]}`
+        : `Founder in HQ: weekly report from ${value} o'clock`);
+    }
   } else if (what === "token_cap_week" && number(value, 0, 100_000)) {
     // in millions; 0 means no cap
     if (addField(cfg, ["token_cap_week"], value ? (value as number) * 1_000_000 : null)) {
@@ -216,7 +224,7 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
       forInformation(value ? `The company may use at most ${value} million tokens in seven days.` : "There is no token cap any more.");
     }
   } else if (what === "ceo_block_minutes" && number(value, 15, 240)) {
-    if (setFieldValue(cfg, ["block_minutes"], value)) forInformation(`Your blocks now last at most ${value} minutes.`);
+    if (addField(cfg, ["block_minutes"], value)) forInformation(`Your blocks now last at most ${value} minutes.`);
   } else if (what === "idea" && ["run", "drop"].includes(value as string) && typeof data.id === "string" && data.id in allIdeas()) {
     const id = data.id;
     if (value === "drop") {
@@ -259,7 +267,7 @@ export async function setSwitch(data: SwitchData): Promise<true | null> {
     const to = new Set(Object.keys(outreach.firstContactCountries()));
     if (value) to.add(data.country);
     else to.delete(data.country);
-    if (setFieldValue(mailFiles.sender, ["first_contact_countries"], Object.keys(outreach.FIRST_CONTACT_COUNTRIES).filter((k) => to.has(k)))) {
+    if (addField(mailFiles.sender, ["first_contact_countries"], Object.keys(outreach.FIRST_CONTACT_COUNTRIES).filter((k) => to.has(k)))) {
       forInformation(`First contacts to ${outreach.FIRST_CONTACT_COUNTRIES[data.country].split(" (")[0]} are now ${value ? "allowed" : "off"}.`);
     }
   } else if (what === "runtime_fallback" && typeof value === "boolean") {
@@ -492,6 +500,24 @@ export function setAccess(name: string, connection: string, to: boolean): true |
   }
   forInformation(`${label(bs[name])} ${to ? "now has" : "has no"} access to ${connection}.`);
   return true;
+}
+
+const FIELD_WORDS: Record<string, string> = {
+  posts: "post on the company's social media accounts", mails: "send mails from the studio address", website: "change the website",
+};
+
+/**
+ * The founder lets a person do a kind of outside work or takes it back (the role's answer fields): post on the company
+ * accounts, send mails from the studio address, change the website. The freedom settings still apply.
+ */
+function setRoleField(name: string, field: string, on: boolean): void {
+  const [c, bs] = unitSettingsOf();
+  const now = bs[name].fields ?? [];
+  if (now.includes(field) === on) return;
+  addField(ceoFiles.config, ["units", name, "fields"], on ? [...now, field] : now.filter((f) => f !== field));
+  deliver("shell", name, on ? `${c.founder} lets you ${FIELD_WORDS[field]} from your next block on; the freedom settings still apply.`
+    : `${c.founder} took away that you ${FIELD_WORDS[field]}. Hand such work to a colleague who may, or to the CEO.`);
+  forInformation(`${label(bs[name])} ${on ? "may now" : "may no longer"} ${FIELD_WORDS[field]}.`);
 }
 
 /** A person's name: a letter first, then letters, spaces, dots, apostrophes or hyphens, at most 30 characters. */

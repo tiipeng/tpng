@@ -21,7 +21,7 @@ export function watchdogRound(): string[] {
   for (const [name, v] of Object.entries(bs)) {
     const st = unitState(name);
     const job = order(name);
-    if (!v.active || !st.order_open || st.block || st.braked || st.watchdog === unitToday() || !job.text) continue;
+    if (!v.active || !st.order_open || st.block || st.braked || st.order_due || st.watchdog === unitToday() || !job.text) continue;
     const last = st.last_end ?? job.since;
     if (!last || (unitNow().getTime() - parseIso(last).getTime()) / 3_600_000 < watchdogSettings.hours) continue;
     const why = st.stopped ? `the shell stopped it (${st.stopped})` : st.retry_after ? "its runtime keeps failing"

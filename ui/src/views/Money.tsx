@@ -31,13 +31,16 @@ export function Money() {
           <p className="eyebrow">{new Date(L.now).toLocaleDateString(locale(), { month: "long", year: "numeric" }) + " · " + t("only you change the budget")}</p>
           <h1 className="h1">{t("Money")}</h1>
         </div>
-        <button className="pillbtn" onClick={() => go("settings")}>{t("Budget and AI settings")}</button>
+        <button className="pillbtn" onClick={() => {
+          go("settings");
+          setTimeout(() => document.getElementById("ai")?.scrollIntoView({ behavior: "smooth" }), 300);
+        }}>{t("Budget and AI settings")}</button>
       </header>
       <div className="stats2">
         <Glance label={t("Spent this month")} value={euro(b.spent)} of={b.month ? t("of {amount}", { amount: euro(b.month) }) : undefined}
-          part={b.month ? part : undefined} note={b.month ? t("{amount} left for tools and tests", { amount: euro(Math.max(0, b.month - b.spent)) }) : t("No budget in GOAL.md")} />
+          part={b.month ? part : undefined} note={b.month ? t("{amount} left for tools and tests", { amount: euro(Math.max(0, b.month - b.spent)) }) : b.month === 0 ? t("Budget 0 €: the team spends no money") : t("No budget in GOAL.md")} />
         <Glance label={t("AI this week")} value={Math.round(L.quota.percent) + " %"} of={t("of the plan")} part={L.quota.percent}
-          note={t("Starts again {date}", { date: L.quota.reset })} />
+          note={L.quota.reset === "unknown" ? "" : t("Starts again {date}", { date: L.quota.reset })} />
         <Glance label={t("Sales this month")} value={S.turnover} note={S.count ? (S.count === 1 ? t("from 1 sale") : t("from {n} sales", { n: S.count }))
           : t("Sales show here as soon as a customer pays through Stripe.")} />
       </div>
@@ -53,7 +56,7 @@ export function Money() {
           </div>
         </section>
         <section className="sect aside2">
-          <div className="sh"><h2 className="h2">{t("Sales")}</h2><span className="lbl">{t("this month, through Stripe")}</span></div>
+          <div className="sh"><h2 className="h2">{t("Sales made")}</h2><span className="lbl">{t("this month, through Stripe")}</span></div>
           <div className="list">
             {S.items.length ? S.items.map((x, i) => (
               <div className="kv" key={i}><span><b style={{ fontWeight: 600 }}>{x.amount}</b>{" · " + x.product + (x.delivery ? " · " + t(x.delivery) : "")}</span>

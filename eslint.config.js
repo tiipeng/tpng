@@ -5,7 +5,7 @@ import { defineConfig } from "eslint/config";
 export default defineConfig(
   {
     ignores: ["**/dist/**", "**/node_modules/**", "worker/**", "tests/**", "ops/**", "example/**", ".state/**", "**/*.cjs",
-      "bin/**", "ui/public/**", ".claude/**"],
+      "bin/**", "docs/**", "ui/public/**", ".claude/**"],
   },
   js.configs.recommended,
   tseslint.configs.recommended,

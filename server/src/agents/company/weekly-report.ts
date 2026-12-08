@@ -8,6 +8,7 @@ import { humansHistory } from "../units/outside.js";
 import { settings, unitNow } from "../units/settings.js";
 import { founderNeeded } from "./scoreboard.js";
 import { founderTasks } from "./founder-tasks.js";
+import { postLines } from "./comments.js";
 import { numbersLines } from "./social.js";
 import { allSales } from "./gumroad.js";
 
@@ -58,6 +59,7 @@ export function weekReport(today: Date = unitNow()): string {
   const sum = (k: string) => Object.entries(history).filter(([d]) => d >= from && d < to).reduce((s, [, v]) => s + (v[k] ?? 0), 0);
   lines.push("", "Reach", `- ${sum("person")} people written to directly, ${sum("reply")} replies, ${sum("public")} public posts`);
   for (const l of numbersLines()) lines.push(`- ${l} (Postiz, seven days)`);
+  for (const l of postLines(from)) lines.push(`- ${l}`);
 
   // work
   const [, units] = settings();

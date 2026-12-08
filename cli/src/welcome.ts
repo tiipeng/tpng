@@ -8,7 +8,7 @@ import { config } from "@avs/server";
 import { agentEnv } from "@avs/server/agents/ceo/means";
 import { archive, ceoFiles } from "@avs/server/agents/ceo/settings";
 import { shippedTexts } from "@avs/server/hq/views";
-import { DOES } from "./start.js";
+import { doesOf } from "./start.js";
 
 /**
  * The CEO's welcome: when the founder has signed in the AI, the CEO writes a few personal lines and introduces each
@@ -44,9 +44,14 @@ function say(language: string, text: string, vars: Record<string, string>): stri
 export function preparedWelcome(): Welcome {
   const c = config();
   const language = c.language ?? "English";
-  const greeting = say(language, "Hi {founder}, I am the CEO of {studio}. I have read what you told me about the business, and my team and I start on it today. "
-    + "Write to me here whenever you like; I answer and keep you posted.", { founder: c.founder, studio: c.studio });
-  const intros = Object.fromEntries(people().map((p) => [p.unit, say(language, DOES[p.unit] ?? "", {})]));
+  const greeting = c.person
+    ? say(language, "Hi {founder}, I am {person}, your AI employee at {studio}. I have read what you told me, and I start right away. "
+      + "Write to me here whenever you like; I answer and keep you posted.", { founder: c.founder, studio: c.studio, person: c.person })
+    : people().length ? say(language, "Hi {founder}, I am the CEO of {studio}. I have read what you told me about the business, and my team and I start on it today. "
+      + "Write to me here whenever you like; I answer and keep you posted.", { founder: c.founder, studio: c.studio })
+    : say(language, "Hi {founder}, I am the CEO of {studio}. I have read what you told me about the business, and I start on it today; "
+      + "when the work needs more hands, I bring people in. Write to me here whenever you like; I answer and keep you posted.", { founder: c.founder, studio: c.studio });
+  const intros = Object.fromEntries(people().map((p) => [p.unit, say(language, doesOf(p.unit, p.title), {})]));
   return { greeting, intros, written: isoLocal(new Date()), by: "prepared" };
 }
 
@@ -58,18 +63,19 @@ const SCHEMA = { type: "object", additionalProperties: false, required: ["greeti
 
 function prompt(): string {
   const c = config();
-  const goal = existsSync(ceoFiles.goal) ? readFileSync(ceoFiles.goal, "utf8").split("\n## Metrics")[0] : "";
-  const team = people().map((p) => `- ${p.unit}: ${p.person} (${p.title}), ${DOES[p.unit] ?? ""}`).join("\n");
-  return `You are the CEO of ${c.studio}, a company of AI agents that works for ${c.founder}. ${c.founder} has just set the company up and is about to open its HQ for the first time. Write in ${c.language ?? "English"}.
+  const goal = existsSync(ceoFiles.goal) ? readFileSync(ceoFiles.goal, "utf8").split(/\n## (?:Metrics|What counts)/)[0] : "";
+  const team = people().map((p) => `- ${p.unit}: ${p.person} (${p.title}), ${doesOf(p.unit, p.title, c.founder)}`).join("\n");
+  const who = c.person ? `${c.person}, the AI employee of ${c.founder} at ${c.studio}` : `the CEO of ${c.studio}, a company of AI agents that works for ${c.founder}`;
+  return `You are ${who}. ${c.founder} has just set you up and is about to open HQ for the first time. Write in ${c.language ?? "English"}.
 
 What ${c.founder} told you about the business, and the goal:
 ${goal}
 
 Your team:
-${team}
+${team || "- nobody else: you do the work yourself"}
 
 Write two things.
-greeting: three to five short sentences to ${c.founder}, by first name. Say in one sentence what you understood about the business, and in one what you and the team start with this week. End by inviting ${c.founder} to write to you here at any time. Warm, calm and concrete; no exclamation marks, no promises of results, no praise of the product.
+greeting: three to five short sentences to ${c.founder}, by first name. Say in one sentence what you understood about the business, and in one what you${team ? " and the team" : ""} start with${c.person ? " today and what they get first" : " this week"}. End by inviting ${c.founder} to write to you here at any time. No mailbox, account or file is connected yet, ${c.founder} does that in HQ: do not say you read mails or look through anything before that. Warm, calm and concrete; no exclamation marks, no promises of results, no praise of the product.
 intros: for each person of your team (unit as given above), one sentence in which you introduce them to ${c.founder} by name: what they will do first for this business.
 This is only writing: change no files and do not look anything up. Answer in the schema.`;
 }

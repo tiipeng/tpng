@@ -9,4 +9,6 @@ if [ ! -f "$CODE/cli/dist/main.js" ]; then
   echo "tpng is not built yet: cd $CODE && npm install && npm run build" >&2
   exit 1
 fi
+# the installer's own Node (with Codex) next to the code, otherwise the machine's
+[ -x "$CODE/../node/bin/node" ] && PATH="$(cd "$CODE/../node/bin" && pwd):$PATH" && export PATH
 exec node "$CODE/cli/dist/main.js" "$@"

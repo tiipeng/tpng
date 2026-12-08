@@ -125,7 +125,7 @@ export function agentEnv(c: CeoConfig): [Record<string, string>, string[]] {
       continue;
     }
     const value = credentials.keychain(item.service, item.account);
-    if (!value) notes.push(`${item.paid ? "Paid" : "Test"} key ${name} is not available right now (keychain).`);
+    if (!value) notes.push(`${item.paid ? "Paid" : "Test"} key ${name} is not available right now (vault).`);
     else if (/^(sk|rk)_live_/.test(value)) {
       notes.push(`${name} is a live key and is not passed on.`);
       log(`CEO: live key for ${name} not passed on`);

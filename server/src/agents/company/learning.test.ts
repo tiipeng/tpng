@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -45,7 +46,8 @@ describe("learned skills", () => {
   it("every agent gets the given and the learned skills, outside its git", () => {
     skill("post-on-threads", "How we write a Threads post.");
     const work = join(t.tmp, "work");
-    mkdirSync(join(work, ".git", "info"), { recursive: true });
+    mkdirSync(work);
+    spawnSync("git", ["-C", work, "init", "-q"]);
     const names = provideSkillsTo(work, "product");
     expect(names).toContain("post-on-threads");
     expect(existsSync(join(work, ".agents", "skills", "post-on-threads", "SKILL.md"))).toBe(true);
@@ -76,14 +78,14 @@ describe("new skills", () => {
   it("the founder hears of a new or changed skill once, with who wrote it", () => {
     skill("post-on-threads", "How we write a Threads post.");
     expect(announceSkills("Jonas (Marketing)")).toEqual(["post-on-threads"]);
-    expect(t.told()).toContain("New skill by Jonas (Marketing): post-on-threads. How we write a Threads post. Checked automatically: text only, nothing found; license: none found.");
+    expect(t.told()).toContain("New skill by Jonas (Marketing): post-on-threads. How we write a Threads post.\nChecked automatically: text only, nothing found; license: none found.");
     expect(told, "a skill is no Telegram message").toEqual([]);
     expect(announceSkills("Jonas (Marketing)")).toEqual([]);
     const file = join(skillLibrary.folder(), "post-on-threads", "SKILL.md");
     writeFileSync(file, "---\nname: post-on-threads\ndescription: Shorter posts.\n---\nSteps.\n");
     utimesSync(file, new Date(), new Date(Date.now() + 5000));
     expect(announceSkills("Lena (Sales)")).toEqual(["post-on-threads"]);
-    expect(t.told().at(-1)).toMatch(/^Skill changed by Lena \(Sales\): post-on-threads\. Shorter posts\. Checked automatically/);
+    expect(t.told().at(-1)).toMatch(/^Skill changed by Lena \(Sales\): post-on-threads\. Shorter posts\.\nChecked automatically/);
   });
 });
 

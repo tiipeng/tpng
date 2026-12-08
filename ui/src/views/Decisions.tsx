@@ -1,5 +1,6 @@
-import { shrinkImage } from "../api.js";
-import { t } from "../i18n.js";
+import { useState } from "react";
+import { foldersOf, shrinkImage, type FolderList } from "../api.js";
+import { t, tLines } from "../i18n.js";
 import { Avatar, Icon, ICONS, LongText, Picture, RichText, Segmented } from "../parts.js";
 import { useUi } from "../state.js";
 import type { Board, ForYou, Idea, Situation } from "../types.js";
@@ -17,6 +18,9 @@ export const working = (n: number): string => (n === 1 ? t("1 working now") : t(
 /** The founder brings a project in: a new one, or an existing folder on the company's computer. The CEO assesses it first. */
 export function ProjectSheet() {
   const { sheet, setSheet, post, situation } = useUi();
+  // the folder browser: HQ often runs on another device, whose own file picker cannot see the company's computer
+  const [browse, setBrowse] = useState<FolderList | null>(null);
+  const go = async (p?: string) => setBrowse(await foldersOf(p));
   if (!sheet || sheet.kind !== "project") return null;
   const folders = situation.project_folders ?? [];
   const sh = sheet;
@@ -32,9 +36,35 @@ export function ProjectSheet() {
         onChange={(e) => setSheet({ ...sh, title: e.target.value })} />
       {sh.existing && <>
         <label className="vh" htmlFor="projectfolder">{t("Folder")}</label>
-        <input type="text" id="projectfolder" list="projectfolders" placeholder={t("Folder on the company's computer, for example my-app")}
-          value={sh.folder} onChange={(e) => setSheet({ ...sh, folder: e.target.value })} />
+        <div className="pickrow">
+          <input type="text" id="projectfolder" list="projectfolders" placeholder={t("Folder on the company's computer, for example my-app")}
+            value={sh.folder} onChange={(e) => setSheet({ ...sh, folder: e.target.value })} />
+          <button type="button" className="pillbtn lg" aria-expanded={Boolean(browse)}
+            onClick={() => (browse ? setBrowse(null) : go(sh.folder.startsWith("/") ? sh.folder : undefined))}>
+            <Icon d={ICONS.folder} />{t("Browse")}
+          </button>
+        </div>
         <datalist id="projectfolders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
+        {browse && (
+          <div className="picker">
+            <div className="pickhead">
+              {browse.parent && (
+                <button type="button" className="round" aria-label={t("Up")} onClick={() => go(browse.parent ?? undefined)}><Icon d={ICONS.back} /></button>
+              )}
+              <span className="pickpath" title={browse.path}>{browse.path.length > 56 ? "…" + browse.path.slice(-55) : browse.path}</span>
+              <button type="button" className="pillbtn pri" disabled={!browse.allowed}
+                onClick={() => { setSheet({ ...sh, folder: browse.path }); setBrowse(null); }}>{t("Choose this folder")}</button>
+            </div>
+            <div className="picklist">
+              {browse.folders.length ? browse.folders.map((f) => (
+                <button type="button" key={f.path} className={"pickitem" + (f.allowed ? "" : " off")} onClick={() => go(f.path)}>
+                  <Icon d={ICONS.folder} /><span>{f.name}</span><Icon d={ICONS.chevron} className="ic go" />
+                </button>
+              )) : <p className="lbl pickempty">{t("No folders here")}</p>}
+            </div>
+            {!browse.allowed && browse.parent && <p className="lbl pickempty">{t("This folder cannot be a project: pick one inside your home folder, outside the company.")}</p>}
+          </div>
+        )}
       </>}
       <label className="vh" htmlFor="projecttext">{t("What it is")}</label>
       <textarea id="projecttext" placeholder={sh.existing ? t("What it is and what you want from it") : t("What it should be, for whom, why now")}
@@ -63,7 +93,8 @@ export function IdeaCard({ i }: { i: Idea }) {
     <article className={"need idea" + (i.status === "new" ? "" : " quiet")}>
       <div className="needtop">
         <span className={"tag2 " + (i.status === "new" ? "you" : "")}>{i.status === "new" ? t("Needs you") : t(IDEA_STATUS[i.status] ?? i.status)}</span>
-        <span className="lbl">{(i.existing ? t("existing project") + " · " : "") + i.t + (i.project ? " · " + i.project : "")}</span>
+        <span className="lbl">{[i.from === "you" ? t("from you") : i.from === "ceo" ? t("from the CEO") : t("from the team"), i.existing ? t("existing project") : ""]
+          .filter(Boolean).join(" · ") + " · " + i.t + (i.project ? " · " + i.project : "")}</span>
       </div>
       <h3 className="needh">{i.title}</h3>
       <div className="needtext"><LongText text={i.idea} title={i.title} lines={3} /></div>
@@ -76,7 +107,7 @@ export function IdeaCard({ i }: { i: Idea }) {
       )}
       <div className="ceosays">
         {ceo && <Avatar p={{ ...ceo, working: false }} small />}
-        <div className="ltextwrap"><LongText text={i.ceo_note || (i.status === "new" ? t("Assessment follows.") : t("No assessment."))}
+        <div className="ltextwrap"><LongText text={(i.ceo_note === "My own proposal." ? t(i.ceo_note) : i.ceo_note) || (i.status === "new" ? t("Assessment follows.") : t("No assessment."))}
           title={t("CEO on {title}", { title: i.title })} lines={3} /></div>
       </div>
       {(more.length > 0 || i.evidence_links) && (
@@ -144,7 +175,7 @@ function ForYouDetail({ f }: { f: ForYou }) {
   const part = Object.fromEntries(f.parts);
   const steps = (part.Steps ?? "").split("\n").map((x) => x.replace(/^\d+\.\s*/, "").trim()).filter(Boolean);
   const prepared = (part.Prepared ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
-  const rest = f.parts.filter(([k]) => !["Steps", "Prepared", "Link", "Why", "Done when", "From"].includes(k));
+  const rest = f.parts.filter(([k]) => !["Steps", "Prepared", "Link", "Why", "Done when", "From", ...(f.mail ? ["What"] : [])].includes(k));
   return (
     <div className="fdetail">
       {steps.length > 0 && (
@@ -154,7 +185,7 @@ function ForYouDetail({ f }: { f: ForYou }) {
         </div>
       )}
       {part.Link && <a className="pillbtn pri flink" href={part.Link} target="_blank" rel="noopener noreferrer">{t("Open the page for it")}</a>}
-      {/keychain|schlüsselbund|project_secrets/i.test(f.parts.map(([, v]) => v).join(" ")) && (
+      {!f.development && /keychain|schlüsselbund|project_secrets/i.test(f.parts.map(([, v]) => v).join(" ")) && (
         <button className="pillbtn flink" onClick={() => {
           go("settings");
           setTimeout(() => document.getElementById("keys")?.scrollIntoView({ behavior: "smooth" }), 300);
@@ -166,11 +197,28 @@ function ForYouDetail({ f }: { f: ForYou }) {
           <ul className="fprep">{prepared.map((x, i) => <li key={i}><RichText text={x} /></li>)}</ul>
         </div>
       )}
-      {part.Why && <div className="fblock"><small>{t("Why")}</small><p><RichText text={part.Why} /></p></div>}
+      {part.Why && <div className="fblock"><small>{t("Why")}</small><p><RichText text={tLines(part.Why)} /></p></div>}
       {part["Done when"] && <div className="fblock"><small>{t("How it is checked afterwards")}</small><p><RichText text={part["Done when"]} /></p></div>}
       {rest.map(([k, v]) => <div className="fblock" key={k}><small>{t(k)}</small><p><RichText text={v} /></p></div>)}
       {part.From && <p className="lbl">{t("From") + " " + part.From}</p>}
     </div>
+  );
+}
+
+/** A step in the company's browser: the founder does it right here in HQ. */
+function BrowserItem({ f }: { f: ForYou }) {
+  const { openBrowser, post } = useUi();
+  return (
+    <article className="need">
+      <div className="needtop"><span className="tag2 you">{t("Needs you")}</span>
+        <span className="lbl">{t("from {who}", { who: f.from ?? "" }) + " · " + t("since {date}", { date: f.since })}</span></div>
+      <h3 className="needh">{f.title}</h3>
+      <p className="needtext">{t("Do it here in the company's browser, then hand back.")}</p>
+      <div className="needbtns">
+        <button className="pillbtn pri lg" onClick={() => openBrowser({ request: f.browser, page: f.page, reason: f.title, from: f.from })}>{t("Open browser")}</button>
+        <button className="pillbtn lg" onClick={() => void post("/browser", { do: "decline", request: f.browser })}>{t("Not possible")}</button>
+      </div>
+    </article>
   );
 }
 
@@ -183,23 +231,43 @@ export function ForYouItem({ f }: { f: ForYou }) {
   const shown = Boolean(open[key]) || answering;
   // collapsed, the first step says what to do, not why
   const first = (Object.fromEntries(f.parts).Steps ?? "").split("\n")[0]?.replace(/^\d+\.\s*/, "").trim();
+  // a mail's text as the founder changes it; null while it stays as written
+  const [text, setText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const decide = async (ok: boolean) => {
+    setBusy(true);
+    await post("/approval", { id: f.approval, ok, ...(ok && text?.trim() ? { text } : {}) });
+    setBusy(false);
+  };
   return (
     <article className="need">
       <div className="needtop">
-        <span className="tag2 you">{approval ? t("Approval") : t("Needs you")}</span>
+        <span className="tag2 you">{approval ? t("Approval") : f.development ? t("About tpng") : t("Needs you")}</span>
         <span className="lbl">{(f.from ? t("from {who}", { who: f.from }) + " · " : "") + (f.since ? t("since {date}", { date: f.since }) : "")}</span>
       </div>
-      <h3 className="needh">{f.title}</h3>
-      <p className="needtext">{first ? t("Your step: {step}", { step: first }) : f.short}</p>
+      <h3 className="needh">{f.action && f.from ? `${f.from}: ${t(f.action)}` : f.title}</h3>
+      {f.image && <img className="needimg" src={f.image} alt="" loading="lazy" />}
+      {f.video && <video className="needimg" src={f.video} controls playsInline preload="metadata" aria-label={t("Video of the post")} />}
+      {f.mail ? (
+        <div className="needmail">
+          <p className="lbl">{t("Recipient: {to}", { to: f.mail.to })}</p>
+          <b>{f.mail.subject}</b>
+          {text === null ? <p className="needbody">{f.mail.text}</p>
+            : <textarea autoFocus aria-label={t("Text of the mail")} value={text} rows={Math.min(18, text.split("\n").length + 4)} onChange={(e) => setText(e.target.value)} />}
+          {f.mail.files.map((name, n) => <a key={n} className="pillbtn" href={`/approvalfile/${f.approval}/${n}`} target="_blank" rel="noopener">{name}</a>)}
+        </div>
+      ) : <p className="needtext">{first ? t("Your step: {step}", { step: first }) : f.short}</p>}
+      {f.development && <p className="lbl">{t("The company needs a change in tpng itself. Pass it on to whoever looks after tpng, and answer once it is done.")}</p>}
       {shown && <ForYouDetail f={f} />}
       {answering && <DoneSheet f={f} />}
       {!answering && (
         <div className="needbtns">
           {approval ? <>
-            <button className="pillbtn pri lg" onClick={() => void post("/approval", { id: f.approval, ok: true })}>{t("Allow")}</button>
-            <button className="pillbtn lg" onClick={() => void post("/approval", { id: f.approval, ok: false })}>{t("No")}</button>
+            <button className="pillbtn pri lg" disabled={busy || text?.trim() === ""} onClick={() => void decide(true)}>{f.mail ? t("Send") : t("Allow")}</button>
+            {f.mail && <button className="pillbtn lg" disabled={busy} onClick={() => setText(text === null ? f.mail!.text : null)}>{text === null ? t("Change") : t("Cancel")}</button>}
+            <button className="pillbtn lg" disabled={busy} onClick={() => void decide(false)}>{t("No")}</button>
           </> : <button className="pillbtn pri lg" onClick={() => setSheet({ kind: "done", id: f.task ?? f.title, text: "", image: null })}>{t("Answer")}</button>}
-          <button className="textbtn" aria-expanded={shown} onClick={() => toggleOpen(key)}>{shown ? t("Less") : t("Steps and details")}</button>
+          <button className="textbtn" aria-expanded={shown} onClick={() => toggleOpen(key)}>{shown ? t("Less") : f.development || f.mail ? t("Details") : t("Steps and details")}</button>
         </div>
       )}
     </article>
@@ -242,14 +310,14 @@ export function NeedsList() {
     return (
       <div className="allclear">
         <Picture src="/images/desk.jpg" alt="" />
-        <div><b>{t("Nothing needs you")}</b><p className="lbl">{t("All done. The company keeps working without you.")}</p></div>
+        <div><b>{t("Nothing needs you")}</b><p className="lbl">{L.paused ? t("The company is paused; it goes on when you resume.") : t("All done. The company keeps working without you.")}</p></div>
         <Icon d={ICONS.check} className="ic okic" />
       </div>
     );
   }
   return (
     <div className="needs">
-      {L.for_you.map((f) => <ForYouItem key={f.task ?? f.title + (f.approval ?? "")} f={f} />)}
+      {L.for_you.map((f) => (f.browser ? <BrowserItem key={f.browser} f={f} /> : <ForYouItem key={f.task ?? f.title + (f.approval ?? "")} f={f} />))}
       {ideas.map((i) => <IdeaCard key={i.id} i={i} />)}
       {boardOpen && L.board && <BoardPoint b={L.board} />}
     </div>

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { credentials, folder, instance, KNOWN, paths, SERVICES, serviceLabel, wantedServices } from "@avs/core";
-import { checkMachine, createFolders } from "./machine.js";
+import { createFolders, credentials, folder, instance, KNOWN, paths, SERVICES, serviceLabel, wantedServices } from "@avs/core";
+import { checkMachine } from "./machine.js";
 import { Conflict, folderNow, loadOldInstance, migrate, oldPublicMentions, where } from "./migrate.js";
 import { checkRuntimes } from "./runtimes.js";
 import { differences, installService, loaded, oldServices, removeServices, stopOldServices } from "./services.js";
@@ -17,6 +17,7 @@ import { terminalPrompter } from "./prompt.js";
 import { runSetup, setupOpen } from "./wizard.js";
 import { writeWelcome } from "./welcome.js";
 import { requestRestart } from "@avs/server/restart";
+import { update, updateBack } from "@avs/server/update";
 import { passwordCommand } from "./password.js";
 import { browserHandoff } from "@avs/runtimes";
 import "./console/commands.js";
@@ -42,6 +43,7 @@ const HELP = `tpng: work with your company and set up its installation (the comp
   tpng services --stop-old   stops the services of the Python shell and archives their launchd files
   tpng serve                 runs the company's services in the foreground, without launchd (a server, a container)
   tpng restart               the service restarts with the built code as soon as no block runs
+  tpng update [--back]       installs the newest version of tpng (--back: the one before)
   tpng folders               creates missing folders
   tpng migrate [--apply]     moves an installation of the Python shell to the new names (without --apply: dry run)
 
@@ -50,7 +52,7 @@ tpng without anything else opens the setup in your browser while there is no com
 `;
 
 /** Commands that work on a company; without one they say how to make one instead of failing on a missing file. */
-const NEEDS_COMPANY = new Set(["password", "browser-handoff", "setup", "check", "services", "restart", "key"]);
+const NEEDS_COMPANY = new Set(["password", "browser-handoff", "setup", "check", "services", "restart", "update", "key"]);
 
 /** The hint for a folder without a company, or null when there is one. */
 export function noCompany(): string | null {
@@ -68,7 +70,7 @@ export async function main(args: string[], print: (line: string) => void = conso
   loadOldInstance();
   const macOnly = () => {
     if (process.platform === "darwin") return false;
-    print(`This setup only knows macOS so far (launchd for the services, keychain for credentials); not ${process.platform}.`);
+    print(`This setup only knows macOS so far (launchd for the services); not ${process.platform}.`);
     return true;
   };
   if (cmd === "init") {
@@ -162,7 +164,6 @@ export async function main(args: string[], print: (line: string) => void = conso
     return setup(terminalPrompter());
   }
   if (cmd === "check") {
-    if (macOnly()) return 1;
     const [missing, text] = checkMachine(rest.includes("--all"));
     print(text + "\n");
     const ok = await checkRuntimes(!rest.includes("--no-run"), print);
@@ -195,6 +196,11 @@ export async function main(args: string[], print: (line: string) => void = conso
     }
     return 0;
   }
+  if (cmd === "update") {
+    const [ok, text] = await (rest.includes("--back") ? updateBack() : update());
+    print(text);
+    return ok ? 0 : 1;
+  }
   if (cmd === "restart") {
     requestRestart("tpng restart");
     print("Restart requested: the service starts no new block and restarts as soon as none runs.");
@@ -202,7 +208,7 @@ export async function main(args: string[], print: (line: string) => void = conso
   }
   if (cmd === "folders") {
     const out = createFolders();
-    print(out.length ? out.join("\n") : "Every folder exists.");
+    print(out.length ? out.map((p) => `created: ${p}`).join("\n") : "Every folder exists.");
     return 0;
   }
   if (cmd === "migrate") {

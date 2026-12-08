@@ -43,20 +43,20 @@ describe("a second installation on the same Mac", () => {
     instance.values = stored;
   });
 
-  it("without a word in instance.json, ports and keychain names stay the defaults", () => {
+  it("without a word in instance.json, ports and entry names stay the defaults", () => {
     instance.values = { ...stored, ports: undefined, keychain_prefix: undefined };
     expect([instance.port("hq"), instance.port("hq_tailnet"), instance.port("project_pages"), instance.port("project_servers_from")])
       .toEqual([8790, 8790, 8793, 8800]);
     expect(credentials.entry("telegram-bot")).toBe("avs-telegram-bot");
-    expect(credentials.setupHint("resend")).toContain("-s avs-resend -w");
+    expect(credentials.setupHint("resend")).toContain("tpng key resend");
   });
 
-  it("names its own ports and keychain entries", () => {
+  it("names its own ports and entry names", () => {
     instance.values = { ...stored, ports: { hq: 8890, project_pages: 8893 }, keychain_prefix: "avsfilm-" };
     expect(instance.port("hq")).toBe(8890);
     expect(instance.port("project_pages")).toBe(8893);
     expect(instance.port("hq_tailnet"), "what it does not name stays the default").toBe(8790);
     expect(credentials.entry("telegram-bot")).toBe("avsfilm-telegram-bot");
-    expect(credentials.setupHint("resend")).toContain("-s avsfilm-resend -w");
+    expect(credentials.setupHint("resend")).toContain("tpng key resend");
   });
 });

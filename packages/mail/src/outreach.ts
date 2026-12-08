@@ -2,13 +2,14 @@ import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync } from
 import { basename, dirname, sep } from "node:path";
 import { appendJsonLine, credentials, isoLocal, now, readJsonLines, today } from "@avs/core";
 import { getAddresses } from "./addresses.js";
-import { allMails, mail, mailFolder, type Mail } from "./inbox.js";
+import { allMails, gmailSignIn, mail, mailFolder, type Mail } from "./inbox.js";
+import type { GmailAuth } from "./gmail.js";
 import { mailFiles, mailHooks, sender } from "./settings.js";
 
 /**
  * Mail from the studio address: the shell sends what the agents hand over in the field mails.
  *
- * The Resend key stays in the keychain and never reaches an agent. Mail goes only to addresses that have written to us
+ * The Resend key stays in the vault and never reaches an agent. Mail goes only to addresses that have written to us
  * before: cold advertising mail is not allowed in Germany and the EU (UWG § 7). Exceptions: an editorial team that
  * publicly and explicitly invites contributions (CEO only; a model without company knowledge checks that on the
  * internet), and one first contact to a company in a country where the law allows it (only through the company's own
@@ -133,7 +134,7 @@ export async function invitationProblem(to: string, invitation: OutgoingMail["in
   if (lines<SentEntry>(mailFiles.invitations).filter((z) => z.time.startsWith(day)).length >= INVITATIONS_PER_DAY) {
     return `${INVITATIONS_PER_DAY} invitations have already been checked today.`;
   }
-  const verdict = await mailHooks.question(INVITATION_CHECK.replace("{to}", to).replace("{url}", url).replace("{quote}", quote), 5);
+  const verdict = await mailHooks.question(INVITATION_CHECK.replace(/\{(to|url|quote)\}/g, (_, k: "to" | "url" | "quote") => ({ to, url, quote })[k]), 5);
   appendJsonLine(mailFiles.invitations, { time: isoLocal(now()), to, url, passage: quote, verdict });
   if (!verdict) return "The check of the invitation did not happen.";
   const last = verdict.trim().split("\n").pop()!.trim().replace(/^[ *.]+|[ *.]+$/g, "").toUpperCase();
@@ -252,6 +253,13 @@ export function viaGmail(to: string, original: Mail | null): boolean {
   return Boolean(last && last.mailbox === "gmail");
 }
 
+async function mailer(address: string, auth: GmailAuth, host: string) {
+  const { createTransport } = await import("nodemailer");
+  return createTransport({ host, port: 587, secure: false, requireTLS: true,
+    auth: "accessToken" in auth ? { type: "OAuth2", user: address, accessToken: auth.accessToken } : { user: address, pass: auth.password },
+    connectionTimeout: 30_000 });
+}
+
 /** How mail leaves the machine; tests replace it. */
 export const transport = {
   resendKey(): string {
@@ -267,12 +275,13 @@ export const transport = {
     return ((await r.json()) as { id: string }).id;
   },
   /** Sends through the Gmail mailbox over SMTP; returns the Message-ID. */
-  async smtp(message: SmtpMessage, address: string, password: string): Promise<string> {
-    const { createTransport } = await import("nodemailer");
-    const t = createTransport({ host: "smtp.gmail.com", port: 587, secure: false, requireTLS: true,
-      auth: { user: address, pass: password }, connectionTimeout: 30_000 });
-    await t.sendMail(message);
+  async smtp(message: SmtpMessage, address: string, auth: GmailAuth, host = "smtp.gmail.com"): Promise<string> {
+    await (await mailer(address, auth, host)).sendMail(message);
     return message.messageId;
+  },
+  /** Signs in for sending without sending anything; throws when the provider refuses. */
+  async smtpCheck(address: string, auth: GmailAuth, host: string): Promise<void> {
+    await (await mailer(address, auth, host)).verify();
   },
 };
 
@@ -299,17 +308,29 @@ export async function sendRaw(body: Body): Promise<string> {
 
 /** Sending through the Gmail mailbox from sender.json, always with its own address as sender. */
 export async function sendGmail(body: Body, files: [string, Buffer][]): Promise<string> {
-  const g = sender()?.gmail;
-  const password = credentials.get("gmail");
-  if (!g?.address || !password) throw new Error(credentials.setupHint("gmail"));
+  const g = await gmailSignIn();
+  if (!g) throw new Error("The company's Gmail mailbox is not connected: in HQ, Connections, Gmail, sign in with Google.");
   const messageId = `<${Date.now()}.${Math.random().toString(36).slice(2)}@${domainOf(g.address)}>`;
-  return transport.smtp({ from: g.from || g.address, to: body.to.join(", "), replyTo: g.address, subject: body.subject,
+  return transport.smtp({ from: g.from || g.address, to: body.to.join(", "), replyTo: g.reply_to || g.address, subject: body.subject,
     messageId, headers: body.headers ?? {}, text: body.text, attachments: files.map(([filename, content]) => ({ filename, content })) },
-  g.address, password.replaceAll(" ", ""));
+  g.address, g.auth, g.hosts.smtp);
 }
 
-/** The two ways out; tests replace them. */
-export const sending = { sendRaw, sendGmail };
+/**
+ * A notice to the founder in the connected mailbox itself: from its own address to its own address, so nobody else gets
+ * it and the inbox never takes it for a customer's mail (storeGmail skips what the mailbox itself sent). Never from an
+ * alias of the mailbox, which the inbox would not recognize.
+ */
+export async function noticeToSelf(subject: string, text: string): Promise<void> {
+  const g = await gmailSignIn();
+  if (!g) throw new Error("no mailbox is connected");
+  await transport.smtp({ from: `tpng <${g.address}>`, to: g.address, replyTo: g.address, subject: subject.replace(/\s+/g, " ").slice(0, 150),
+    messageId: `<${Date.now()}.${Math.random().toString(36).slice(2)}@${domainOf(g.address)}>`, headers: { "Auto-Submitted": "auto-generated" }, text, attachments: [] },
+  g.address, g.auth, g.hosts.smtp);
+}
+
+/** The ways out; tests replace them. */
+export const sending = { sendRaw, sendGmail, noticeToSelf };
 
 /**
  * The product a customer just paid for, with its files: a transactional mail to the buyer, never a first contact. Goes
@@ -337,6 +358,8 @@ export async function ceoMail(m: OutgoingMail, invitationAllowed = false): Promi
   const to = m.to.trim().toLowerCase();
   if (!s || !s.receiving_checked) return [false, `Mail to ${to} not sent: the studio address is not set up.`];
   if (!EMAIL.test(to)) return [false, `Mail to ${to} not sent: not a valid address.`];
+  // the code in a subject is how the founder approves by mail; no agent's mail may carry one
+  if (/\[f\d+-[0-9a-f]{16}\]/i.test(m.subject)) return [false, `Mail to ${to} not sent: its subject carries an approval code.`];
   if (blockedAddresses().has(to)) {
     return [false, `Mail to ${to} not sent: this address declined further mail and never gets another one.`];
   }
@@ -373,7 +396,7 @@ export async function ceoMail(m: OutgoingMail, invitationAllowed = false): Promi
     if (cause) return [false, `Mail to ${to} not sent: ${cause}`];
   }
   const gmail = firstContact || (known && viaGmail(to, original)) ? s.gmail ?? null : null;
-  let footer = firstContact ? (s.signature_first_contact ?? "").replace("{cause}", firstContact.reason.trim()) : (s.signature ?? "");
+  let footer = firstContact ? (s.signature_first_contact ?? "").replace("{cause}", () => firstContact.reason.trim()) : (s.signature ?? "");
   if (gmail && s.reply_to) footer = footer.replaceAll(s.reply_to, gmail.address); // replies then arrive in the own mailbox
   const body: Body = { from: s.from, to: [to], reply_to: s.reply_to, subject: m.subject,
     text: withoutSignature(m.text, mailHooks.persons()) + "\n\n" + footer };

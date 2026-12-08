@@ -62,8 +62,15 @@ describe("exchange with the CEO", () => {
 
   it("a missing report is requested again", async () => {
     exchange();
-    await block("marketing", [{ answer: unitAnswer() }]);
+    await block("marketing", [{ answer: unitAnswer({ results: [{ what: "Draft done.", evidence: "abc123" }] }) }]);
     expect(unitNotes()).toContain("report to the CEO is still missing");
+  });
+
+  it("with nothing new it may stay silent instead of repeating its obstacle", async () => {
+    exchange();
+    await block("marketing", [{ answer: unitAnswer() }]);
+    expect(lastPrompt()).toContain("If there is nothing new, send no message.");
+    expect(unitNotes()).not.toContain("report to the CEO is still missing");
   });
 
   it("an answer from the CEO does not demand another report", async () => {

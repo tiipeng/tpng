@@ -10,6 +10,9 @@ import { archiveDir, boardDue, boardModel, boardRound, boardSettings, requestBoa
 import { outsideModel } from "../../oversight/outside-view.js";
 import { answer, setUpCompany, unitAnswer, type TestCompany } from "../../testing/company.js";
 import { wire } from "../../wiring.js";
+import { hqApp } from "../../hq/app.js";
+import { hqKey, tokenMark } from "../../hq/auth.js";
+import { forYou } from "../../hq/views.js";
 import { runBlock, unitDue } from "./block.js";
 import { deliver, readInbox, takeInbox } from "./messages.js";
 import { assign, order } from "./orders.js";
@@ -111,7 +114,7 @@ describe("posts", () => {
   it("an approved post goes to Postiz as written", async () => {
     const calls = fakePostiz();
     waitingPost();
-    expect(await postDecision("1", true, "", true)).toContain("handed to Postiz");
+    expect(await postDecision("1", true, "", true)).toContain("handed over for publishing");
     const [method, path, body] = calls.at(-1) as [string, string, { type: string; posts: Record<string, unknown>[] }];
     expect([method, path, body.type]).toEqual(["POST", "/posts", "now"]);
     expect(body.posts[0].integration).toEqual({ id: "th1" });
@@ -150,7 +153,7 @@ describe("posts", () => {
     expect([posts()["1"].status, posts()["1"].at]).toEqual(["rejected", undefined]);
     expect(readInbox("marketing").at(-1)!.text).toContain("stopped before it went online");
     waitingPost();
-    expect(await postDecision("1", true, "", true, isoLocal(addMinutes(unitNow(), -5)))).toContain("handed to Postiz");
+    expect(await postDecision("1", true, "", true, isoLocal(addMinutes(unitNow(), -5)))).toContain("handed over for publishing");
   });
 
   it("a post that cannot go out comes to the founder to copy", async () => {
@@ -180,7 +183,7 @@ describe("posts", () => {
     expect(note.join(" ")).not.toContain("not submitted");
     writeFileSync(join(folder, "example.png"), png("1")); // changed later: does not count
     expect(openPostsText(config()).join(" ")).toContain("image:");
-    expect(await postDecision("1", true, "", true)).toContain("handed to Postiz");
+    expect(await postDecision("1", true, "", true)).toContain("handed over for publishing");
     expect(uploads).toEqual([png("0")]);
     const body = (calls.at(-1) as [string, string, { posts: Record<string, unknown>[] }])[2].posts[0];
     expect(body.integration).toEqual({ id: "ig1" });
@@ -217,7 +220,7 @@ describe("posts", () => {
     }
     expect(note.join(" ")).not.toContain("not submitted");
     expect(openPostsText(config()).join(" ")).toContain("made with AI");
-    for (const nr of ["1", "2", "3"]) expect(await postDecision(nr, true, "", true)).toContain("handed to Postiz");
+    for (const nr of ["1", "2", "3"]) expect(await postDecision(nr, true, "", true)).toContain("handed over for publishing");
     expect(uploads.every((p) => p.endsWith(".mp4") && p.includes("post_images"))).toBe(true);
     const sent = calls.filter(([m]) => m === "POST").map(([, , b]) => b.posts[0]);
     expect(sent[0].settings).toMatchObject({ __type: "tiktok", privacy_level: "PUBLIC_TO_EVERYONE", content_posting_method: "DIRECT_POST",
@@ -225,6 +228,33 @@ describe("posts", () => {
     expect(sent[1].settings).toEqual({ __type: "youtube", title: "Why your spine text is off", type: "public", selfDeclaredMadeForKids: "no" });
     expect(sent[2].settings).toEqual({ __type: "instagram-standalone", post_type: "post" });
     expect((sent[0].value as { image: unknown }[])[0].image).toEqual([{ id: "v1", path: "https://x/v1.mp4" }]);
+  });
+
+  it("a video with the founder in it waits for their own yes, however free the company is, and they watch it in HQ", async () => {
+    fakePostiz();
+    const folder = join(t.tmp, "units_folder", "marketing");
+    mkdirSync(folder, { recursive: true });
+    const mp4 = join(folder, "clip.mp4");
+    writeFileSync(mp4, Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypisom"), Buffer.from("0".repeat(32))]));
+    postSources.imageSources = () => [realpathSync(join(t.tmp, "units_folder"))];
+    const note: string[] = [];
+    offerPost("marketing", { platform: "Instagram", text: "Eleven days, no sale", source: "q", image: null, video: mp4, shows_founder: true }, note);
+    expect(note.join(" ")).toContain("approval");
+    expect(openPostsText(config())).toEqual([]);
+    expect(await postDecision("1", true, "", true)).toContain("not yours to decide");
+    expect(forYou().find((f) => f.approval)).toMatchObject({ video: "/postvideo/1", short: "Eleven days, no sale" });
+    const key = hqKey.key;
+    hqKey.key = () => "test-key";
+    try {
+      const get = (headers: Record<string, string> = {}) => hqApp().request("/postvideo/1", { headers: { Cookie: `z=${tokenMark("test-key")}`, ...headers } });
+      expect((await (await get()).arrayBuffer()).byteLength).toBe(44);
+      const part = await get({ Range: "bytes=4-11" }); // how an iPhone asks for a video
+      expect([part.status, part.headers.get("Content-Range"), await part.text()]).toEqual([206, "bytes 4-11/44", "ftypisom"]);
+      expect((await get({ Range: "bytes=99-" })).status).toBe(416);
+    } finally {
+      hqKey.key = key;
+    }
+    expect(await postDecision("1", true)).toContain("Post 1 is approved");
   });
 
   it("TikTok and YouTube need an MP4 video, and a post never takes both", () => {
@@ -269,6 +299,19 @@ describe("posts", () => {
       expect(note.join(" ")).toContain(cause);
     }
     expect(posts()).toEqual({});
+  });
+
+  it("a post by the CEO itself or by a unit that is gone is reported like any other", async () => {
+    // the CEO is no unit: the round broke off after its first own post went online, and nobody heard of it
+    for (const source of ["ceo", "gone"]) {
+      writeFileSync(join(home(), "posts.json"), JSON.stringify({ 1: { platform: "Threads", text: "x", source, status: "handed_over", time: "t", postiz_id: "p1",
+        handed_over: isoLocal(unitNow()) } }));
+      fakePostiz([{ id: "p1", state: "PUBLISHED", releaseURL: "https://threads.example/p1" }]);
+      const before = readInbox("ceo").length;
+      await check();
+      expect(posts()["1"].status).toBe("online");
+      expect(readInbox("ceo").length).toBe(before + 1);
+    }
   });
 
   it("the founder hears when a post is online or failed", async () => {
@@ -350,10 +393,16 @@ describe("board", () => {
     boardSettings.hour = 0;
     boardModel.assess = async () => text;
   };
+  /** The CEO's first block, two days ago: the team has worked long enough for the board. */
+  const worked = () => {
+    const first = new Date(unitNow().getTime() - 48 * 3600_000);
+    mkdirSync(join(paths.logs, "ceo", isoLocal(first, "seconds").slice(0, 19).replace(/[-:]/g, "").replace("T", "-")), { recursive: true });
+  };
 
   it("reports once a day to the founder and the CEO", async () => {
     // the board looks from above, writes to the founder and the CEO, and the CEO answers each proposal
     ready("Situation: stuck.\nProposals:\n1. Another channel.");
+    worked();
     const nowTime = unitNow();
     expect(boardDue(nowTime)).toBe(true);
     expect(await boardRound(nowTime)).toBe(true);
@@ -365,8 +414,21 @@ describe("board", () => {
     expect(situation()).toContain("Another channel"); // tomorrow it sees its last report
   });
 
+  it("leaves the team's first day alone", () => {
+    // a company set up this morning has nothing yet to judge: the board's first report comes after a day of work
+    ready("Situation: nothing yet.");
+    const nowTime = unitNow();
+    expect(boardDue(nowTime)).toBe(false); // the CEO has not worked yet
+    const first = new Date(nowTime.getTime() - 3600_000);
+    const id = isoLocal(first, "seconds").slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+    mkdirSync(join(paths.logs, "ceo", id), { recursive: true });
+    expect(boardDue(nowTime)).toBe(false);
+    expect(boardDue(new Date(first.getTime() + 25 * 3600_000))).toBe(true);
+  });
+
   it("waits for its hour and retries after a failure", async () => {
     ready(null);
+    worked();
     const nowTime = unitNow();
     boardSettings.hour = 24;
     expect(boardDue(nowTime)).toBe(false);
@@ -387,6 +449,7 @@ describe("board", () => {
 
   it("an occasion calls it beside the daily report, once", async () => {
     ready("Situation: done.\nProposals:\n1. Sell now.");
+    worked();
     const nowTime = unitNow();
     expect(await boardRound(nowTime)).toBe(true); // the daily report
     expect(boardDue(nowTime)).toBe(false);
@@ -403,6 +466,7 @@ describe("board", () => {
 
   it("rests while paused", () => {
     ready(null);
+    worked();
     const nowTime = unitNow();
     t.config({ board_active: false });
     expect(boardDue(nowTime)).toBe(false);

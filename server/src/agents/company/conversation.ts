@@ -27,6 +27,30 @@ export function ownInput(usage: Usage | null | undefined, before: number | undef
   return before !== undefined && total >= before ? total - before : total;
 }
 
+/**
+ * How long a provider keeps a conversation cached: within it, a resumed conversation's history costs a tenth or less;
+ * after it, every block that resumes pays the whole history again at the full price.
+ */
+export const CACHE_MINUTES = 10;
+
+/**
+ * Before a block: ends the conversation when the agent's last block ended longer ago than the cache lasts, unless the
+ * limit is switched off (0). A fresh conversation then starts from the agent's files instead of paying for its whole
+ * history again. The note for the agent, or null.
+ */
+export function coldConversation(st: Conversation & { last_end?: string }, limit: number, now: Date): string | null {
+  if (!st.thread || !st.last_end || limit <= 0) return null;
+  const minutes = (now.getTime() - new Date(st.last_end).getTime()) / 60_000;
+  if (!(minutes > CACHE_MINUTES)) return null;
+  delete st.thread;
+  delete st.tokens_total;
+  delete st.conversation_last;
+  delete st.conversation_full;
+  const pause = minutes >= 90 ? `${Math.round(minutes / 60)} hours` : `${Math.round(minutes)} minutes`;
+  return `Your last block ended ${pause} ago; resuming that conversation would have sent all of it again, so this one `
+    + "starts fresh: what you need is in your files.";
+}
+
 /** The standing note of every conversation: it may end after any block, so the files carry what matters. */
 export const KEEP_FILES = "To keep every step small, a conversation ends once it has grown large, and the next one starts fresh "
   + "from your files alone. So at the end of every block, keep in your files what you need to carry on.";
@@ -66,4 +90,14 @@ export function afterBlock(st: Conversation, limit: number, own: number, calls: 
     st.conversation_full = Math.round(own / calls);
     end();
   }
+}
+
+/** The runtime no longer has the conversation it should resume (deleted, or made under another sign-in). */
+const LOST = /no rollout found|no conversation found|invalid session identifier/i;
+
+/** After a block that failed because its conversation is gone: the retry starts a fresh one instead of failing the same way again. */
+export function dropLostConversation(st: Conversation, error: string): void {
+  if (!LOST.test(error)) return;
+  delete st.thread;
+  delete st.tokens_total;
 }

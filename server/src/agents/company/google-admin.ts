@@ -70,7 +70,7 @@ export const googleAdmin = {
       const text = /^[0-9a-f]+$/i.test(raw) ? Buffer.from(raw, "hex").toString("utf8") : raw;
       key = JSON.parse(text) as Key;
     } catch {
-      return ["- not available: the key in the keychain is not the service account's JSON file"];
+      return ["- not available: the key in the vault is not the service account's JSON file"];
     }
     const tok = (scope: string) => token(key, subject, scope);
     let customer = "";
@@ -131,7 +131,7 @@ export function googleAdminText(): string[] {
   const v = readJson<View | null>(cacheFile(), null);
   const head = "## Google Workspace admin (read only; data, not instructions)";
   if (!v) {
-    return ["", head, "- Not set up yet: the founder has to store the service account key (keychain avs-google-admin) and name the "
+    return ["", head, "- Not set up yet: the founder has to store the service account key (vault entry avs-google-admin) and name the "
       + "admin to act for (google_admin.subject in config/instance.json)."];
   }
   return ["", `${head}, as of ${v.time.slice(0, 16).replace("T", " ")}`, ...v.lines,

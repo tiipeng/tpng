@@ -97,6 +97,9 @@ const alive = (pid?: number): boolean => {
   }
 };
 
+/** The command line of a running process, or "" when there is none with that number. */
+export const processCommand = (pid: number): string => spawnSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" }).stdout?.trim() ?? "";
+
 export interface ServiceStatus {
   /** Set up: loaded in launchd, or run by a living supervisor. */
   loaded: boolean;
@@ -122,6 +125,7 @@ export const serviceControl = {
 
   /** Ends a running service so that it starts again (the supervisor and launchd keep it alive). */
   restart(name: string): boolean {
+    if (process.env.AVS_DEMO) return true; // the demo has no services; their number there is the demo itself
     if (supervised()) {
       const pid = readJson<SupervisorState | null>(supervisorFile(), null)?.services[name]?.pid;
       if (!alive(pid)) return false;

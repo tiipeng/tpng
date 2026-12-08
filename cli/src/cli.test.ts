@@ -16,7 +16,17 @@ import { passwordStore } from "@avs/server/hq/password";
 import { Conflict, migrate, UNIT_KEYS, where } from "./migrate.js";
 import { parsePlist, toPlist } from "./plist.js";
 import { checkRuntimes, roles, saveRuntime, smoke } from "./runtimes.js";
-import { differences, installService, launchd, removeServices, service, stopOldServices } from "./services.js";
+import { differences, installService, lastingNode, launchd, removeServices, service, stopOldServices } from "./services.js";
+
+describe("Node for the services", () => {
+  it("Homebrew's Node is named by its lasting link, which the next upgrade keeps", () => {
+    const all = () => true;
+    expect(lastingNode("/opt/homebrew/Cellar/node/25.1.0/bin/node", all)).toBe("/opt/homebrew/opt/node/bin/node");
+    expect(lastingNode("/usr/local/Cellar/node@22/22.9.0/bin/node", all)).toBe("/usr/local/opt/node@22/bin/node");
+    expect(lastingNode("/opt/homebrew/Cellar/node/25.1.0/bin/node", () => false)).toBe("/opt/homebrew/Cellar/node/25.1.0/bin/node");
+    expect(lastingNode("/usr/local/bin/node", all)).toBe("/usr/local/bin/node");
+  });
+});
 
 describe("avs check, setup and smoke run", () => {
   let t: TestCompany;
@@ -482,7 +492,7 @@ describe("tpng key", () => {
   let t: TestCompany;
   beforeEach(() => {
     t = setUpCompany();
-    vi.stubEnv("TPNG_SECRETS", "files");
+    vi.stubEnv("TPNG_SECRETS", "vault");
     vi.stubEnv("TPNG_SECRETS_DIR", join(t.tmp, "secrets"));
   });
   afterEach(() => {

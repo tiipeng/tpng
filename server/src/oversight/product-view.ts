@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { addDays, isoLocal, log, parseIso, paths, writeJson } from "@avs/core";
-import { isCompanyProject, projectAddress } from "@avs/hosting";
+import { hasOwnAddresses, isCompanyProject, projectAddress } from "@avs/hosting";
 import { fill } from "../agents/frame.js";
 import { forSale, outsideViews, outsideViewsFile } from "../agents/company/products.js";
 import { deliver } from "../agents/units/messages.js";
@@ -27,6 +27,7 @@ let running: Promise<void> | null = null;
 /** The product whose outside view is due, or null. */
 export function dueProduct(nowTime: Date): { name: string; folder: string } | null {
   const views = outsideViews();
+  if (!hasOwnAddresses()) return null; // without a domain no product has a page a stranger could land on
   for (const p of Object.values(forSale())) {
     if (!isCompanyProject(p.folder)) continue;
     const last = views[p.folder]?.time;

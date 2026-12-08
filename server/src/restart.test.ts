@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { paths } from "@avs/core";
@@ -27,6 +27,13 @@ describe("a restart without cutting off a block", () => {
     expect(restartRound(seen), "a block that just began may not show yet").toBe(false);
     expect(restartRound(seen)).toBe(true);
     expect(restartRequested()).toBe(false);
+  });
+
+  it("a new company whose CEO never worked restarts too", () => {
+    rmSync(join(paths.state, "ceo.json"), { force: true });
+    requestRestart("test");
+    const seen = { free: 0 };
+    expect([restartRound(seen), restartRound(seen)]).toEqual([false, true]);
   });
 
   it("starts no new unit block while a restart is requested", async () => {

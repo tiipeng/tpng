@@ -126,6 +126,10 @@ describe("the mailbox seen from the company", () => {
     expect(inbox.situation().join("\n")).toContain("Sounds interesting");
     inbox.markRead(["m-buyer"]);
     expect(ceoDue(st)).toBeNull();
+    writeFileSync(join(mailFiles.mailbox, "x_m-news.json"), JSON.stringify({ id: "m-news", from: "hi@news.example",
+      created_at: new Date().toISOString(), bulk: true }));
+    writeFileSync(mailFiles.unread, JSON.stringify(["m-news"]));
+    expect(ceoDue(st)).toBeNull(); // a newsletter is not worth a block of its own
   });
 
   it("personal files live outside the company", () => {

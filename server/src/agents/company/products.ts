@@ -1,10 +1,10 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { basename, join, sep } from "node:path";
 import { addHours, gitLines, isoLocal, log, now, parseIso, paths, readJson, writeJson } from "@avs/core";
-import { companyProjects, isCompanyProject, projectAddress, website } from "@avs/hosting";
+import { companyProjects, hasOwnAddresses, isCompanyProject, projectAddress, website } from "@avs/hosting";
 import { planState } from "../buildplan.js";
 import { allIdeas } from "../ideas.js";
-import { plans } from "../plans.js";
+import { plans, projects } from "../plans.js";
 import { notify } from "../ceo/settings.js";
 import { gumroadProduct, gumroadReady, MAX_BYTES as GUMROAD_BYTES } from "./gumroad.js";
 import { deliver } from "../units/messages.js";
@@ -82,7 +82,7 @@ export function markForSale(folder: string, how = "was accepted by requirements"
   const [, bs] = settings();
   for (const [n, v] of Object.entries(bs)) {
     if (v.active && (v.pipeline || v.self_directed)) {
-      deliver("shell", n, `${name} is accepted and ready to sell: ${folder}, page ${projectAddress(folder)}. Read docs/BRIEF.md `
+      deliver("shell", n, `${name} is accepted and ready to sell: ${folder}${hasOwnAddresses() ? `, page ${projectAddress(folder)}` : ""}. Read docs/BRIEF.md `
         + "there and the handbook; then do your part so it finds its buyers.", true);
     }
   }
@@ -232,7 +232,7 @@ export async function refreshProductStats(): Promise<void> {
   fresh.payable = { ...(old?.payable ?? {}) };
   fresh.unpayable_since = { ...(old?.unpayable_since ?? {}) };
   for (const p of Object.values(forSale())) {
-    if (!isCompanyProject(p.folder)) continue;
+    if (!isCompanyProject(p.folder) || !hasOwnAddresses()) continue;
     const page = projectAddress(p.folder);
     const host = new URL(page).hostname;
     const pays = await offersPayment(page);
@@ -310,6 +310,8 @@ function daysSinceCommit(folder: string): number | null {
 export function projectStatuses(sales: Record<string, SaleRow>, since: string): ProjectStatus[] {
   const sale = forSale();
   const registry = readJson<Record<string, string>>(companyProjects.registry(), {});
+  // the first product too (config/ceo.json), which the shell did not create; a company without a work folder has none
+  for (const [name, folder] of Object.entries(projects())) if (folder && !Object.values(registry).includes(folder)) registry[name] = folder;
   for (const p of Object.values(sale)) if (!Object.values(registry).includes(p.folder)) registry[p.name] = p.folder;
   const queued = new Set(Object.values(allIdeas()).filter((i) => i.status === "waiting").map((i) => i.project));
   const stats = readJson<Stats | null>(statsFile(), null);
@@ -318,7 +320,7 @@ export function projectStatuses(sales: Record<string, SaleRow>, since: string): 
   const ceoPlans = plans();
   return Object.entries(registry).map(([name, folder]) => {
     const s = existsSync(folder) ? planState(folder) : null;
-    const page = isCompanyProject(folder) ? projectAddress(folder) : null;
+    const page = isCompanyProject(folder) && hasOwnAddresses() ? projectAddress(folder) : null;
     const host = page ? new URL(page).hostname : null;
     const own = Object.values(sales).filter((x) => x.product_folder === folder);
     const sum: Record<string, number> = {};

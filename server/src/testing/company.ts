@@ -17,6 +17,7 @@ import { configRepo } from "../agents/company/history.js";
 import { doneCheck } from "../agents/company/done-check.js";
 import { productStats } from "../agents/company/products.js";
 import { skillFiles } from "../agents/company/skills.js";
+import { outgoingCheck } from "../agents/company/outgoing.js";
 
 /**
  * A company in a temporary folder with a fake Codex, for the tests of the CEO and the units. Nothing reaches a real
@@ -78,14 +79,14 @@ setTimeout(() => {
 /** The answer of a CEO block with every field; tests override what matters. */
 export function answer(fields: Record<string, unknown> = {}): Record<string, unknown> {
   return { status: "waiting", message: null, attachments: [], next_wake_up_hours: 12, mails: [], website: null, metrics: [], decisions: [],
-    means_requests: [], linkedin_actions: 0, daily_report: null, orders: [], weekly_goals: [], tracks: [], messages: [], posts: [],
-    accesses: [], idea_assessments: [], routines: [], stop_routines: [], human_help: null, founder_task: null, plan: null, ...fields };
+    means_requests: [], linkedin_actions: 0, daily_report: null, orders: [], weekly_goals: [], tracks: [], messages: [], posts: [], post_drafts: [], comment_replies: [],
+    accesses: [], hires: [], releases: [], idea_assessments: [], proposals: [], routines: [], stop_routines: [], human_help: null, founder_task: null, plan: null, ...fields };
 }
 
 /** The answer of a unit's block with every field of the older format. */
 export function unitAnswer(fields: Record<string, unknown> = {}): Record<string, unknown> {
   return { status: "waiting", next_wake_up_hours: 12, messages: [], results: [], outside_actions: [], daily_report: null, pipeline: [],
-    mails: [], website: null, posts: [], human_help: null, founder_task: null, ...fields };
+    mails: [], website: null, posts: [], comment_replies: [], human_help: null, founder_task: null, ...fields };
 }
 
 export interface TestCompany {
@@ -118,10 +119,12 @@ export function setUpCompany(withUnits = false): TestCompany {
   const tmp = mkdtempSync(join(tmpdir(), "avs-company-"));
   for (const d of ["repo", "mem", "bin", "runs", "mailbox"]) mkdirSync(join(tmp, d));
   const objects = [paths, configRepo, doneCheck, ceoFiles, ceoSettings, mailFiles, agentSetup, codexAccount, codexChromeWorld, credentials, telegram, messenger, website, postizApi,
-    projectAddresses, unitActions, ceoActions, unitSettings, companyProjects, logger, productStats, skillFiles] as unknown as Record<string, unknown>[];
+    projectAddresses, unitActions, ceoActions, unitSettings, companyProjects, logger, productStats, skillFiles, outgoingCheck] as unknown as Record<string, unknown>[];
   // data properties only: getters (like the tools folders) stay as they are
   const saved: Saved = objects.map((o) => [o, Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(o))
     .filter(([, d]) => "value" in d).map(([k, d]) => [k, d.value]))]);
+  // the check before an unasked mail goes out answers OK unless a test says otherwise: no model runs in tests
+  outgoingCheck.ask = async () => "OK";
   const savedFiles = mailFiles.files;
   const savedValues = instance.values;
   const example = JSON.parse(readFileSync(ceoFiles.config, "utf8"));
@@ -182,7 +185,8 @@ export function setUpCompany(withUnits = false): TestCompany {
   Object.assign(mailFiles, { sender: join(tmp, "sender.json"), mailbox: join(tmp, "mailbox"), unread: join(tmp, "mail_unread.json"), sent: join(tmp, "mails_sent.jsonl"),
     invitations: join(tmp, "invitations.jsonl"), gmailState: join(tmp, "gmail_state.json"), confirmationRules: join(tmp, "confirmation_rules.json") });
   mailFiles.files = join(tmp, "mail_files");
-  Object.assign(agentSetup, { sessions: join(tmp, "sessions"), codexConfig: join(tmp, "codex.toml"), path: join(tmp, "bin") + ":" + agentSetup.path });
+  Object.assign(agentSetup, { sessions: join(tmp, "sessions"), codexConfig: join(tmp, "codex.toml"), path: join(tmp, "bin") + ":" + agentSetup.path,
+    programDirs: [] });
   codexAccount.mcpServers = () => [["filesystem", { type: "stdio" }], ["upwork", { url: "https://mcp.upwork.com/mcp" }],
     ["vercel", { type: "streamable_http", url: "https://mcp.vercel.com" }], ["computer-history", { type: "stdio" }]];
   // account plugins as `codex plugin list` shows them; never the real call in a test
@@ -192,6 +196,8 @@ export function setUpCompany(withUnits = false): TestCompany {
   codexAccount.installedPlugins = () => [["gmail@openai-curated-remote", "plugin_connector_1p_gmail"], ["stripe@openai-curated-remote", "plugin_asdk_stripe"]];
   credentials.keychain = (service) => company.keys[service] ?? null; // never the real keychain
   credentials.get = () => null;
+  credentials.has = (name) => credentials.get(name) !== null; // nor whether a real entry exists
+  credentials.exists = (service) => service in company.keys;
   telegram.send = (text: string) => {
     company.sent.push(text);
     return 1;
@@ -220,7 +226,8 @@ export function setUpCompany(withUnits = false): TestCompany {
   instance.values = { ...savedValues, folders: { ...(savedValues.folders ?? {}), units: join(tmp, "units"), lab: join(tmp, "lab"),
     tools: join(tmp, "tools"), mail_files: join(tmp, "mail_files"), data: join(tmp, "data"), backups: join(tmp, "backups"),
     knowledge: join(tmp, "knowledge"), learned_skills: join(tmp, "learned_skills"), archive: join(tmp, "archive"),
-    signed_in_browser: join(tmp, "browser"), skill_requests: join(tmp, "skills-asked"), added_skills: join(tmp, "skills-added") } };
+    signed_in_browser: join(tmp, "browser"), skill_requests: join(tmp, "skills-asked"), added_skills: join(tmp, "skills-added"),
+    from_founder: join(tmp, "from-founder") } };
   skillFiles.choices = () => join(tmp, "skills.json"); // never the example company's config
   if (withUnits) {
     mkdirSync(join(tmp, "site"));

@@ -1,8 +1,8 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
-import { credentials, DEFAULT_PORTS, folder, instance, log, paths, readJson, TOOL_FOLDERS, writeJson } from "@avs/core";
+import { dirname, join, resolve, sep } from "node:path";
+import { credentials, DEFAULT_PORTS, folder, instance, log, masterKeyFile, paths, readJson, secretsFolder, TOOL_FOLDERS, writeJson } from "@avs/core";
 import { projectAddress } from "./projects.js";
 
 /**
@@ -14,7 +14,7 @@ import { projectAddress } from "./projects.js";
  * server.json (committed by the project):
  *   {"command": ["python3", "server.py"], "cwd": "pilot",
  *    "env": {"APP_PORT": "{port}", "APP_DB": "{data}/app.sqlite3", "APP_ORIGIN": "{url}", "APP_PASSWORD": "{secret:admin}"}}
- * Always set: PORT, DATA_DIR, PUBLIC_URL, and TMPDIR inside the data folder. {secret:<name>} comes from the keychain, but
+ * Always set: PORT, DATA_DIR, PUBLIC_URL, and TMPDIR inside the data folder. {secret:<name>} comes from the vault, but
  * only if the company has assigned this name to the project in instance.json (project_secrets); the project itself
  * cannot ask for other keys.
  *
@@ -130,7 +130,7 @@ function data(name: string): string {
 
 export type SecretSource = (name: string, key: string) => string;
 
-/** Value from the keychain for a project, only through the company's assignment. Never logged. */
+/** Value from the vault for a project, only through the company's assignment. Never logged. */
 export const projectSecret: SecretSource = (name, key) => {
   const service = instance.values.project_secrets?.[name]?.[key];
   if (!service) return "";
@@ -182,11 +182,46 @@ export function serverProfile(project: string, dataDir: string, home = homedir()
 `;
 }
 
-/** Wraps a server's command in its sandbox; without sandbox-exec (not macOS) the command stays as it is. Tests replace it. */
+/**
+ * The same limits on Linux, with bubblewrap: the system read only; the user folder, the installation (memory, other
+ * projects, the vault) and the master key's folder hidden behind empty folders; back in are its project and the build
+ * tools' folders read only and its data folder writable. Its own process namespace, so it cannot signal the shell; it
+ * ends with the shell. Unlike on a Mac it can still connect to services on this machine (HQ asks for a sign-in).
+ */
+export function linuxSandbox(project: string, dataDir: string, home = homedir(), hidden = [paths.root, secretsFolder(), dirname(masterKeyFile())]): string[] {
+  const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--unshare-pid", "--unshare-ipc",
+    "--unshare-uts", "--die-with-parent", "--new-session"];
+  const covered = [...new Set([home, ...hidden].filter(Boolean).map((p) => real(p)))];
+  for (const p of covered) if (existsSync(p)) args.push("--tmpfs", p);
+  for (const t of TOOL_FOLDERS.map((t) => join(home, t)).filter(existsSync)) args.push("--ro-bind", real(t), real(t));
+  args.push("--ro-bind", real(project), real(project), "--bind", real(dataDir), real(dataDir));
+  return args;
+}
+
+const BWRAP = ["/usr/bin/bwrap", "/bin/bwrap"];
+let bwrapChecked: string | null | undefined;
+/**
+ * bubblewrap, if it can make its namespaces here; null otherwise (missing, or the host forbids user namespaces, like
+ * Ubuntu 24.04 by default). Checked once.
+ */
+function workingBwrap(): string | null {
+  if (bwrapChecked === undefined) {
+    const tool = BWRAP.find(existsSync) ?? null;
+    bwrapChecked = tool && spawnSync(tool, ["--ro-bind", "/", "/", "--unshare-pid", "true"], { timeout: 10_000 }).status === 0 ? tool : null;
+  }
+  return bwrapChecked;
+}
+
+/**
+ * Wraps a server's command in its sandbox: sandbox-exec on a Mac, bubblewrap on Linux. Where neither works the server
+ * does not start (null): code an agent wrote never answers the internet unsandboxed. Tests replace it.
+ */
 export const serverSandbox = {
-  wrap(command: string[], project: string, dataDir: string): string[] {
+  wrap(command: string[], project: string, dataDir: string): string[] | null {
     const tool = "/usr/bin/sandbox-exec";
-    return existsSync(tool) ? [tool, "-p", serverProfile(project, dataDir), ...command] : command;
+    if (existsSync(tool)) return [tool, "-p", serverProfile(project, dataDir), ...command];
+    const bwrap = workingBwrap();
+    return bwrap ? [bwrap, ...linuxSandbox(project, dataDir), "--", ...command] : null;
   },
 };
 
@@ -198,6 +233,8 @@ export class Server {
   state: string | null = null;
   started = 0;
   port: number | null = null;
+  /** The commit that could not start for want of a sandbox; it is not tried again until the next one. */
+  unsandboxed: string | null = null;
 
   constructor(readonly name: string, readonly folder: string) {}
 
@@ -215,6 +252,12 @@ export class Server {
     await cleanUp(this.name, this.folder);
     const logFile = openSync(join(paths.logs, `project-${this.name}.log`), "a");
     const command = serverSandbox.wrap((m.command ?? []).map(String), this.folder, data(this.name));
+    if (!command) {
+      closeSync(logFile);
+      if (this.unsandboxed !== state) say(`${this.name}: no sandbox on this system (bubblewrap is missing or the host forbids user namespaces), no start`);
+      this.unsandboxed = state;
+      return;
+    }
     try {
       this.proc = spawn(command[0], command.slice(1), { cwd, env: environment(this.name, m, secret),
         stdio: ["ignore", logFile, logFile], detached: true });
@@ -291,7 +334,7 @@ export async function round(projectList: Record<string, string>, secret: SecretS
       s.proc = null;
       if (Date.now() - s.started < PAUSE * 1000) continue; // do not restart every second; the next round tries again
     }
-    if (!s.running()) await s.start(m, state, secret);
+    if (!s.running() && s.unsandboxed !== state) await s.start(m, state, secret);
   }
 }
 

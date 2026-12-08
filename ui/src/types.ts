@@ -52,7 +52,19 @@ export interface ChannelLine {
   text: string;
 }
 
+export interface SavedLogin { id: string; site: string; user: string }
+/** The company's browser and its vault: names only. */
+export interface BrowserView { problem: string; vault_problem: string; open: boolean; logins: SavedLogin[]; passkeys: SavedLogin[] }
+/** The browser's page now; image only when it changed. */
+export interface BrowserFrame { open: boolean; v?: number; url?: string; host?: string; tabs?: number; passkeys?: boolean; problem?: string; w?: number; h?: number;
+  dialog?: { kind: string; text: string } | null; fits?: SavedLogin[]; image?: string }
+
 export interface ForYou {
+  /** A step in the company's browser: the request's id and the page to start at. */
+  browser?: string;
+  page?: string;
+  /** A request about tpng itself, to pass on to whoever looks after it. */
+  development?: boolean;
   title: string;
   short: string;
   since: string;
@@ -60,6 +72,11 @@ export interface ForYou {
   task?: string;
   from?: string;
   approval?: string;
+  action?: string;
+  image?: string | null;
+  video?: string | null;
+  /** The mail an approval is about, with its attachments' names. */
+  mail?: { to: string; subject: string; text: string; files: string[] };
 }
 
 export interface Board {
@@ -118,9 +135,25 @@ export interface Post {
   image: string | null;
   /** The unit that wrote it. */
   by?: string | null;
+  /** What the platform counted: views, likes, comments, shares. */
+  numbers?: Record<string, number> | null;
+}
+
+/** A comment under a post on a company account. */
+export interface PostComment {
+  nr: string;
+  platform: string;
+  author: string;
+  text: string;
+  t: string;
+  link: string | null;
+  status: "open" | "waiting" | "answered" | "left";
+  answer: string | null;
 }
 
 export interface ChatLine {
+  /** Files that came with the message, and where HQ gives them out. */
+  files?: { name: string; url: string }[];
   source: "ceo" | "you";
   t: string;
   day: string;
@@ -147,6 +180,8 @@ export interface Settings extends RuntimeChoice {
   /** Thousands of tokens per step before a conversation starts fresh; 0: never. */
   conversation_k: number;
   board_active: boolean;
+  mail_notices: boolean;
+  notice_mailbox: string | null;
   activity: string;
   night_rest: boolean;
   night_rest_from: number;
@@ -206,6 +241,8 @@ export interface Idea {
   t: string;
   project: string | null;
   existing: boolean;
+  /** Who proposed it: the founder, the CEO or a unit of the team. */
+  from: "you" | "ceo" | "team";
 }
 
 export type Money = Record<string, number>;
@@ -238,6 +275,7 @@ export interface Situation {
   paused: boolean;
   /** No AI is signed in for the team yet: nothing starts until tpng setup. */
   signed_out?: boolean;
+  telegram?: boolean;
   /** The CEO's welcome from the setup; shown on the first opening. */
   welcome: { greeting: string; intros: Record<string, string>; seen: boolean } | null;
   numbers: { reached: number; replies: number; payments: number; turnover: string };
@@ -258,6 +296,7 @@ export interface Situation {
   tasks: Task[];
   channel: ChannelLine[];
   posts: Post[];
+  comments: PostComment[];
   chat: ChatLine[];
   quota: { percent: number; reset: string };
   budget: Budget;
@@ -270,6 +309,8 @@ export interface Situation {
   limits: Limit[];
   settings: Settings;
   shell: Service[];
+  /** Where the installer looks after the code. */
+  update: { available: boolean; auto: boolean; running: boolean; failed: boolean; since: string | null } | null;
   requests: { id: string; from: string; to: string; fromName: string; toName: string; text: string; t: string }[];
   config_history: { t: string; message: string; files: string[] }[];
   projects: ProjectView[];
@@ -433,3 +474,32 @@ export interface ToolsView {
   requests: ToolRequest[];
   counts: { shipped: number; learned: number; added: number; company: number };
 }
+
+/** A person who may or may not use a connection; fixed: given in the configuration, not switchable in HQ. */
+export interface ConnectionPerson { id: string; name: string; image: string | null; on: boolean; fixed: boolean }
+
+/** One outside account the team works with, as HQ's Connections show it. */
+export interface Connection {
+  id: string;
+  group: "social" | "mail" | "apps" | "selling" | "website";
+  name: string;
+  line: string;
+  account: string | null;
+  state: "on" | "off" | "missing";
+  note: string | null;
+  connect: { kind: "postiz"; url: string | null } | { kind: "key"; name: string; entry: string; what: string } | { kind: "chatgpt" } | { kind: "appstore" } | { kind: "bluesky" } | { kind: "mailbox" }
+    | { kind: "signin"; provider: string; name: string; app: boolean; callback: string; relay?: string | null } | null;
+  /** Whether the founder can disconnect it here. */
+  disconnect: boolean;
+  channels?: { id: string; name: string; company: boolean; disabled: boolean }[];
+  who: { kind: "field"; field: string } | { kind: "access"; name: string } | { kind: "shell" };
+  people: ConnectionPerson[];
+  freedom: string[];
+  recent: Done[];
+}
+
+export interface Done { kind: "post" | "mail" | "live" | "sale"; who: string | null; time: string; detail: string | null }
+
+export interface ConnectionsView { connections: Connection[]; freedom: Record<string, string>; notes: Record<string, string | null>;
+  /** The jobs of a company of AI employees, the lead's first; null for a team. */
+  jobs?: string[] | null }

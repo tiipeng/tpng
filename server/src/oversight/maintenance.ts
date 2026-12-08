@@ -96,8 +96,9 @@ export function blocksRunning(): boolean {
     try {
       const d = JSON.parse(readFileSync(f, "utf8"));
       if (d && typeof d === "object" && !Array.isArray(d) && d.block) return true;
-    } catch {
-      return true;
+    } catch (e) {
+      // no state yet: this one never worked, as in a new company; a half-written file counts as running
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") return true;
     }
   }
   return false;

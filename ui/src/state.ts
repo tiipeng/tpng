@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { CeoFile, OpenedFile, Situation, UnitFile } from "./types.js";
 
-export type View = "home" | "ceo" | "team" | "flow" | "work" | "money" | "settings";
+export type View = "home" | "ceo" | "team" | "flow" | "work" | "money" | "connections" | "settings";
 
 /** A form that is open: the reply to a request for the founder, or a text the founder changes. */
 export type Sheet =
@@ -12,7 +12,10 @@ export type Sheet =
   | { kind: "role" | "doc" | "limit"; id: string | number; text: string; label: string; lang?: boolean; what?: string; remove?: boolean;
     sure?: boolean; nr?: number | null; old?: string };
 
-export type PushState = "checking" | "unsupported" | "on" | "off";
+export type PushState = "checking" | "unsupported" | "insecure" | "on" | "off";
+
+/** The company's browser is open; with a request of the team it is handed back to whoever asked. */
+export interface OpenBrowser { request?: string; page?: string; reason?: string; from?: string }
 
 /** Everything the screens read and do; App holds it. */
 export interface Ui {
@@ -47,6 +50,8 @@ export interface Ui {
   openPerson(id: string): void;
   /** Opens the search and command palette. */
   openPalette(): void;
+  browser: OpenBrowser | null;
+  openBrowser(b: OpenBrowser | null): void;
 }
 
 export const UiContext = createContext<Ui | null>(null);
@@ -57,7 +62,7 @@ export function useUi(): Ui {
   return ui;
 }
 
-export const VIEWS: View[] = ["home", "ceo", "team", "flow", "work", "money", "settings"];
+export const VIEWS: View[] = ["home", "ceo", "team", "flow", "work", "money", "connections", "settings"];
 /** The views' earlier names, so old links and bookmarks still land. */
 const EARLIER: Record<string, View> = { today: "home", means: "settings", usage: "money" };
 export const viewOf = (hash: string): View => {

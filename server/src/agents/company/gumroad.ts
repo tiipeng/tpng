@@ -5,6 +5,7 @@ import { credentials, isoLocal, log, paths, readJson, writeJson } from "@avs/cor
 import { ceoFiles, notify } from "../ceo/settings.js";
 import { deliver } from "../units/messages.js";
 import { unitNow } from "../units/settings.js";
+import { appStoreSales } from "./app-store.js";
 import { forSale, SALE_FILE, saleSetup, type GumroadSetup } from "./products.js";
 import { sales as stripeBook, type Sale } from "./stripe-sales.js";
 
@@ -54,8 +55,8 @@ export const gumroadApi = {
   },
 };
 
-/** Sales from Stripe and Gumroad together, for the numbers. */
-export const allSales = (): Record<string, Sale> => ({ ...stripeBook(), ...book().sales });
+/** Sales from Stripe, Gumroad and the App Store together, for the numbers. */
+export const allSales = (): Record<string, Sale> => ({ ...stripeBook(), ...book().sales, ...appStoreSales() });
 
 /** The Gumroad product of a project folder, once the shell created it. */
 export const gumroadProduct = (folder: string): Product | null => book().products[folder] ?? null;
@@ -186,13 +187,13 @@ export async function readGumroadSales(token: string): Promise<number> {
   return found.length;
 }
 
-/** Paying customers from Stripe and Gumroad; the shell only raises the number. */
-function countCustomers(): void {
+/** Paying customers from Stripe, Gumroad and the App Store (which names no buyer: each sale counts as one); the shell only raises the number. */
+export function countCustomers(): void {
   const all = Object.values(allSales());
   const customers = new Set(all.map((s) => s.customer)).size;
   const metrics = readJson<Record<string, { value: number; evidence: string; since: string }>>(ceoFiles.metrics, {});
   if (customers <= (metrics.paying_customers?.value ?? 0)) return;
-  metrics.paying_customers = { value: customers, evidence: `Stripe and Gumroad: ${all.length} sales from ${customers} customers`,
+  metrics.paying_customers = { value: customers, evidence: `Stripe, Gumroad and App Store: ${all.length} sales from ${customers} customers`,
     since: isoLocal(unitNow(), "minutes") };
   writeJson(ceoFiles.metrics, metrics);
 }
@@ -217,7 +218,7 @@ export async function gumroadRound(): Promise<void> {
     if (e instanceof GumroadRefused && e.status === 401 && !b.failing) {
       b.failing = true;
       writeJson(bookFile(), b);
-      notify(`The shell can no longer reach Gumroad: the access token is not valid any more. Store a new one (keychain ${credentials.entry(KEY)}).`, "problem");
+      notify(`The shell can no longer reach Gumroad: the access token is not valid any more. Store a new one (vault entry ${credentials.entry(KEY)}).`, "problem");
     }
   }
 }

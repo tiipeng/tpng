@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { interrupt, startAgent, type AgentConfig } from "@avs/runtimes";
 import type { CeoConfig } from "@avs/shared";
 import { agentEnv } from "../ceo/means.js";
+import { fill } from "../frame.js";
 import { usableRuntime } from "./fallback.js";
 
 /**
@@ -44,7 +45,7 @@ export const doneCheck = {
       writeFileSync(join(dir, "schema.json"), JSON.stringify(SCHEMA));
       const a = { ...c, work_folder: join(dir, "work"), memory: join(dir, "work"), more_folders: [], memory_only: false, runtime: runtime.name,
         model: null, reasoning: "low", no_subagents: true, connections: { all: false, apps: {}, mcp: [], plugins: [] }, test_keys: {} } as AgentConfig;
-      const prompt = PROMPT.replace("{order}", order.slice(0, 6000)).replace("{evidence}", evidence.slice(0, 6000) || "(none)");
+      const prompt = fill(PROMPT, { order: order.slice(0, 6000), evidence: evidence.slice(0, 6000) || "(none)" });
       const [env] = agentEnv(a);
       Object.assign(env, runtime.env(c));
       const proc = startAgent(runtime.command(a, null, dir, prompt, join(dir, "schema.json"), []), { cwd: join(dir, "work"), env,

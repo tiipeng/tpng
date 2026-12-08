@@ -144,7 +144,7 @@ export function provideSkills(folder: string): void {
     }
     for (const name of names) cpSync(join(skills, name), join(goal, name), { recursive: true });
     const exclude = join(folder, ".git", "info", "exclude");
-    if (existsSync(join(folder, ".git", "info")) && !(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").includes(sub + "/")) {
+    if (existsSync(join(folder, ".git", "HEAD")) && !(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").includes(sub + "/")) {
       appendFileSync(exclude, `\n${sub}/\n`);
     }
   }

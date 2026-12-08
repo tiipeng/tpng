@@ -2,11 +2,11 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isoLocal, log, readJson, resolvePath, writeJson } from "@avs/core";
-import { companyProjects, isCompanyProject, projectAddress } from "@avs/hosting";
+import { companyProjects, hasOwnAddresses, isCompanyProject, projectAddress } from "@avs/hosting";
 import { mask } from "@avs/runtimes";
 import type { UnitAnswer, UnitOrder, UnitState } from "@avs/shared";
 import * as buildplan from "../buildplan.js";
-import { inform } from "../ceo/settings.js";
+import { config, inform } from "../ceo/settings.js";
 import { allIdeas, ideaText, putIdea } from "../ideas.js";
 import { createProject } from "../plans.js";
 import { deliver, logChannel } from "./messages.js";
@@ -20,10 +20,10 @@ const orderPath = (name: string) => join(home(), name + "_order.json");
 export const order = (name: string): Partial<UnitOrder> => readJson<Partial<UnitOrder>>(orderPath(name), {});
 export const writeOrder = (name: string, job: Partial<UnitOrder>): void => writeJson(orderPath(name), job);
 
-const GOAL_STATES: Record<string, string> = { open: "active", done: "complete", blocked: "blocked" };
+const GOAL_STATES: Record<string, string> = { open: "active", later: "later", done: "complete", blocked: "blocked" };
 
 /**
- * State of the order according to the unit's answer: active, complete, blocked or null. Codex' own goal feature stays
+ * State of the order according to the unit's answer: active, later, complete, blocked or null. Codex' own goal feature stays
  * off: with an open Codex goal every resume fails on the fixed answer format. The loop belongs entirely to the shell.
  */
 export const goalStatus = (answer: Partial<UnitAnswer> | null): string | null => GOAL_STATES[answer?.goal?.state ?? ""] ?? null;
@@ -178,6 +178,13 @@ async function startIdea(k: string, builder: string, free: boolean): Promise<str
   }
   const [, bs] = settings();
   const p = planner(bs);
+  if (!p && !bs[builder]?.active) {
+    // a company with its CEO alone: the CEO plans and builds it, or brings people in for it
+    deliver("shell", "ceo", `${config().founder} chose to run "${i.title}": project folder ${i.project}. It is yours now: write its plan `
+      + `(field plan, product "${i.title}") and build it, or bring in the roles it needs.`, true);
+    putIdea(k, { status: "started" });
+    return `"${i.title}" is a project (${basename(i.project as string)}); the CEO plans and builds it.`;
+  }
   const busy = [builder, p ? p.name : null].some((n) => n && n in bs && unitState(n).order_open
     && (order(n).buildplan || order(n).plan_for));
   if (busy && !free) {
@@ -219,7 +226,7 @@ export async function buildNext(c: { founder: string }, v: Unit, name: string, s
   let s = buildplan.planState(folder);
   const record = st as Record<string, unknown>;
   const assignFn: buildplan.Assign = (n, text, kind) => giveOrder(n, text, kind);
-  const r = buildplan.requestReview(v, record, s, assignFn, isCompanyProject(folder) ? projectAddress(folder) : null, reviewing);
+  const r = buildplan.requestReview(v, record, s, assignFn, isCompanyProject(folder) && hasOwnAddresses() ? projectAddress(folder) : null, reviewing);
   if (r?.closed) {
     s = buildplan.planState(folder);
     note.push(`Milestone ${r.milestone} had its ${buildplan.REVIEW_ROUNDS} review rounds; the shell counts it as reviewed. `

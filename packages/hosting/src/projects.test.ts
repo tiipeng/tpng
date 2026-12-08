@@ -1,14 +1,18 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { instance, paths } from "@avs/core";
+import { instance, logger, paths } from "@avs/core";
 import * as pages from "./project-pages.js";
 import * as servers from "./project-servers.js";
 import { companyProjects, projectAddress, projects } from "./projects.js";
+
+const bwrapWorks = ["/usr/bin/bwrap", "/bin/bwrap"].some((b) => existsSync(b) && spawnSync(b, ["--ro-bind", "/", "/", "--unshare-pid", "true"]).status === 0);
+const sandboxWorks = existsSync("/usr/bin/sandbox-exec") || bwrapWorks;
+const realWrap = servers.serverSandbox.wrap;
 
 // Own address per product and the servers of the company projects, without a real project.
 
@@ -161,10 +165,14 @@ describe("project servers", () => {
       project_secrets: { club: { admin: "avs-club-test" } }, redirects: { old: "club", retired: "/" } };
     companyProjects.root = () => join(tmp, "projects");
     companyProjects.projectFolders = () => [join(tmp, "projects"), repo];
+    // where this machine has no working sandbox (Linux without user namespaces) the manager is tested without one;
+    // the sandboxes have tests of their own
+    if (!sandboxWorks) servers.serverSandbox.wrap = (command) => command;
     secret = (name, key) => (instance.values.project_secrets?.[name]?.[key] ? "fake-" + key : "");
   });
 
   afterEach(async () => {
+    servers.serverSandbox.wrap = realWrap;
     await servers.stopAll();
     rmSync(tmp, { recursive: true, force: true });
   });
@@ -240,6 +248,65 @@ describe("project servers", () => {
     expect(run(`touch "${project}/x"`), "writing its own code").not.toBe(0);
     expect(run("/usr/bin/security list-keychains"), "the keychain").not.toBe(0);
     expect(run("/bin/launchctl list"), "starting programs outside").not.toBe(0);
+  });
+
+  it("on Linux bubblewrap hides the user folder and the installation, and gives back only the project and its data", () => {
+    const home = join(tmp, "home");
+    const project = join(tmp, "projects", "club");
+    const data = join(tmp, "data", "club");
+    for (const d of [home, join(home, ".npm"), project, data]) mkdirSync(d, { recursive: true });
+    const args = servers.linuxSandbox(project, data, home, [tmp]).join(" ");
+    const at = (s: string) => args.indexOf(s);
+    expect(args).toMatch(/^--ro-bind \/ \/ /);
+    expect(at(`--tmpfs ${realpathSync(home)}`)).toBeGreaterThan(0);
+    expect(at(`--tmpfs ${realpathSync(tmp)}`)).toBeGreaterThan(0);
+    // what comes back is mounted after the hiding, so it lies on top
+    expect(at(`--ro-bind ${realpathSync(project)} ${realpathSync(project)}`)).toBeGreaterThan(at(`--tmpfs ${realpathSync(tmp)}`));
+    expect(at(`--bind ${realpathSync(data)} ${realpathSync(data)}`)).toBeGreaterThan(at(`--tmpfs ${realpathSync(tmp)}`));
+    expect(at(`--ro-bind ${realpathSync(join(home, ".npm"))}`)).toBeGreaterThan(at(`--tmpfs ${realpathSync(home)}`));
+    expect(args).toContain("--unshare-pid");
+    expect(args).toContain("--die-with-parent");
+  });
+
+  it.skipIf(!bwrapWorks)("on Linux a server reads only its project and writes only its data", () => {
+    const home = join(tmp, "home");
+    const project = join(tmp, "inst", "projects", "club");
+    const data = join(tmp, "inst", "data", "club");
+    for (const d of [home, project, data, join(tmp, "inst", "projects", "other"), join(tmp, "inst", "secrets")]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(home, ".profile"), "");
+    writeFileSync(join(tmp, "inst", "projects", "other", "notes.txt"), "");
+    writeFileSync(join(tmp, "inst", "secrets", "openai"), "x");
+    writeFileSync(join(project, "server.py"), "");
+    const bwrap = ["/usr/bin/bwrap", "/bin/bwrap"].find(existsSync)!;
+    const run = (script: string) => spawnSync(bwrap, [...servers.linuxSandbox(project, data, home, [join(tmp, "inst")]), "--", "/bin/sh", "-c", script],
+      { encoding: "utf8" }).status;
+    expect(run(`cat "${project}/server.py"`), "its own project").toBe(0);
+    expect(run(`touch "${data}/db" && cat "${data}/db"`), "its data folder").toBe(0);
+    expect(run(`cat "${home}/.profile"`), "the user folder").not.toBe(0);
+    expect(run(`cat "${tmp}/inst/projects/other/notes.txt"`), "another project").not.toBe(0);
+    expect(run(`cat "${tmp}/inst/secrets/openai"`), "the vault").not.toBe(0);
+    expect(run(`touch "${project}/x"`), "writing its own code").not.toBe(0);
+    // its own process namespace: a handful of processes, and the test's own process is not among them
+    expect(run(`[ $(ls /proc | grep -cE '^[0-9]+$') -le 8 ] && [ ! -e /proc/${process.pid}/cmdline ] || [ ${process.pid} -le 8 ]`),
+      "only its own processes").toBe(0);
+  });
+
+  it("without a sandbox a server does not start, and says so once per commit", async () => {
+    const saved = servers.serverSandbox.wrap;
+    const savedLog = logger.log;
+    const said: string[] = [];
+    servers.serverSandbox.wrap = () => null;
+    logger.log = (m) => void said.push(m);
+    try {
+      commit("server", MANIFEST);
+      await servers.round(projects(), secret);
+      await servers.round(projects(), secret);
+      expect(servers.target("club")).toBeNull();
+      expect(said.filter((m) => m.includes("no sandbox on this system"))).toHaveLength(1);
+    } finally {
+      servers.serverSandbox.wrap = saved;
+      logger.log = savedLog;
+    }
   });
 
   it("the started server runs in its sandbox with its temporary files in the data folder", async () => {

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { credentials, log } from "@avs/core";
 import { agentSetup, DEFAULT_RUNTIME, interrupt, mask, RUNTIMES, startAgent, which, type AgentConfig } from "@avs/runtimes";
@@ -55,7 +55,7 @@ export const outsideModel = {
   /** Claude Code in an empty folder, only the given tools. */
   async claude(prompt: string, options: QuestionOptions = {}): Promise<Asked> {
     const { blockMinutes = MINUTES, tools = "WebSearch,WebFetch", folders = [] } = options;
-    const path = `${agentSetup.path}:${join(homedir(), ".local", "bin")}`;
+    const path = [agentSetup.path, ...agentSetup.programDirs].join(":");
     const claude = which("claude", path);
     if (claude === "claude") return { why: "is not installed" };
     if (!credentials.get("anthropic-api")) return { why: "has no API key" };

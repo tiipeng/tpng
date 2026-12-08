@@ -50,6 +50,8 @@ const sharedAgentState = {
   conversation_last: z.boolean().optional(),
   /** When the agent's last block ended. */
   last_end: iso.optional(),
+  /** The last block was a wake-up call that ended waiting: the company's activity level does not wake it again early. */
+  rested: z.boolean().optional(),
 };
 
 export const unitState = z.looseObject({
@@ -58,6 +60,10 @@ export const unitState = z.looseObject({
   orders_done: z.number().optional(),
   order_open: z.boolean().optional(),
   order_since: iso.optional(),
+  /** What is left of the open order cannot be done before this time; the unit named it, and the shell wakes it then. */
+  order_due: iso.optional(),
+  /** Wake-up calls in a row that brought nothing: each one lengthens the pause to the next. */
+  empty_wakes: z.number().optional(),
   mailbox_until: iso.optional(),
   due_woken: z.string().optional(),
   braked: z.boolean().optional(),
@@ -118,6 +124,8 @@ export const post = z.looseObject({
   image: z.string().nullable().optional(),
   video: z.string().nullable().optional(),
   made_with_ai: z.boolean().optional(),
+  /** The founder is seen or heard in it: the post waits for their own yes, however free the company is. */
+  shows_founder: z.boolean().optional(),
   wish: z.string().optional(),
   postiz_id: z.string().optional(),
   handed_over: iso.optional(),
@@ -165,6 +173,8 @@ export const founderMessage = z.looseObject({
   source: z.string().optional(),
   via: z.string().optional(),
   handoff_id: z.string().optional(),
+  /** Files the CEO gave with the message, by full path. */
+  files: z.array(z.string()).optional(),
 });
 export type FounderMessage = z.infer<typeof founderMessage>;
 
@@ -240,6 +250,8 @@ export const mailHead = z.looseObject({
   mailbox: z.string().optional(),
   text: z.string().nullable().optional(),
   opt_out: z.boolean().optional(),
+  /** A newsletter or a mail server's report: it wakes nobody at once. */
+  bulk: z.boolean().optional(),
   confidential: z.boolean().optional(),
   attachments: z.array(z.looseObject({ name: z.string().optional(), file: z.string().optional(),
     size: z.number().optional(), type: z.string().optional() })).optional(),

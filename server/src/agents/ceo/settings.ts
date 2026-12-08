@@ -112,6 +112,9 @@ const HEADS: Record<NoticeKind, string> = { you: "For you", decide: "Decision", 
 
 export const updatesFile = (): string => join(paths.state, "updates.jsonl");
 
+/** The founder's words: a notice in the founder's language and with the AI employee's name; wired to HQ's texts. */
+export const founderWords = { say: (text: string): string => text };
+
 function record(text: string, kind: NoticeKind | "info"): void {
   try {
     appendFileSync(updatesFile(), JSON.stringify({ time: isoLocal(new Date()), kind, text: text.slice(0, 4000) }) + "\n");
@@ -121,12 +124,13 @@ function record(text: string, kind: NoticeKind | "info"): void {
 }
 
 export function notify(text: string, kind: NoticeKind = "you"): void {
-  record(text, kind);
+  const said = founderWords.say(text);
+  record(said, kind);
   const link = messenger.zentrale();
-  messenger.notify(`${HEADS[kind]}: ${text}${link ? `\n\n${link}` : ""}`);
+  messenger.notify(`${founderWords.say(HEADS[kind])}: ${said}${link ? `\n\n${link}` : ""}`);
 }
 
 /** For HQ only: the founder sees it in the updates, Telegram stays quiet. */
 export function inform(text: string): void {
-  record(text, "info");
+  record(founderWords.say(text), "info");
 }

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { instance } from "@avs/core";
 import { setUpCompany, type TestCompany } from "../testing/company.js";
 import { hqApp, hqRemote } from "./app.js";
 import { passwordStore, sessionValid, setPassword, signIn, verifyPassword } from "./password.js";
 import { hqLinkText, hqSettings } from "./auth.js";
-import { forgetTailnet, inLocalNetwork, tailnet, tailnetAllowed, type Self } from "./tailnet.js";
+import { forgetTailnet, inLocalNetwork, tailnet, tailnetAllowed, tlsFolder, type Self } from "./tailnet.js";
 
 // HQ in the founder's Tailscale network: Tailscale says who asks; this Mac itself never gets in.
 
@@ -47,10 +49,30 @@ describe("HQ over Tailscale", () => {
     expect(hqLinkText()).not.toContain("signin");
   });
 
+  it("where Tailscale gives no certificate, HQ is at a plain HTTP address in the tailnet", () => {
+    instance.values = { ...instance.values, hq_access: "tailscale" } as never;
+    mkdirSync(tlsFolder(), { recursive: true }); // HQ asked and got none
+    expect(hqLinkText()).toContain("http://mini.example-tailnet.ts.net:8790");
+    writeFileSync(join(tlsFolder(), "cert.pem"), "");
+    expect(hqLinkText()).toContain("https://mini.example-tailnet.ts.net:8790");
+  });
+
   it("the Tailscale app refuses a request whose address Tailscale does not know", async () => {
     const r = await hqApp({ tailnet: true }).request("/situation");
     expect(r.status).toBe(401);
   });
+});
+
+it("a foreign name that points to HQ's address does not count as HQ, even on the founder's phone", async () => {
+  const before = { ...hqRemote };
+  hqRemote.of = () => "100.64.0.2";
+  try {
+    const get = async (Host: string) => (await hqApp({ tailnet: true }).request("/keys", { headers: { Host } })).status;
+    for (const own of ["mini.example-tailnet.ts.net:8790", "MINI:8790", "100.64.0.1:8790", "[fd7a::1]:8790"]) expect(await get(own), own).toBe(200);
+    for (const foreign of ["evil.example:8790", "mini.evil.example", "localhost:8790", ""]) expect(await get(foreign), foreign).toBe(403);
+  } finally {
+    Object.assign(hqRemote, before);
+  }
 });
 
 describe("the password for this Mac", () => {
@@ -89,7 +111,7 @@ describe("the password for this Mac", () => {
     from("100.64.0.1");
     expect((await hqApp({ tailnet: true }).request("/situation")).status).toBe(401);
     const page = await hqApp({ tailnet: true }).request("/");
-    expect(await page.text()).toContain("asks for its password");
+    expect(await page.text()).toContain("Enter the password for HQ");
     expect((await login("wrong one")).status).toBe(401);
     const ok = await login("a long enough secret");
     expect(ok.status).toBe(204);
@@ -120,7 +142,7 @@ describe("the password for this Mac", () => {
     const lan = (path: string, init?: RequestInit) => hqApp({ lan: true }).request(path, init);
     from("192.168.0.42");
     expect((await lan("/situation")).status).toBe(401);
-    expect(await (await lan("/")).text()).toContain("asks for its password");
+    expect(await (await lan("/")).text()).toContain("Enter the password for HQ");
     const ok = await lan("/login", { method: "POST", headers: { "X-HQ": "1", "Content-Type": "application/json" },
       body: JSON.stringify({ password: "a long enough secret" }) });
     expect(ok.status).toBe(204);

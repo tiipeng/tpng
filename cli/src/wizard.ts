@@ -1,11 +1,10 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { paths, resolvePath, wantedServices } from "@avs/core";
 import { RUNTIMES, which } from "@avs/runtimes";
 import { config } from "@avs/server";
-import { PRESETS } from "@avs/server/agents/company/freedom";
 import { hqKey, hqSettings } from "@avs/server/hq/auth";
 import { serveSetup } from "@avs/server/hq/setup";
 import { shippedTexts, ZENTRALE_LANGUAGES } from "@avs/server/hq/views";
@@ -13,8 +12,8 @@ import { HOMES, saveRuntime } from "./runtimes.js";
 import { writeWelcome } from "./welcome.js";
 import { differences, installService } from "./services.js";
 import {
-  BUDGETS, CUSTOMERS_OWN, DOES, goalOf, PICTURES, guessStart, LANGUAGES, PRESET_CHOICES, RUNTIME_LABELS, STAGES, startCompany, TEMPLATES, webAddress,
-  type StageName, type StartAnswers, type StartGuesses, type TemplateName,
+  AI_WEEK, CHANNELS, CUSTOMERS_OWN, goalOf, JOBS, PER_WEEK, guessStart, LANGUAGES, leadOrder, RUNTIME_LABELS, startCompany, webAddress, type JobName, type StartAnswers,
+  type StartGuesses,
 } from "./start.js";
 
 /**
@@ -23,20 +22,6 @@ import {
  */
 
 type Runtime = keyof typeof RUNTIME_LABELS;
-
-/** The measured numbers in plain words. */
-const METRICS: Record<string, string> = {
-  waitlist_signups: "people on the waiting list", qualified_conversations: "real conversations with customers",
-  paying_customers: "paying customers", revenue_eur: "revenue", new_customers: "new customers the team won",
-};
-
-/** The team as the example company has it: who is called what. */
-function people(): Record<string, { person: string; title: string }> {
-  const file = companyExists() ? join(paths.config, "ceo.json") : join(paths.code, "example", "config", "ceo.json");
-  const units = (JSON.parse(readFileSync(file, "utf8")) as { units?: Record<string, { person?: string; title?: string } | string> }).units ?? {};
-  return Object.fromEntries(Object.entries(units).filter(([k, v]) => !k.startsWith("_") && typeof v === "object")
-    .map(([k, v]) => [k, { person: (v as { person?: string }).person ?? k, title: (v as { title?: string }).title ?? k }]));
-}
 
 /** One setup run: what it made and the sign-in running right now. */
 const run: { guess: StartGuesses; made: { goal: string } | null; login: ChildProcess | null; url: string | null;
@@ -78,24 +63,19 @@ export function setupState(): Record<string, unknown> {
     .map((u) => `${u.person ?? ""} (${u.title ?? ""})`) : [];
   return {
     setup: true,
-    // the setup starts in English; the founder switches its language, and HQ takes the same
+    // the setup starts in the Mac's language, or in English; the founder can switch it, and HQ takes the same
     texts: shippedTexts(run.ui) ?? undefined, ui: run.ui, ui_languages: ZENTRALE_LANGUAGES,
     guess: { founder: run.guess.founder ?? "", language: run.ui },
-    kinds: (Object.keys(TEMPLATES) as TemplateName[]).map((value) => {
-      const t = TEMPLATES[value];
-      const who = people();
-      return { value, label: t.label, ask: "ask" in t ? t.ask : null, goal: t.goal, price: t.price, contact: t.contact, sale: t.sale,
-        team: t.team.filter((u) => who[u]).map((u) => ({ unit: u, ...who[u], does: DOES[u] ?? "", picture: PICTURES[u] ?? null })) };
+    jobs: (Object.keys(JOBS) as JobName[]).map((value) => {
+      const j = JOBS[value];
+      return { value, label: j.label, text: j.text, person: j.person, picture: j.picture, duties: j.duties, counts: j.counts,
+        first: j.first.replace("the founder's", "your"), freedom: Object.entries(j.freedom).map(([action, label]) => ({ action, label })) };
     }),
-    stages: (Object.keys(STAGES) as StageName[]).map((value) => {
-      const st = STAGES[value];
-      return { value, label: st.label, next: st.next.trim(), metrics: st.metrics.map(([m]) => METRICS[m] ?? m),
-        deadlines: st.deadlines.map(([after, what]) => ({ after, what: what.replace(/ \(`.*$/, "") })) };
-    }),
+    channels: CHANNELS, per_week: PER_WEEK, ai_week: AI_WEEK,
     page: run.page,
-    languages: LANGUAGES, customers_own: CUSTOMERS_OWN, budgets: BUDGETS, presets: PRESET_CHOICES,
+    languages: LANGUAGES, customers_own: CUSTOMERS_OWN,
     runtimes: installed.map((value) => ({ value, label: RUNTIME_LABELS[value] })),
-    company: c ? { name: c.studio, goal: run.made?.goal ?? null, team } : null,
+    company: c ? { name: c.studio, goal: run.made?.goal ?? null, team, person: c.person ?? null } : null,
     sign_in: signInState(),
     welcome: { writing: Boolean(welcome.writing) && !welcome.done, done: welcome.done },
     started: run.started,
@@ -112,25 +92,34 @@ export function chooseLanguage(body: unknown): void {
   run.ui = language;
 }
 
-/** The company from the page's answers, made like tpng start makes it. */
+const LEVELS = ["self", "ask", "never"] as const;
+
+/** The company from the page's answers: an AI employee for the chosen job, made by the same code as tpng start. */
 export function makeCompany(body: unknown): void {
   if (companyExists()) throw new Error("There is a company here already.");
   const a = (body ?? {}) as Record<string, unknown>;
   const company = text(a.company);
   if (!company) throw new Error("The company needs a name.");
-  const template = pick(a.template, Object.keys(TEMPLATES) as TemplateName[], "saas");
-  const preset = pick(a.preset, ["careful", "balanced", "free"] as const, "balanced");
-  const language = text(a.language) || "English";
-  const answers: StartAnswers = {
-    company, founder: text(a.founder) || run.guess.founder || "Founder", template, what: text(a.what), who: text(a.who),
-    link: text(a.link) || undefined, price: text(a.price) || undefined, tried: text(a.tried) || undefined,
-    goal: template === "own" ? text(a.goal) : undefined, stage: pick(a.stage, Object.keys(STAGES) as StageName[], "launched"),
-    language, public_language: text(a.public_language) || language, budget: Math.max(0, Number(a.budget) || 0),
-    activity: PRESETS[preset].activity as StartAnswers["activity"], preset, rules: text(a.never) ? [text(a.never)] : [], zentrale_language: run.ui,
-    runtime: pick(a.runtime, Object.keys(RUNTIME_LABELS) as Runtime[], "codex"),
+  const jobs = (Array.isArray(a.jobs) ? a.jobs : []).filter((j, i, all): j is JobName => j in JOBS && all.indexOf(j) === i).slice(0, 2);
+  if (!jobs.length) throw new Error("Choose the work your employee takes over.");
+  const said = (v: unknown): StartAnswers["detail"] => {
+    const d = (v ?? {}) as Record<string, unknown>;
+    return { channels: (Array.isArray(d.channels) ? d.channels : []).filter((c): c is string => CHANNELS.includes(c as string)),
+      per_week: PER_WEEK.includes(Number(d.per_week)) ? Number(d.per_week) : undefined, tool: text(d.tool) || undefined,
+      describe: text(d.describe) || undefined };
   };
-  const lines = startCompany(paths.home, answers);
-  if (!lines) throw new Error("There is a company here already.");
+  const freedom = Object.fromEntries(Object.entries((a.freedom ?? {}) as Record<string, unknown>)
+    .filter(([k, v]) => ["mail", "post", "publish"].includes(k) && LEVELS.includes(v as never)));
+  const language = text(a.language) || "English";
+  const answers = leadOrder({
+    company, founder: text(a.founder) || run.guess.founder || "Founder", template: "own", jobs, what: text(a.what), who: "",
+    link: text(a.link) || undefined, language, public_language: text(a.public_language) || language, budget: 0, activity: "active", rules: [],
+    ai_week: Number(pick(a.ai_week, AI_WEEK.map((w) => w.value), "30")),
+    zentrale_language: run.ui, runtime: pick(a.runtime, Object.keys(RUNTIME_LABELS) as Runtime[], "codex"),
+    detail: said(a.detail), second: said(a.second),
+    freedom: freedom as StartAnswers["freedom"],
+  });
+  if (!startCompany(paths.home, answers)) throw new Error("There is a company here already.");
   run.made = { goal: goalOf(answers) };
 }
 
@@ -216,7 +205,9 @@ export async function launch(wait = (ms: number) => new Promise((r) => setTimeou
 
 /** Runs the setup in the browser until the company's HQ has taken over or Ctrl+C stops it. */
 export function runSetup(print: (line: string) => void): Promise<number> {
-  Object.assign(run, { guess: guessStart(), made: null, login: null, url: null, error: null, started: false, page: null, ui: "English" });
+  const guess = guessStart();
+  Object.assign(run, { guess, made: null, login: null, url: null, error: null, started: false, page: null,
+    ui: ZENTRALE_LANGUAGES.includes(guess.language ?? "") ? guess.language : "English" });
   Object.assign(welcome, { writing: null, done: false });
   const key = randomBytes(24).toString("base64url");
   return new Promise((resolve) => {

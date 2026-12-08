@@ -66,6 +66,13 @@ export const ceoConfig = z.looseObject({
   product: z.string(),
   studio: z.string(),
   founder: z.string(),
+  /**
+   * The name of the AI employee when the company is one employee for one job (the setup's jobs): the CEO then does the
+   * work itself and is shown and addressed by this name; without it the CEO is the CEO.
+   */
+  person: z.string().optional(),
+  /** The jobs of a company of AI employees, the lead's first. */
+  jobs: z.array(z.string()).optional(),
   /** The language the team writes to the founder and among itself in. */
   language: z.string().optional(),
   /**
@@ -113,6 +120,10 @@ export const ceoConfig = z.looseObject({
   night_rest_from: z.number().optional(),
   night_rest_until: z.number().optional(),
   board_active: z.boolean().optional(),
+  /** A new version of tpng is installed by itself at night (only where the installer looks after the code); default on. */
+  auto_update: z.boolean().optional(),
+  /** What waits for the founder also comes as a mail to the connected mailbox while no phone and no Telegram gets it; default on. */
+  mail_notices: z.boolean().optional(),
   /** Per kind of outward action: "self" (default), "ask" (waits for the founder's approval) or "never". */
   freedom: z.looseObject({
     mail: z.enum(["self", "ask", "never"]).optional(),
@@ -169,6 +180,17 @@ export const instanceConfig = z.looseObject({
    * Where the company's Postiz is: url of its public API (default this Mac's Postiz), app where the founder connects
    * channels, and how many calls an hour the shell makes at most (Postiz Cloud allows only a few).
    */
+  /**
+   * The sign-in apps tpng brings along, per provider (google, microsoft): apps of the installed kind, whose client ID
+   * (and Google's client secret, which for such apps is not secret) ship with the installation, so a founder signs in
+   * without making an app of their own. An app the founder stored in HQ takes precedence.
+   */
+  sign_in_apps: z.record(z.string(), z.looseObject({ client_id: z.string(), client_secret: z.string().optional() })).optional(),
+  /**
+   * An https page that sends the founder back to HQ after a sign-in with Meta, which returns only to https addresses:
+   * for an HQ reached by plain http (inside a Tailscale network). The page reads HQ's address from the state.
+   */
+  sign_in_relay: z.string().optional(),
   postiz: z.looseObject({
     url: z.string().optional(),
     app: z.string().optional(),
@@ -240,7 +262,9 @@ export const senderConfig = z.looseObject({
   allowed_domains: z.array(z.string()).optional(),
   copy_to: z.string().optional(),
   own_senders: z.array(z.string()).optional(),
-  gmail: z.looseObject({ address: z.string(), from: z.string().optional() }).optional(),
+  /** The company's own mailbox; hosts: where it is reached when it is not Gmail's. */
+  gmail: z.looseObject({ address: z.string(), from: z.string().optional(), reply_to: z.string().optional(),
+    hosts: z.object({ imap: z.string(), smtp: z.string() }).optional() }).optional(),
   first_contacts_per_day: z.number().optional(),
   first_contact_countries: z.array(z.string()).optional(),
 });

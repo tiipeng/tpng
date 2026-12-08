@@ -5,6 +5,8 @@ import { outreach } from "@avs/mail";
 import type { CeoConfig } from "@avs/shared";
 import { config, notify } from "../ceo/settings.js";
 import { deliver } from "../units/messages.js";
+import { leaveComment, sendReply } from "./comments.js";
+import { mailDoubt } from "./outgoing.js";
 import { recordOutside } from "../units/outside.js";
 import { postDecision } from "../units/posts.js";
 import { unitNow } from "../units/settings.js";
@@ -57,11 +59,17 @@ export function presetOf(c: Partial<CeoConfig> = config()): string | null {
   return hit ? hit[0] : null;
 }
 
-/** The shell's handling of a mail an agent wants sent under the freedom settings: a note when it is held, else null. */
-export function holdMail(m: { to: string; subject: string; first_contact?: unknown }, who: string, label: string): string | null {
+/**
+ * The shell's handling of a mail an agent wants sent under the freedom settings: a note when it is held, else null. A
+ * mail the company may send on its own is checked first (outgoing.ts); what the check doubts waits for the founder.
+ */
+export async function holdMail(m: { to: string; subject: string; text: string; in_reply_to?: string | null; first_contact?: unknown },
+  who: string, label: string): Promise<string | null> {
   const [kind, level] = mailFreedom(m);
-  if (level === "self") return null;
-  return level === "never" ? refused(kind) : askFirst(kind, who, label, `mail to ${m.to}: ${m.subject}`, m);
+  if (level === "never") return refused(kind);
+  if (level === "ask") return askFirst(kind, who, label, `mail to ${m.to}: ${m.subject}`, m);
+  const doubt = await mailDoubt(m);
+  return doubt ? askFirst(kind, who, label, `mail to ${m.to}: ${m.subject} (held: ${doubt})`, m) : null;
 }
 
 export interface Approval {
@@ -72,7 +80,7 @@ export interface Approval {
   label: string;
   /** One line for the founder: what would go out. */
   summary: string;
-  /** What the shell needs to carry it out: the mail, the website mode or the post's number. */
+  /** What the shell needs to carry it out: the mail, the website mode, the post's number or the answer to a comment. */
   payload: unknown;
   time: string;
   status: "open" | "allowed" | "refused" | "failed";
@@ -98,6 +106,10 @@ export function askFirst(kind: Approval["kind"], who: string, label: string, sum
 /** What an agent may not do at all; returns the note for it. */
 export const refused = (kind: Action): string => `${ACTION_NAMES[kind]} is not allowed in this company (${config().founder}'s setting). Do not try other ways.`;
 
+/** The answer to a comment an approval is about, or null. */
+export const commentOf = (a: Approval): { comment: string; text: string } | null =>
+  (a.kind === "post" && typeof a.payload === "object" ? a.payload as { comment: string; text: string } : null);
+
 /** How the shell carries out an allowed approval; tests replace these. */
 export const freedomActions = {
   mail: (m: outreach.OutgoingMail, byCeo: boolean): Promise<[boolean, string]> => outreach.ceoMail(m, byCeo),
@@ -108,16 +120,38 @@ export const freedomActions = {
 async function carryOut(a: Approval): Promise<[boolean, string]> {
   if (a.kind === "mail" || a.kind === "contact") return freedomActions.mail(a.payload as outreach.OutgoingMail, a.who === "ceo");
   if (a.kind === "publish") return freedomActions.publish(String(a.payload));
+  const reply = commentOf(a);
+  if (reply) return sendReply(reply.comment, reply.text, a.label);
   const text = await postDecision(String(a.payload), true, "", false);
   return [!/not decided|There is no post|already been decided/.test(text), text];
 }
 
-/** The founder's decision on an approval. Returns the text for the founder; the agent hears it as a message. */
-export async function decideApproval(id: string, ok: boolean): Promise<string> {
-  const all = approvals();
-  const a = all[id.replace(/^f/i, "")];
+/** The mail an approval is about, or null. */
+export const mailOf = (a: Approval): outreach.OutgoingMail | null => (a.kind === "mail" || a.kind === "contact" ? a.payload as outreach.OutgoingMail : null);
+
+/** Approvals being carried out right now: a second tap on "Allow" must not send a mail twice. */
+const deciding = new Set<string>();
+
+/**
+ * The founder's decision on an approval; newText is a mail's text as the founder changed it, or with a no the reason. Returns the text for the
+ * founder; the agent hears it as a message.
+ */
+export async function decideApproval(id: string, ok: boolean, newText?: string): Promise<string> {
+  const a = approvals()[id.replace(/^f/i, "")];
   if (!a) return `There is no approval ${id}.`;
-  if (a.status !== "open") return `Approval f${a.id} has already been decided.`;
+  if (a.status !== "open" || deciding.has(a.id)) return `Approval f${a.id} has already been decided.`;
+  deciding.add(a.id);
+  try {
+    return await decide(a, ok, newText?.trim());
+  } finally {
+    deciding.delete(a.id);
+  }
+}
+
+async function decide(a: Approval, ok: boolean, newText?: string): Promise<string> {
+  const m = mailOf(a);
+  const changed = Boolean(ok && m && newText && newText !== m.text.trim());
+  if (changed) a.payload = { ...m, text: newText };
   let status: Approval["status"] = "refused";
   let text = `Not allowed: ${a.summary}`;
   if (ok) {
@@ -125,12 +159,15 @@ export async function decideApproval(id: string, ok: boolean): Promise<string> {
     status = done ? "allowed" : "failed";
     text = done ? result : `Allowed, but it did not work: ${result}`;
     if (done && a.kind !== "post") recordOutside(a.label, result);
+  } else if (commentOf(a)) {
+    leaveComment(commentOf(a)!.comment);
   } else if (a.kind === "post") {
     await postDecision(String(a.payload), false, "", false);
   }
   Object.assign(a, { status, decided: isoLocal(unitNow()), result: text });
-  writeJson(file(), all);
-  deliver("shell", a.who, `${config().founder} ${ok ? "allowed" : "did not allow"} f${a.id} (${ACTION_NAMES[a.kind].toLowerCase()}): ${text}`, true);
+  writeJson(file(), { ...approvals(), [a.id]: a }); // read again: others may have asked while it was carried out
+  deliver("shell", a.who, `${config().founder} ${ok ? "allowed" : "did not allow"} f${a.id} (${ACTION_NAMES[a.kind].toLowerCase()}): ${text}`
+    + (changed ? `\n${config().founder} changed your text first. Learn from it; this is the new one:\n${newText}` : !ok && newText ? `\n${config().founder} says: ${newText}` : ""), true);
   return `f${a.id}: ${text}`;
 }
 

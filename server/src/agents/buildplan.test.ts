@@ -241,6 +241,16 @@ describe("building", () => {
     for (const old of ["## Challenge", "Situation report", "Metrics:"]) expect(prompt).not.toContain(old);
   });
 
+  it("a CEO that is not on call is not told to stay out of the work", async () => {
+    // an AI employee does the job itself: the coordinator's "do not build or plan anything yourself" would forbid it that
+    t.config({ person: "Lena" });
+    t.plan({ answer: answer() });
+    await runCeoBlock("continue", "Continue");
+    const prompt = readFileSync(join(latestRun(t.tmp, "ceo"), "prompt.md"), "utf8");
+    expect(prompt).not.toContain("You are on call");
+    expect(prompt).not.toContain("Do not build");
+  });
+
   it("the CEO on call still hears the founder", () => {
     t.config({ ceo_on_call: true });
     t.writeFounder("How is it going?");

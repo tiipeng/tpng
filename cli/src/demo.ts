@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isoLocal, paths } from "@avs/core";
+import { isoLocal, paths, SERVICES } from "@avs/core";
 import { checkSkill } from "@avs/server/agents/company/skills";
 import { PICTURES } from "./start.js";
 
@@ -132,8 +132,11 @@ export async function runDemo(print: (line: string) => void, port = 8799): Promi
   const root = mkdtempSync(join(tmpdir(), "avs-demo-"));
   const home = makeDemoCompany(root);
   const key = randomBytes(16).toString("hex");
+  // its services count as running, as in a company that works: this Mac's launchd knows nothing of the demo
+  json(join(home, "state", "supervisor.json"), { pid: process.pid, started: ago(0),
+    services: Object.fromEntries(Object.keys(SERVICES).map((name) => [name, { pid: process.pid, started: ago(0) }])) });
   const child = spawn(process.execPath, [join(paths.code, "server", "dist", "bin", "hq.js")], {
-    env: { ...process.env, AVS_HOME: home, AVS_FOUNDER: join(root, "founder"), AVS_HQ_PORT: String(port), AVS_HQ_KEY: key, AVS_DEMO: "1" },
+    env: { ...process.env, AVS_HOME: home, AVS_FOUNDER: join(root, "founder"), AVS_HQ_PORT: String(port), AVS_HQ_KEY: key, AVS_DEMO: "1", TPNG_SUPERVISOR: "1" },
     stdio: "inherit",
   });
   print(`The demo HQ with the invented Example Studio runs on http://127.0.0.1:${port}`);

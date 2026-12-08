@@ -11,14 +11,13 @@ import { checkRuntimes, HOMES, roles, saveRuntime, setField } from "./runtimes.j
 /**
  * tpng setup: which runtimes the agents use, how they log in (subscription or API key) and which model each role uses.
  * Logins run the runtime's own login inside the company's agent home, so agents never use the founder's personal
- * setup. On a Mac secrets go straight into the keychain through macOS' own prompt, so this command never sees them;
- * elsewhere they are typed hidden and go into the installation's secrets folder. They are never printed.
+ * setup. Secrets are typed hidden and go into tpng's vault (an installation that keeps the keychain gets macOS' own
+ * prompt instead, so this command never sees them). They are never printed.
  */
 
 const KEYS: Record<string, string> = { "codex/api": "openai-api", "claude/api": "anthropic-api", "gemini/api": "gemini-api" };
 
-/** Stores a secret under the installation's entry for name, typed hidden; on a Mac macOS asks for it, so the value never
- * passes through this command. */
+/** Stores a secret under the installation's entry for name, typed hidden; with the keychain macOS asks for it. */
 export async function storeSecret(name: string): Promise<boolean> {
   if (secretStore() === "keychain") {
     console.log("  Paste it when macOS asks for the password data (input stays hidden).");

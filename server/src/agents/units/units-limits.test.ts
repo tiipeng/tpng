@@ -48,7 +48,8 @@ describe("stops, reports, limits", () => {
   it("the founder's activity caps the pause a unit chose after its block", async () => {
     const units = { ...t.units, marketing: { ...t.units.marketing, self_directed: true } };
     t.config({ night_rest: false, units });
-    await block("marketing", [{ answer: unitAnswer({ next_wake_up_hours: 24 }) }], "wake_up", "Wake-up call.");
+    // a block for a message: afterwards the level may wake the unit early (after an empty wake-up call it rests)
+    await block("marketing", [{ answer: unitAnswer({ next_wake_up_hours: 24 }) }], "message", "New message from sales.");
     expect(due("marketing")).toBeNull();
     const st = unitState("marketing");
     st.last_end = isoLocal(addHours(new Date(), -3));

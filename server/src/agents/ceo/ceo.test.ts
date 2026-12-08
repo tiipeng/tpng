@@ -1,20 +1,25 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { instance, isoLocal, paths, today } from "@avs/core";
+import { credentials, folder, instance, isoLocal, paths, today } from "@avs/core";
 import { mailFiles, mailHooks } from "@avs/mail";
 import { classify, CLEAN_BROWSER_CONFIG, cleanBrowserWorld, codexCommand, meansArgs, rules } from "@avs/runtimes";
 import type { CeoAnswer, CeoState } from "@avs/shared";
 import { answer, setUpCompany, type TestCompany } from "../../testing/company.js";
+import { dropLostConversation } from "../company/conversation.js";
 import { applyAnswer, ceoActions } from "./answer.js";
 import { ceoDue, recoverCeo, runCeoBlock } from "./block.js";
 import { ceoMeansText } from "./means.js";
 import { ensureCeoMemory } from "./memory.js";
 import { blockPrompt, firstPrompt } from "./prompt.js";
 import { ceoFiles, ceoSettings, config, dialog, founderMessages, inform, messenger, notify, save, state, takeFounderMessages } from "./settings.js";
+import { hqApp } from "../../hq/app.js";
+import { hqKey, tokenMark } from "../../hq/auth.js";
 import { updatesView } from "../../hq/views.js";
 import { ceoSeeds } from "../units/service.js";
+import { unitSettings } from "../units/settings.js";
 import { recordOutside } from "../units/outside.js";
 
 // The CEO without a language model: a fake codex stands in for Codex.
@@ -39,6 +44,35 @@ describe("what reaches the founder", () => {
     expect(t.sent).toEqual(["Problem: The CEO is stuck.\n\nhttps://hq.example:8790"]);
     expect(t.told()).toEqual(["The CEO is stuck.", "Jonas got access to Higgsfield."]);
     expect(updatesView().map((u) => [u.kind, u.text])).toEqual([["info", "Jonas got access to Higgsfield."], ["problem", "The CEO is stuck."]]);
+  });
+
+  it("an AI employee's notices name it in HQ, not \"CEO\"", () => {
+    t.config({ person: "Sam" });
+    inform("New weekly goal of the CEO:\n- Three drafts");
+    inform("CEO: All three drafts are ready.");
+    inform("The CEO started a new product: shop. Project folder: /x/shop.");
+    expect(updatesView(3).map((u) => u.text)).toEqual(["Sam started a new product: shop. Project folder: /x/shop.",
+      "Sam: All three drafts are ready.", "New weekly goal of Sam:\n- Three drafts"]);
+  });
+});
+
+describe("the CEO staffs its company", () => {
+  it("starts alone, sees the prepared roles, brings one in and lets it go; the founder reads both", async () => {
+    t.units = { sales: { active: false, person: "Ava", title: "Sales", memory: join(t.tmp, "u_sales"), wake: "regular" } };
+    t.config({ units: t.units });
+    writeFileSync(join(unitSettings.roles, "sales.md"), "# Sales\n\nFinds customers for finished products.\n");
+    const before = blockPrompt(config(), {}, "test", [], [], "b0");
+    expect(before).toContain("## Roles you can bring in");
+    expect(before).toContain("- sales: Ava (Sales) - Finds customers for finished products.");
+    const st: CeoState = {};
+    await apply(st, answer({ hires: [{ role: "Ava", why: "Replies pile up" }, { role: "nobody", why: "" }] }));
+    expect((t.readConfig().units as Record<string, { active: boolean }>).sales.active).toBe(true);
+    expect(st.notes?.join(" ")).toContain('There is no role "nobody"');
+    expect(blockPrompt(config(), {}, "test", [], [], "b1")).not.toContain("## Roles you can bring in");
+    await apply(st, answer({ releases: [{ role: "sales", why: "No mail for weeks" }] }));
+    expect((t.readConfig().units as Record<string, { active: boolean }>).sales.active).toBe(false);
+    expect(updatesView(2).map((u) => u.text)).toEqual(["The CEO switched off Ava (Sales). Why: No mail for weeks",
+      "The CEO brought in Ava (Sales). Why: Replies pile up"]);
   });
 });
 
@@ -96,13 +130,21 @@ describe("means and call", () => {
     expect(f).toContain(`"${join(homedir(), ".ssh")}"="deny"`);
     expect(f).toContain(`"${join(homedir(), ".codex")}"="deny"`);
     expect(f).toContain(`"${c.work_folder}"="write"`);
-    expect(f).not.toContain('/.git"="write"'); // no repository yet
-    t.initRepo();
-    f = fs(codexCommand(c, "abc", t.tmp, "p", schema));
     expect(f).toContain(`"${c.work_folder}/.git"="write"`);
     expect(f).not.toContain("mail_files"); // only the CEO gets the folder of mail attachments
     f = fs(codexCommand(c, "abc", t.tmp, "p", schema, [mailFiles.files]));
     expect(f).toContain(`"${mailFiles.files}"="write"`);
+  });
+
+  it("the work folder gets its repository from the shell, also where a sandbox left an empty .git", () => {
+    const c = config();
+    rmSync(join(c.work_folder, ".git"), { recursive: true, force: true });
+    mkdirSync(join(c.work_folder, ".git", "info"), { recursive: true });
+    writeFileSync(join(c.work_folder, ".git", "info", "exclude"), ".agents/skills/\n");
+    codexCommand(c, null, t.tmp, "p", schema);
+    expect(existsSync(join(c.work_folder, ".git", "HEAD"))).toBe(true);
+    expect(spawnSync("git", ["-C", c.work_folder, "status"]).status).toBe(0);
+    expect(readFileSync(join(c.work_folder, ".git", "info", "exclude"), "utf8")).toContain(".agents/skills/");
   });
 
   it("the signed-in browser is a connection that stays open", () => {
@@ -160,6 +202,22 @@ describe("when a block begins", () => {
     expect(ceoDue({})).toBeNull();
   });
 
+  it("a wake-up call that ends waiting lets the CEO rest until its own time, also when the company is set to full", async () => {
+    t.config({ activity: "full" });
+    t.plan({ answer: answer() });
+    await runCeoBlock("wake_up", "Wake-up call");
+    const st = state();
+    expect(st.rested).toBe(true);
+    st.last_end = isoLocal(new Date(Date.now() - 3600_000)); // full would wake it after half an hour
+    expect(ceoDue(st)).toBeNull();
+    expect(ceoDue({ ...st, rested: false })?.[0]).toBe("wake_up");
+    t.writeFounder("How is it going?");
+    expect(ceoDue(st)?.[0]).toBe("founder");
+    t.plan({ answer: answer() });
+    await runCeoBlock("founder", "Message from Robin");
+    expect(state().rested).toBe(false); // the founder's block ends the rest
+  });
+
   it("the founder typing several messages waits for quiet", () => {
     ceoSettings.quietSeconds = 15;
     t.writeFounder("First message", 2);
@@ -192,9 +250,10 @@ describe("blocks", () => {
 
   it("the CEO confirms a unit's public reply itself instead of asking the founder", () => {
     t.config({ units: { marketing: { active: true } } });
-    const c = config();
-    expect(firstPrompt(c)).toContain("you confirm or refuse it yourself for");
-    expect(blockPrompt(c, {}, "wake_up", [], [], "first")).toContain("(a unit's confirmation of a public post, reply or comment you give "
+    expect(firstPrompt(config())).toContain("you confirm or refuse it yourself for");
+    // on call, the block repeats it with the coordinator's task
+    t.config({ ceo_on_call: true });
+    expect(blockPrompt(config(), {}, "on_call", [], [], "first")).toContain("(a unit's confirmation of a public post, reply or comment you give "
       + "yourself)");
   });
 
@@ -273,6 +332,14 @@ describe("blocks", () => {
     expect(st.errors).toBe(1);
     expect(st).toHaveProperty("retry_after");
     expect(founderMessages().map((m) => m.text)).toEqual(["Are you there?"]);
+  });
+
+  it("a conversation the runtime no longer has is dropped, so the retry starts a fresh one", () => {
+    const st = { thread: "t1", tokens_total: 5 };
+    dropLostConversation(st, "You've hit your usage limit.");
+    expect(st.thread).toBe("t1");
+    dropLostConversation(st, "Error: thread/resume failed: no rollout found for thread id t1 (code -32600)");
+    expect(st).toEqual({});
   });
 
   it("an orphaned block is recovered", () => {
@@ -363,7 +430,7 @@ describe("the CEO's answer", () => {
     const text = t.sent.at(-1)!;
     expect(text).toContain("I need from you: Create a Google Ads account");
     expect(text).toContain("Your steps: open ads.google.com");
-    expect(text).toContain("To development (nothing for you to do): Set up access to Google Ads. What for: prepare search test.");
+    expect(text).toContain("To development: Set up access to Google Ads. What for: prepare search test. It is in HQ under \"For you\"");
     expect(text).not.toContain("Please set up"); // development's steps are not the founder's task
     const wishes = readFileSync(join(t.tmp, "mem", "REQUESTS.md"), "utf8");
     expect(wishes).toContain(`- Who: ${config().founder}\n`);
@@ -373,9 +440,31 @@ describe("the CEO's answer", () => {
   it("attachments only from own folders, and paths hidden", async () => {
     const good = join(t.tmp, "repo", "offer.pdf");
     writeFileSync(good, "x");
+    credentials.has = (name) => name === "telegram-bot";
     await apply({ notes: [] }, answer({ message: "See /Users/someone/Projects/x/offer.pdf", attachments: [good, "/etc/hosts"] }), "a", "founder");
-    expect(t.files).toEqual([good]);
+    expect(t.files).toEqual([realpathSync(good)]);
     expect(t.sent.at(-1)).not.toContain("/Users/someone");
+  });
+
+  it("a founder without Telegram gets the files with the message in HQ, a colleague's too", async () => {
+    const quote = join(folder("units"), "finance", "Quote (1).pdf");
+    const page = join(t.tmp, "repo", "page.html");
+    mkdirSync(join(folder("units"), "finance", ".agents"), { recursive: true });
+    writeFileSync(quote, "pdf");
+    writeFileSync(page, "<script>1</script>");
+    writeFileSync(join(folder("units"), "finance", ".agents", "x.md"), "hidden");
+    await apply({ notes: [] }, answer({ message: "The quote is ready.", attachments: [quote, page, join(folder("units"), "finance", ".agents", "x.md")] }), "a", "continue");
+    expect(t.files).toEqual([]);
+    const said = dialog().at(-1)!;
+    vi.spyOn(hqKey, "key").mockReturnValue("secret-123");
+    expect(said.files).toEqual([realpathSync(quote), realpathSync(page)]);
+    const get = (n: number) => hqApp().request(`/chatfile?t=${encodeURIComponent(said.time)}&n=${n}`, { headers: { Cookie: `z=${tokenMark(hqKey.key())}` } });
+    expect((await get(0)).headers.get("Content-Disposition")).toBe("inline; filename*=UTF-8''Quote%20%281%29.pdf");
+    expect((await get(1)).headers.get("Content-Disposition")).toContain("attachment"); // a web page never opens in HQ's name
+    expect((await get(2)).status).toBe(404);
+    rmSync(quote);
+    symlinkSync("/etc/hosts", quote);
+    expect((await get(0)).status).toBe(404);
   });
 
   it("a repeated message is held back unless the founder asked", async () => {

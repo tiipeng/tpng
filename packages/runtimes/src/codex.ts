@@ -2,8 +2,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { credentials, log } from "@avs/core";
+import { credentials, log, paths, readJson, writeJson } from "@avs/core";
 import type { CeoConfig } from "@avs/shared";
+import { BROWSER_SCRIPT, chromiumPath } from "@avs/tools";
 import { MIN_COMPACT_TOKENS, runtimeHome, runtimeSettings, TOOL_OUTPUT_TOKENS, type AgentConfig } from "./agent-config.js";
 import { CHROME_BLOCK_TOKEN, chromeSessionArgs } from "./chrome-session.js";
 import { codexChromeArgs, codexChromeFolders, ensureBrowserApprovals } from "./codex-chrome.js";
@@ -14,36 +15,41 @@ import type { Runtime } from "./runtime.js";
 
 type Transport = { url?: string; type?: string; [k: string]: unknown };
 
+/**
+ * A list Codex reports about itself. Its first answer after a while can take over a minute, and the whole company waits
+ * for it; so the last answer is kept per Codex home and counts when Codex is not quick. Without it an agent would start
+ * with the account's plugins switched on.
+ */
+export function codexList<T>(c: Partial<CeoConfig>, args: string[], read: (text: string) => T[]): T[] {
+  const file = join(paths.state, "codex_lists.json");
+  const key = `${codexConfig(c as CeoConfig)} ${args.join(" ")}`;
+  const kept = readJson<Record<string, T[]>>(file, {});
+  // the catalogue of plugins alone is several megabytes; beyond Node's default of one, the answer would count as none
+  const p = spawnSync(which("codex"), args, { encoding: "utf8", maxBuffer: 1 << 28, timeout: kept[key] ? 15_000 : 120_000, stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...codex.env(c) } });
+  try {
+    if (p.error || p.status !== 0) throw p.error ?? new Error(`exit ${p.status}`);
+    const list = read(p.stdout);
+    if (JSON.stringify(kept[key]) !== JSON.stringify(list)) writeJson(file, { ...kept, [key]: list });
+    return list;
+  } catch {
+    log(`Codex does not answer "${args.join(" ")}"; ${kept[key] ? "its last answer counts" : "nothing known from before"}`);
+    return kept[key] ?? [];
+  }
+}
+
 /** What Codex reports about itself; tests replace these so they never call a real Codex. */
 export const codexAccount = {
-  /** [plugin, source] of all enabled plugins Codex knows in this home, including the account's; [] if it does not answer. */
-  installedPlugins(c: Partial<CeoConfig> = {}): [string, string][] {
-    const p = spawnSync(which("codex"), ["plugin", "list"], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, ...codex.env(c) } });
-    if (p.error || typeof p.stdout !== "string") return [];
-    const out: [string, string][] = [];
-    for (const line of p.stdout.split("\n")) {
-      const m = /^(\S+@\S+)\s+installed, enabled\s+\S+\s+(\S+)/.exec(line);
-      if (m) out.push([m[1], m[2]]);
-    }
-    return out;
-  },
+  /** [plugin, source] of all enabled plugins Codex knows in this home, including the account's. */
+  installedPlugins: (c: Partial<CeoConfig> = {}): [string, string][] => codexList(c, ["plugin", "list"], (text) =>
+    [...text.matchAll(/^(\S+@\S+)\s+installed, enabled\s+\S+\s+(\S+)/gm)].map((m): [string, string] => [m[1], m[2]])),
 
-  /** [name, transport] of all MCP servers Codex knows, including those from plugins; [] if it does not answer. */
-  mcpServers(c: Partial<CeoConfig> = {}): [string, Transport][] {
-    try {
-      const p = spawnSync(which("codex"), ["mcp", "list", "--json"], { encoding: "utf8", timeout: 60_000,
-        stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...codex.env(c) } });
-      const list = JSON.parse(p.stdout) as { name: string; transport?: Transport }[];
-      return list.map((s) => {
-        if (typeof s.name !== "string") throw new TypeError("name");
-        return [s.name, s.transport ?? {}];
-      });
-    } catch {
-      log("CEO: MCP list from Codex not readable");
-      return [];
-    }
-  },
+  /** [name, transport] of all MCP servers Codex knows, including those from plugins; of the transport only the address, never a key. */
+  mcpServers: (c: Partial<CeoConfig> = {}): [string, Transport][] => codexList(c, ["mcp", "list", "--json"], (text) =>
+    (JSON.parse(text) as { name: string; transport?: Transport }[]).map((s): [string, Transport] => {
+      if (typeof s.name !== "string") throw new TypeError("name");
+      return [s.name, s.transport?.url ? { url: s.transport.url.split("?")[0] } : {}];
+    })),
 };
 
 /** config.toml in the company's Codex home, otherwise the user's. */
@@ -134,7 +140,8 @@ export function browserMcpArgs(profile: string): string[] {
     args = [cli, "--user-data-dir", profile, "--headless"];
     const shell = join(tools(), "browsers", "chromium_headless_shell-1248", "chrome-headless-shell-mac-arm64",
       "chrome-headless-shell"); // the same version the profile was created with
-    if (existsSync(shell)) args.push("--executable-path", shell);
+    const own = [shell, join(tools(), BROWSER_SCRIPT)].find((f) => existsSync(f)) ?? chromiumPath(tools()); // as HQ opens it for the founder
+    if (own) args.push("--executable-path", own);
   }
   // nobody can answer a question in the background; without approval Codex rejects every call
   return [...more, "-c", `mcp_servers.${BROWSER_MCP}.command=${JSON.stringify(node)}`,
@@ -204,6 +211,35 @@ export function ensureKeychainRule(c: Pick<AgentConfig, "runtimes">): string | n
   return file;
 }
 
+const within = (p: string, parent: string) => p === parent || p.startsWith(parent + "/");
+
+/**
+ * The skills under the given folders that an agent may not open: Codex lists every skill it finds, also the founder's
+ * own (~/.agents/skills) and those in the runtime's home, but the agent's commands are denied there (the most specific
+ * entry of its filesystem permissions decides), so each was only tokens in every call and a failed read when tried.
+ */
+export function closedSkills(roots: string[], fs: Record<string, string>): string[] {
+  const keys = Object.keys(fs).sort((a, b) => b.length - a.length);
+  const closed = (p: string) => fs[keys.find((k) => within(p, k)) ?? ""] === "deny";
+  const out: string[] = [];
+  const walk = (dir: string, depth: number) => {
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const n of names.sort()) {
+      const p = join(dir, n);
+      if (n === "SKILL.md") {
+        if (closed(p)) out.push(p);
+      } else if (depth > 0 && n !== "node_modules" && n !== ".git" && isDir(p)) walk(p, depth - 1);
+    }
+  };
+  for (const r of roots) walk(r, 8);
+  return out;
+}
+
 export function codexCommand(c: AgentConfig, thread: string | null, runDir: string, prompt: string, schema: string,
   writeDirs: string[] = []): string[] {
   ensureKeychainRule(c);
@@ -219,6 +255,9 @@ export function codexCommand(c: AgentConfig, thread: string | null, runDir: stri
   if (c.memory_only) for (const d of [c.work_folder, ...c.more_folders]) fs[d] = "read";
   for (const d of c.memory_only ? [c.memory] : [c.work_folder, c.memory, ...c.more_folders]) {
     fs[d] = "write";
+    // the agent cannot start the work folder's repository itself: Codex protects .git, and on Linux its sandbox leaves
+    // an empty .git there, which git does not take for a repository
+    if (d === c.work_folder && isDir(d) && !existsSync(join(d, ".git", "HEAD"))) spawnSync("git", ["-C", d, "init", "-q"]);
     // Codex protects .git in writable folders outside /tmp; without this approval nobody can commit
     if (isDir(join(d, ".git"))) fs[join(d, ".git")] = "write";
   }
@@ -242,6 +281,9 @@ export function codexCommand(c: AgentConfig, thread: string | null, runDir: stri
   // output (a page, a file) goes in only as far as it is needed
   if (c.compact_tokens) args.push("-c", `model_auto_compact_token_limit=${Math.max(MIN_COMPACT_TOKENS, c.compact_tokens)}`);
   args.push("-c", `tool_output_token_limit=${TOOL_OUTPUT_TOKENS}`);
+  const home = codex.configDir(c);
+  const hidden = closedSkills([join(homedir(), ".agents", "skills"), join(home, "skills"), join(home, "plugins")], fs);
+  if (hidden.length) args.push("-c", `skills.config=[${hidden.map((p) => `{path=${JSON.stringify(p)},enabled=false}`).join(",")}]`);
   if (signedIn) {
     // Codex' own Chrome control where the Codex app is set up: no consent dialog, and sites take it as the owner's Chrome
     const agentHome = runtimeHome(c, "codex");

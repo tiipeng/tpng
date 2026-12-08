@@ -9,7 +9,8 @@ import type { Usage as UsageData } from "../types.js";
 
 const PERIODS: [string, string][] = [["1", "Today"], ["7", "7 days"], ["30", "30 days"]];
 
-const amount = (n: number): string => new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(n);
+// whole tokens: German has no short form for thousands, so an average would show as "712.680,5"
+const amount = (n: number): string => new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(Math.round(n));
 const percent = (n: number): string => n.toLocaleString(locale(), { maximumFractionDigits: 1 }) + " %";
 
 function Bar({ part, of }: { part: number; of: number }) {
@@ -56,12 +57,12 @@ export function UsageBody() {
   return (
     <>
       <div className="sh"><h2 className="h2">{t("Who uses the AI")}</h2><Segmented options={PERIODS} value={days} put={setDays} /></div>
-      {!shown ? <p className="lbl">{loading ? t("Loading …") : t("No usage readable")}</p> : !shown.blocks ? <Empty>{t("No blocks in this time")}</Empty> : (
+      {!shown ? <p className="lbl">{loading ? t("Loading …") : t("No usage readable")}</p> : !shown.blocks ? <Empty>{t("No block used tokens in this time")}</Empty> : (
         <>
           <section className="card" style={{ padding: "18px 20px" }}>
             <b style={{ fontSize: 34, fontWeight: 700 }}>{amount(shown.tokens)}</b>
             <span className="lbl" style={{ display: "block" }}>
-              {t("tokens in {n} blocks · {fresh} of them new, the rest re-read", { n: shown.blocks, fresh: amount(shown.fresh) })}
+              {t(shown.blocks === 1 ? "tokens in 1 block · {fresh} of them new, the rest re-read" : "tokens in {n} blocks · {fresh} of them new, the rest re-read", { n: shown.blocks, fresh: amount(shown.fresh) })}
             </span>
             <p className="lbl" style={{ marginTop: 10 }}>
               {t("At every step the model reads the whole block so far again. Many steps in a long block cost the most.")}
@@ -77,7 +78,7 @@ export function UsageBody() {
                   </span>
                   <Bar part={p.tokens} of={shown.people[0].tokens} />
                   <span className="lbl" style={{ marginTop: 6 }}>
-                    {t("{n} blocks · {per} per block", { n: p.blocks, per: amount(p.blocks ? p.tokens / p.blocks : 0) })}
+                    {t(p.blocks === 1 ? "1 block" : "{n} blocks · {per} per block", { n: p.blocks, per: amount(p.blocks ? p.tokens / p.blocks : 0) })}
                   </span>
                 </div>
               ))}
@@ -104,14 +105,14 @@ export function UsageBody() {
                 <div className="kv" key={b.who + b.id}>
                   <span>
                     <b style={{ fontWeight: 600 }}>{b.name}</b>{" · " + b.t + (b.project ? " · " + b.project : "")}
-                    {b.trigger && <span className="lbl" style={{ display: "block" }}>{b.trigger}</span>}
+                    {b.trigger && <span className="lbl" style={{ display: "block" }}>{t(b.trigger)}</span>}
                   </span>
                   <span style={{ whiteSpace: "nowrap" }}>{amount(b.tokens)}{b.steps > 0 && <span className="lbl" style={{ display: "block" }}>{t("{n} steps", { n: b.steps })}</span>}</span>
                 </div>
               ))}
             </div>
           </Section>
-          <p className="lbl">{t("Counted: the blocks of the CEO and the units. Not counted: maintenance and your own sessions.")}</p>
+          <p className="lbl">{t("Counted: the finished blocks of the CEO and the units that used tokens; Flow also shows running blocks and those that failed. Not counted: maintenance and your own sessions.")}</p>
         </>
       )}
     </>

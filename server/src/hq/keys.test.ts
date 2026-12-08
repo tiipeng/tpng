@@ -9,7 +9,7 @@ import { hqApp } from "./app.js";
 import { hqKey } from "./auth.js";
 import { assignCompanyKey, keychain, keyLines, keyProjects, keysText, storeKey } from "./keys.js";
 
-// Keys from HQ: into the keychain through standard input, assigned to a project, never shown again.
+// Keys from HQ: into the vault, assigned to a project, never shown again.
 
 let t: TestCompany;
 let stored: Record<string, string>;
@@ -71,7 +71,7 @@ describe("keys from HQ", () => {
     expect(keyProjects()).toEqual(["invoice-helper"]);
   });
 
-  it("a key without a project only goes into the keychain", () => {
+  it("a key without a project only goes into the vault", () => {
     expect(storeKey({ service: "avs-stripe-read", value: "rk_x" })).toBe(true);
     expect(restarts).toBe(0);
     expect(instance.values.project_secrets).toEqual({});
@@ -126,8 +126,8 @@ describe("keys from HQ", () => {
     expect(keysText("Sam").join("\n")).not.toContain("not assigned");
     expect(assignCompanyKey("gift-band", "withdrawal-mail", "avs-mail-send")).toContain("already has");
     expect(restarts).toBe(before + 1);
-    // an entry gone from the keychain is not handed out
+    // an entry gone from the vault is not handed out
     delete stored["avs-mail-send"];
-    expect(assignCompanyKey("gift-band", "other-mail", "avs-mail-send")).toContain("not in the keychain");
+    expect(assignCompanyKey("gift-band", "other-mail", "avs-mail-send")).toContain("not in the vault");
   });
 });

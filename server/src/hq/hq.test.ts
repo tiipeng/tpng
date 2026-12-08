@@ -1,9 +1,9 @@
 import { createDecipheriv, createECDH, createVerify, hkdfSync, createPublicKey } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addDays, instance, isoLocal, localDate, strftime, today } from "@avs/core";
-import { mailFiles, outreach } from "@avs/mail";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { addDays, credentials, instance, isoLocal, localDate, strftime, today } from "@avs/core";
+import { inbox, mailFiles, mailHooks, outreach } from "@avs/mail";
 import { config, updatesFile } from "../agents/ceo/settings.js";
 import { humansHistory, outsidePath } from "../agents/units/outside.js";
 import { readInbox } from "../agents/units/messages.js";
@@ -12,9 +12,11 @@ import { setUpCompany, type TestCompany } from "../testing/company.js";
 import { hqApp, hqPublic, hqViews } from "./app.js";
 import { hqKey, hqLinkText } from "./auth.js";
 import { done, renamePerson, setBudget, setDeadline, setFieldValue, setLimit, setSwitch, setText, toCeo } from "./edits.js";
+import { approvals, askFirst, freedomActions, openApprovals } from "../agents/company/freedom.js";
+import { answerTag, founderAnswer, readAnswer } from "./mail-answer.js";
 import { b64, encryptPush, keyFromPrivate, pushData, pushFiles, pushSender, reportNew, subscribe, unb64, vapid } from "./push.js";
-import { brief } from "./text.js";
-import { BOARD_PASSED, board, budget, channelLines, forgetPublicNumbers, forYou, hqFiles, limits, readFile, replies, settingsView } from "./views.js";
+import { brief, leadSentence } from "./text.js";
+import { BOARD_PASSED, board, budget, channelLines, deadlines, forgetPublicNumbers, forYou, hqFiles, limits, readFile, replies, settingsView, situation } from "./views.js";
 
 // HQ without a real company.
 
@@ -54,6 +56,7 @@ const savedPushFile = pushFiles.file;
 
 beforeEach(() => {
   t = setUpCompany(true);
+  instance.values = { ...instance.values, maintenance: true };
   writeFileSync(join(t.tmp, "mem", "REQUESTS.md"), WISHES);
   mkdirSync(join(t.tmp, "images"));
   writeFileSync(join(t.tmp, "images", "ceo.jpg"), Buffer.from([0xff, 0xd8, 0xff]));
@@ -90,6 +93,16 @@ describe("HQ over HTTP", () => {
   }
   beforeEach(() => {
     hqViews.situation = () => ({ numbers: { reached: 1 } });
+  });
+
+  it("sends its answers compressed to a browser that takes it", async () => {
+    const cookie = await signIn();
+    hqViews.situation = () => ({ texts: Array.from({ length: 200 }, (_, i) => `line ${i} of a long situation`) });
+    const r = await app().request("/situation", { headers: { Cookie: cookie, "Accept-Encoding": "gzip" } });
+    expect(r.headers.get("Content-Encoding")).toBe("gzip");
+    const plain = await app().request("/situation", { headers: { Cookie: cookie } });
+    expect(plain.headers.get("Content-Encoding")).toBeNull();
+    expect((await plain.json() as { texts: string[] }).texts).toHaveLength(200);
   });
 
   it("without sign-in nothing is reachable", async () => {
@@ -199,7 +212,7 @@ describe("HQ over HTTP", () => {
     const [status, , body] = await req("GET", "/");
     expect(status).toBe(401);
     expect(body.toString()).toContain("Sign-in link");
-    for (const p of ["/files/ceo", "/push/key", "/postimage/1"]) expect((await req("GET", p))[0], p).toBe(401);
+    for (const p of ["/files/ceo", "/push/key", "/postimage/1", "/postvideo/1", "/chatfile?t=x&n=0"]) expect((await req("GET", p))[0], p).toBe(401);
     expect((await req("POST", "/setting", { what: "reasoning", value: "low" }))[0]).toBe(401);
     const cookie = await signIn();
     expect((await req("GET", "/files/unknown", undefined, cookie))[0]).toBe(404);
@@ -227,6 +240,12 @@ describe("HQ over HTTP", () => {
 });
 
 describe("what HQ shows", () => {
+  it("the founder's message shows in the conversation before the CEO takes it", () => {
+    toCeo("Please check the prices");
+    const chat = situation().chat as { source: string; text: string }[];
+    expect(chat.at(-1)).toMatchObject({ source: "you", text: "Please check the prices" });
+  });
+
   it("the founder can read company files named in messages", () => {
     const units = join(t.tmp, "units");
     mkdirSync(join(units, "finance"), { recursive: true });
@@ -259,6 +278,20 @@ describe("what HQ shows", () => {
     expect(f.map((x) => x.title)).toEqual(["Fiverr seller access for Example Studio", "Finish company sign-up"]);
     expect(f[0].since).toBe(nov(13, false));
     expect(f[0].short).toBe("Put the offer where buyers search.");
+  });
+
+  it("without a maintenance round nobody else reads the requests to development, so they come to the founder to pass on", () => {
+    const saved = instance.values;
+    instance.values = { ...saved, maintenance: false };
+    try {
+      const f = forYou().find((x) => x.title === "Shell path")!;
+      expect(f.development).toBe(true);
+      expect(forYou().map((x) => x.development ?? false)).toEqual([false, false, true]);
+      expect(done({ title: "Shell path", text: "Is in the new version" })).toBe(true);
+      expect(forYou().map((x) => x.title)).not.toContain("Shell path");
+    } finally {
+      instance.values = saved;
+    }
   });
 
   it("the board report stays with the founder until passed on or read", () => {
@@ -435,6 +468,11 @@ describe("editing", () => {
     expect(goal()).toBe(before);
   });
 
+  it("a deadline shows its words without the metric the CEO counts by", () => {
+    t.config({ deadlines: [{ what: "first conversation the company started (`qualified_conversations` at least 1)", until: "2031-11-20" }] });
+    expect(deadlines()[0].what).toBe("first conversation the company started");
+  });
+
   it("a deadline moves in the configuration and the goal", async () => {
     await setGoalFile();
     const fresh = localDate(addDays(new Date(), 12));
@@ -570,6 +608,12 @@ describe("data", () => {
     expect(brief(`Six mails were sent on ${nov(14, false)} Rest.`)).toBe(`Six mails were sent on ${nov(14, false)}`);
     expect(brief("A very long sentence without end ".repeat(5), 30)).toBe("A very long sentence without …");
   });
+
+  it("the CEO's headline skips a greeting", () => {
+    expect(leadSentence("Hi Sam! Yes, the shop works. More.")).toBe("Yes, the shop works.");
+    expect(leadSentence("Hi Sam!")).toBe("Hi Sam!");
+    expect(leadSentence("The shop is live! Orders come in.")).toBe("The shop is live!");
+  });
 });
 
 describe("notifications", () => {
@@ -628,6 +672,140 @@ describe("notifications", () => {
     expect(await reportNew()).toEqual(["Buy domain"]);
     expect(await reportNew()).toEqual([]);
     expect(sent).toEqual(["Buy domain"]);
+    // two mails of the same person share a title, and each one is told
+    for (const subject of ["Order", "Return"]) {
+      askFirst("mail", "sales", "Lena", subject, { to: "buyer@shop.example", subject, text: "Hello" });
+      expect(await reportNew()).toEqual(["Lena: Sending mails"]);
+    }
+    expect(await reportNew()).toEqual([]);
+  });
+
+  it("without a phone and Telegram what waits comes as a mail to the connected mailbox itself, and again after a failure", async () => {
+    const mails: [string, string][] = [];
+    const saved = { ...outreach.sending };
+    let broken = false;
+    outreach.sending.noticeToSelf = async (subject, text) => {
+      if (broken) throw new Error("no network");
+      mails.push([subject, text]);
+    };
+    const has = vi.spyOn(credentials, "has").mockReturnValue(false);
+    let devices = 0;
+    pushSender.sendOut = async () => devices;
+    const ask = (subject: string) => askFirst("mail", "sales", "Lena", subject, { to: "buyer@shop.example", subject, text: "It ships on Monday." });
+    try {
+      writeFileSync(mailFiles.sender, JSON.stringify({ from: "x" }));
+      await reportNew();
+      ask("Before");
+      await reportNew();
+      expect(mails).toEqual([]); // no mailbox is connected
+      writeFileSync(mailFiles.sender, JSON.stringify({ from: "x", gmail: { address: "team@studio.example" } }));
+      ask("Only named");
+      await reportNew();
+      expect(mails).toEqual([]); // named, but nobody signed in
+      has.mockImplementation((name) => name === "gmail");
+      ask("Order");
+      await reportNew();
+      await reportNew();
+      expect(mails.map(([s]) => s.replace(/ \[f\d+-[0-9A-F]{16}\]$/, ""))).toEqual(["Lena: Sending mails"]);
+      expect(mails[0][1]).toContain("buyer@shop.example\nOrder\n\nIt ships on Monday.");
+      broken = true;
+      ask("Return");
+      await reportNew();
+      broken = false;
+      await reportNew(); // not every minute
+      expect(mails.length).toBe(1);
+      writeFileSync(pushFiles.file, JSON.stringify({ ...pushData(), retry_after: Date.now() - 1 }));
+      await reportNew();
+      expect(mails[1][1]).toContain("Return");
+      expect(mails[1][1]).not.toContain("Order\n");
+      devices = 1;
+      ask("Phone");
+      await reportNew();
+      expect(mails.length).toBe(2); // the phone has it
+    } finally {
+      has.mockRestore();
+      Object.assign(outreach.sending, saved);
+    }
+  });
+});
+
+describe("the founder answers the notice by mail", () => {
+  const saved = { ...outreach.sending };
+  const told: string[] = [];
+  const mailTo = (extra: object = {}) => {
+    askFirst("mail", "sales", "Lena", "Order", { to: "buyer@shop.example", subject: "Order", text: "It ships on Monday.", ...extra });
+    return openApprovals().at(-1)!;
+  };
+  const answer = (subject: string, text: string, from = "Robin <team@studio.example>", headers: Record<string, string> = {}) =>
+    founderAnswer({ from, subject, text, headers });
+
+  beforeEach(() => {
+    told.length = 0;
+    outreach.sending.noticeToSelf = async (_subject, text) => void told.push(text.trim());
+    writeFileSync(mailFiles.sender, JSON.stringify({ from: "x", gmail: { address: "team@studio.example" } }));
+  });
+  afterEach(() => void Object.assign(outreach.sending, saved));
+
+  it("reads yes, no with a reason, and takes a yes with more words for no yes", () => {
+    for (const yes of ["Ja", "yes!\n\nOn Monday Robin wrote:\n> Answer No", "Ja.\n\nViele Grüße\nRobin", "OK\n\nSent from my phone", "Ja\n\nAm Mo., 3. Nov. schrieb tpng\n<team@studio.example>:\n> x"]) {
+      expect(readAnswer(yes).kind, yes).toBe("yes");
+    }
+    expect(readAnswer("Ja\n\nRobin Example", "Robin").kind).toBe("yes");
+    expect(readAnswer("Ja\n\nRobin Example").kind).toBe("words");
+    expect(readAnswer("Ja\n\nRobin ruft erst an", "Robin").kind).toBe("words");
+    expect(readAnswer("Nein, zu lang\nBitte kürzer\n\n> Ja")).toEqual({ kind: "no", text: "zu lang\nBitte kürzer" });
+    for (const words of ["Ja, aber erst morgen", "Ja\nAber ohne den letzten Satz", "", "> Ja", "Noch nicht"]) expect(readAnswer(words).kind, words).toBe("words");
+  });
+
+  it("no refuses with the reason, words go to the agent and the mail keeps waiting", async () => {
+    const a = mailTo();
+    expect(await answer(`Re: x ${answerTag(a)}`, "Ja, aber erst morgen")).toBe(true);
+    expect(approvals()[a.id].status).toBe("open");
+    expect(readInbox("sales").at(-1)!.text).toContain("Ja, aber erst morgen");
+    expect(told.length).toBe(1);
+    expect(await answer(`Re: x ${answerTag(a)}`, "No, too early")).toBe(true);
+    expect(approvals()[a.id].status).toBe("refused");
+    expect(readInbox("sales").at(-1)!.text).toContain("too early");
+    expect(await answer(`Re: x ${answerTag(a)}`, "Yes")).toBe(true);
+    expect(approvals()[a.id].status).toBe("refused");
+    expect(told.length).toBe(2);
+  });
+
+  it("yes sends the mail once, and a mail that did not go out is told", async () => {
+    const mail = vi.spyOn(freedomActions, "mail").mockResolvedValue([true, "Mail sent."]);
+    try {
+      const a = mailTo();
+      // the way a real answer comes in: through the mailbox, which keeps nothing of it
+      const raw = Buffer.from(`From: Robin <team@studio.example>\r\nTo: team@studio.example\r\nSubject: Re: Lena: Sending mails ${answerTag(a)}\r\n\r\nYes\r\n`);
+      mailHooks.founderAnswer = founderAnswer;
+      expect(await inbox.storeGmail("gm-77", raw, new Date(), "team@studio.example", () => undefined)).toBe(false);
+      await answer(`Re: x ${answerTag(a)}`, "Yes");
+      expect(mail).toHaveBeenCalledTimes(1);
+      expect(mail.mock.calls[0][0].text).toBe("It ships on Monday.");
+      expect(approvals()[a.id].status).toBe("allowed");
+      expect(told.length).toBe(1); // only the second answer hears that it is decided
+      mail.mockRejectedValue(new Error("no network"));
+      await answer(`Re: x ${answerTag(mailTo())}`, "Yes");
+      expect(told.length).toBe(2);
+    } finally {
+      mail.mockRestore();
+      mailHooks.founderAnswer = async () => false;
+    }
+  });
+
+  it("a wrong code, a foreign sender, the notice itself, an automatic reply and a mail with attachments decide nothing", async () => {
+    const a = mailTo();
+    const b = mailTo({ attachments: ["/tmp/offer.pdf"] });
+    const tag = answerTag(a);
+    expect(await answer(`Re: x [f${a.id}-0123456789ABCDEF]`, "Yes")).toBe(false);
+    expect(await answer(`Re: x ${answerTag(b).replace(`f${b.id}-`, `f${a.id}-`)}`, "Yes")).toBe(false);
+    expect(await answer("Re: x", "Yes")).toBe(false);
+    expect(await answer(`Re: x ${tag}`, "Yes", "buyer@shop.example")).toBe(true);
+    expect(await answer(`Re: x ${tag}`, "Yes", "team@studio.example, buyer@shop.example")).toBe(true);
+    expect(await answer(`x ${tag}`, "Yes", undefined, { "auto-submitted": "auto-generated" })).toBe(true);
+    expect(told).toEqual([]);
+    expect(await answer(`Re: x ${answerTag(b)}`, "Yes")).toBe(true);
+    expect([approvals()[a.id].status, approvals()[b.id].status]).toEqual(["open", "open"]);
   });
 });
 

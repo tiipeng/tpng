@@ -1,12 +1,13 @@
 import { copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { addMinutes, isoLocal, log, paths } from "@avs/core";
+import { addMinutes, isoLocal, log, parseIso, paths } from "@avs/core";
 import { killGroup } from "@avs/runtimes";
 import { ceoFiles, ceoSettings, config, state as ceoState, type CeoConfig } from "../ceo/settings.js";
 import { nightRest } from "../../scheduler/rules.js";
 import { unitDue, unitRunner } from "./block.js";
 import { restoreInbox } from "./messages.js";
 import { checkPosts, releaseScheduled } from "./posts.js";
+import { appStoreRound } from "../company/app-store.js";
 import { gumroadRound } from "../company/gumroad.js";
 import { weeklyReportRound } from "../company/weekly-report.js";
 import { checkSales } from "../company/stripe-sales.js";
@@ -18,6 +19,7 @@ import { projectRound, watchdogRound } from "../company/watchdog.js";
 import { beat } from "../../oversight/liveness.js";
 import { curate } from "../company/skills.js";
 import { handoffRound } from "../company/handoff.js";
+import { commentsRound } from "../company/comments.js";
 import { socialNumbersRound } from "../company/social.js";
 import { restartRequested } from "../../restart.js";
 
@@ -37,7 +39,7 @@ export function recoverUnits(): void {
     const b = st.block;
     if (!b) continue;
     delete st.block;
-    killGroup(b.pid);
+    killGroup(b.pid, parseIso(b.start));
     restoreInbox(name, b.messages);
     (st.notes ??= []).push(`Your block ${b.id} was aborted by a restart of the shell.`);
     st.continue = true;
@@ -112,7 +114,9 @@ export async function serveUnits(hooks: UnitLoopHooks, stopped: () => boolean = 
       await checkPosts();
       await checkSales();
       await gumroadRound();
+      await appStoreRound();
       await socialNumbersRound();
+      await commentsRound();
       weeklyReportRound();
       await refreshProductStats();
       handoffRound();

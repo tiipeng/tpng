@@ -15,6 +15,7 @@ their answers and keeps the limits; the agents decide what the company does.
 | Constitution | `$AVS_HOME/config/` | the founder | it is given to every block |
 | The company's memory | `ceo/`, `units/`, `knowledge/`, `skills/` next to `AVS_HOME` | the company itself | agents read it in their next block |
 | Skills from outside | `skills-asked/` (what an agent asks for), `skills-added/` (what the founder approved) next to `AVS_HOME` | agents ask, the founder decides | the person who asked, from their next block |
+| Files from the founder | `from-founder/` next to `AVS_HOME` | the founder, in HQ's conversation with the CEO | agents read them; not in the nightly backup |
 | History | `$AVS_HOME/history/` | the founder and development | decisions with the founder's words |
 
 What is in code an agent cannot get around; what is in text files is guidance. Hard limits therefore live in the shell
@@ -35,10 +36,14 @@ company finds them.
   A message from a colleague wakes every unit, whatever its wake mode: one with wake right away, the others once the oldest
   has waited 15 minutes (not at night), so work handed from one unit to the next never waits for a wake-up call. A unit blocked on a colleague's answer
   to a request it opened for its order keeps the order open and is woken by the answer; only other obstacles wake the CEO.
+  When what is left of an order has to wait for a certain time, the unit answers goal `later` and the shell wakes it then.
+  Wake-up calls in a row that bring nothing come less and less often, up to eight hours apart.
 - **Conversation length** (`server/src/agents/company/conversation.ts`): a resumed conversation sends its whole history
   with every model call, so cost per step grows with it. When a block's calls carried more than `conversation_tokens` on
   average (ceo.json for everyone, 80k by default, a role's own value in its config, 0 for never; both in HQ),
   the next block is told it is the conversation's last and writes down what it needs; the block after starts fresh.
+  A block that comes more than ten minutes after the agent's last one also starts fresh (unless the limit is 0): the
+  provider's cache has run out by then, and resuming would pay the whole history again at the full price.
 - **Build loop** (`server/src/agents/buildplan.ts`): `docs/STORIES.md` in the project drives engineering story by story;
   review checks every milestone, at most twice (whether a review is done the shell reads in the plan itself): the second round records only what stops a customer and puts the rest
   under "## Later"; once that round is over and engineering has fixed what it recorded, the shell counts the milestone as
@@ -61,8 +66,10 @@ rules; the first rule that returns an occasion wins, a rule can also say "not no
 right place. `state/PAUSE` stops everything; at night only urgent things run. The founder sets how busy the company is
 (`activity` in `config/ceo.json`, in HQ under Settings, `server/src/agents/company/activity.ts`): agents with a
 wake-up call choose their pause after a block themselves ("calm"), or work again at the latest two hours ("active") or
-half an hour ("full") after it. A new mail to the studio address wakes one unit only, the first active one by
-priority with the company mailbox; the others read it in their next block and leave reporting it to that one. A restart after a build goes through `tpng restart`
+half an hour ("full") after it; a wake-up call that ends "waiting" lets that agent rest until its own time or until
+something else wakes it (`rested` in its state). A new mail to the studio address wakes one unit only, the first active one by
+priority with the company mailbox; the others read it in their next block and leave reporting it to that one. A newsletter or a mail server's report
+(`bulk` in `packages/mail/src/inbox.ts`) wakes nobody by itself for twelve hours; it is read along with the next block. A restart after a build goes through `tpng restart`
 (`state/RESTART`): the service starts no new block and ends itself once none runs, and launchd starts the new code.
 A restart from outside could cut off a block that began a moment after the check.
 
@@ -93,8 +100,16 @@ day.
    sign-in in `agent/gemini` is the one file its commands can still read.
    The founder sets the company's freedom per kind of outward action (`freedom` in ceo.json: mail, contact, post,
    publish, spend; each "self", "ask" or "never", `server/src/agents/company/freedom.ts`). A first contact is held by
-   the stricter of mail and contact. Presets (careful, balanced, free) set freedom and activity at once. An action that has to ask waits as an
+   the stricter of mail and contact. Presets (careful, balanced, free) set freedom and activity at once. A post that shows the founder (`shows_founder`) always waits for their yes. An action that has to ask waits as an
    approval under "For you" in HQ and on Telegram ("yes f3"); the shell carries it out only after the yes.
+   Without a phone or a bot it comes as a mail to the connected mailbox; a waiting mail without attachments is decided by
+   answering that notice with Yes or No, checked by a code only HQ's key makes (`server/src/hq/mail-answer.ts`).
+   Against prompt injection: text from outside (mails in the CEO's and the units' blocks) stands between markers with
+   a random id that a mail cannot forge or close (`packages/core/src/outside.ts`), and every prompt says it is data.
+   A mail or post the company may send on its own is checked before it goes out
+   (`server/src/agents/company/outgoing.ts`): a key, an internal file or path, or other people's addresses hold it, and
+   a mail to someone who wrote in is read by a second model next to the mail it answers. What the check doubts waits
+   for the founder's yes; a held post is not the CEO's to decide.
    Money is spent by the agents themselves, so for it the setting is a rule they are told. `token_cap_week` caps the
    tokens of the last seven days; once reached no block starts (`server/src/agents/company/token-cap.ts`).
    The founder adds and removes roles in HQ (`newRole`, `retireRole` in `server/src/hq/edits.ts`): a new role
@@ -109,7 +124,8 @@ day.
    "company": a product gets one task at most, and one company task is open at a time, so a way that needs the
    founder again and again is refused and the agent looks for one the company can go alone.
 3. During the block the oversight (`packages/runtimes/src/oversight.ts`) reads every tool call and stops what
-   `config/oversight.json` forbids.
+   `config/oversight.json` forbids, and a shell command that sends a file or a command's output to a host outside
+   this Mac and the company's domain (curl uploads, scp, nc and the like); data in a shell line going out is reported.
 4. The answer must match the schema (`packages/shared/src/answers.ts`); only what has a field can happen.
 5. The shell carries out the fields: mail through the outreach rules, posts through Postiz, the website with a page
    check, requests between units, routines, weekly goals. Before an order counts as done, an independent check reads
@@ -120,7 +136,7 @@ day.
 | What | Where |
 |---|---|
 | Shell code | `server/src`, `packages/*/src`, `cli/src`; tests next to the code |
-| HQ | `ui/` (React), served with its API by `server/src/hq/`: six views, each answering one question (Home: what matters today and what needs me; CEO; Team with a page per person; Work: projects and ideas; Money: budget, AI and sales; Settings: freedom, AI, rhythm, keys, limits); ⌘K searches views, people and projects and writes to the CEO |
+| HQ | `ui/` (React), served with its API by `server/src/hq/`: views, each answering one question (Home: what matters today and what needs me; CEO; Team with a page per person; Flow; Work: projects and ideas; Money: budget, AI and sales; Connections: the connected accounts with what was last done through each (from outside.jsonl, sent mails and sales), the apps and tools the CEO hands out, the rest to connect by kind, and per account how to connect it, who on the team may use it and the freedom of its kind of action, `server/src/hq/connections.ts`; connecting and disconnecting happen there too, `server/src/hq/connect.ts`: a sign-in at the provider where it offers one (Google or Microsoft for the company's mailbox, Facebook and Threads for posts), a key pasted once otherwise; Home asks for what the work still lacks (Instagram for whoever posts, a mailbox for whoever answers mail), `ui/src/connect.ts`; Settings: freedom, AI, rhythm, keys, limits); ⌘K searches views, people and projects and writes to the CEO |
 | Binding to person, machine, accounts | `config/instance.json` |
 | Fresh stylesheets and scripts on the website | `staging()` in `packages/hosting/src/website.ts` sets every local `.css`/`.js` link in the published pages to `?v=` plus a hash of its content, so a long asset cache never keeps an old copy; the work folder stays unchanged |
 | The website's live team line | `GET /public/team` behind the tunnel, only with `public_team: true` in `config/website.json`: name, role, since when someone works (ISO time) and why as a category (`cause`: mail, founder, ceo, colleague or own; `from`: the team member it came from), no text; open to the website's domain; `paused` says the founder paused the company |
@@ -129,14 +145,14 @@ day.
 | Old website domains | `old_domains` in `config/website.json`: every request to an old domain (and its www) redirects at the edge, before the cache, to `domain` with path and query kept |
 | The website's waiting list | `POST /public/waitlist` behind the tunnel, only with a `waitlist` block in `config/website.json` (product name, confirmation mail per language with `{link}`, confirmed page per language): a form post from the website's own domain with address, consent, language and campaign source; the shell sends one confirmation mail and lists the address only after `GET /public/waitlist/confirm?t=…` (double opt-in), then tells the founder. Limits per visitor, per address and per hour; unconfirmed addresses go after 30 days (`server/src/hq/waitlist.ts`, list in `state/waitlist.json`) |
 | Retired project addresses | `redirects` in `instance.json` maps a project's subdomain to another project, or with a path such as `"/"` to that page of the main website, so a stopped product's address does not end in an error |
-| HQ's words in the founder's language | shipped per language in `server/src/hq/locales/` (German today), chosen by `language` in `config/ceo.json`; `config/zentrale-texts.json` (`{locale, texts: {English: own}}`) changes or adds words; otherwise HQ is English |
+| HQ's words in the founder's language | shipped per language in `server/src/hq/locales/` (German today), chosen by `language` in `config/ceo.json`; `config/zentrale-texts.json` (`{locale, texts: {English: own}}`) changes or adds words; otherwise HQ is English; the same words turn the shell's notices to the founder (HQ's updates and Telegram) into that language line by line when they are written, with the AI employee's name for "CEO" (`server/src/hq/translate.ts`, wired as `founderWords.say`); what customers read follows `public_language` |
 | Prohibitions and reporting duties | `config/oversight.json` |
 | Goal, limits, budget | `config/GOAL.md` |
 | Team, runtimes, models | `config/ceo.json`; roles in `config/units/` |
 | The shell's state | `state/` (CEO, units, orders, requests, routines, ideas, ledger, mailbox) |
 | Logs and blocks | `logs/` |
 | Token use | HQ → Usage (`server/src/hq/usage.ts`): each block's own use from its `outcome.json` (Codex counts per thread cumulatively, so the difference to the thread's previous reading), by person, project (the company project its events name most), day and largest block; maintenance and the founder's own sessions are not counted |
-| Credentials | macOS keychain `avs-<name>` (another start with `keychain_prefix` in `config/instance.json`), only through `packages/core/src/credentials.ts`; agents never get them; the founder can paste one under Settings → Keys and accounts in HQ (`server/src/hq/keys.ts`), optionally assigned to a project (`project_secrets`); a key the company already uses for one project the CEO gives to another itself (`project_keys` in its answer; it sees the names and what a `server.json` lacks, never a value); `test_keys` in `config/ceo.json` reach the CEO and units with `test_keys` as environment variables, and one with `paid: true` costs real money: the shell passes it only while GOAL.md names a monthly budget (`N € a month`, also `N € im Monat`) that this month's reported expenses have not used up (`server/src/agents/ceo/means.ts`); the same holds for the Codex apps in `paid_apps` (name → app id): outside the budget the shell switches them off for every agent, also with `all` connections (`connections.blocked`) |
+| Credentials | tpng's own vault, the same on every system: one file per entry `avs-<name>` (another start with `keychain_prefix` in `config/instance.json`) in the installation's `secrets/`, mode 0600, sealed with AES-256-GCM (the entry name bound to it) under a master key outside the installation (`TPNG_MASTER_KEY` in base64, else the file `TPNG_MASTER_KEY_FILE`, default `~/.config/tpng/master.key`, made on the first store and never replaced while sealed entries need it); entries kept in the macOS keychain or as plain files before move into the vault when first read (`TPNG_SECRETS=vault` leaves the keychain out, `TPNG_SECRETS=keychain` keeps an installation on it), only through `packages/core/src/credentials.ts`; sign-ins at a provider (OAuth with PKCE, `packages/core/src/oauth.ts`; Meta's without PKCE, its short access traded for a lasting one at once, a Threads access renewed ten days before its sixty run out) go through tpng's own app at the provider (`sign_in_apps` in `config/instance.json`, see [sign-in-apps.md](sign-in-apps.md)) or one the founder makes once (`<provider>-oauth-app`, which comes first), keep their tokens as `<provider>-oauth` and note only the account in `state/signins.json`; the way back (`/connect/callback`) comes without HQ's strict cookie and is proven by a one-time state; the shell lends a fresh access token to the mailbox's IMAP and SMTP (Gmail's or Microsoft's), agents never get it; agents never get them; the founder can paste one under Settings → Keys and accounts in HQ (`server/src/hq/keys.ts`), optionally assigned to a project (`project_secrets`); a key the company already uses for one project the CEO gives to another itself (`project_keys` in its answer; it sees the names and what a `server.json` lacks, never a value); `test_keys` in `config/ceo.json` reach the CEO and units with `test_keys` as environment variables, and one with `paid: true` costs real money: the shell passes it only while GOAL.md names a monthly budget (`N € a month`, also `N € im Monat`) that this month's reported expenses have not used up (`server/src/agents/ceo/means.ts`); the same holds for the Codex apps in `paid_apps` (name → app id): outside the budget the shell switches them off for every agent, also with `all` connections (`connections.blocked`) |
 
 ## Interfaces
 
@@ -146,11 +162,33 @@ TikTok and YouTube take only videos; `packages/social/src/index.ts`). Postiz is 
 (`postiz` in instance.json, set up with `tpng setup postiz`); the shell keeps an hourly budget of calls, reads the
 channel list at most every ten minutes and the company accounts' numbers once a day (`server/src/agents/company/social.ts`:
 weekly report, the agents that post, and the metrics `postiz_metrics` in instance.json names, which the CEO then cannot set). The founder makes a connected channel the company's account in HQ;
-other connected accounts are never used, project pages under `https://<project>.<domain>`, HQ behind a Cloudflare tunnel or in the founder's Tailscale
-network (`hq_access: "tailscale"`; with `hq_lan: true` also in the local network, with the password),
+other connected accounts are never used. Facebook, Instagram and Threads go straight to Meta instead once the founder signed
+in with Facebook (the Pages shared there, each with its lasting access and the Instagram professional account linked to
+it; the first Page is the company's) or with Threads in HQ (`packages/social/src/meta.ts`): Facebook takes a post right
+away, Instagram and Threads take a container the shell publishes on its next look; they fetch an image only by a public
+address, which the shell makes by putting it on the company's Page unpublished for a day, and a Reel goes up by direct
+upload. Meta returns from a sign-in only to https, so an HQ on plain http names an https page for the way back
+(`sign_in_relay` in instance.json, the page is [sign-in-relay.html](sign-in-relay.html) with [its script](sign-in-relay.js), both at the
+website's root), which passes the answer on to the HQ address carried in the state, only inside a private network. Bluesky
+always goes direct (`packages/social/src/bluesky.ts`): the founder connects the company's account in HQ with its name and an
+app password, the shell makes links and hashtags clickable and chooses the post's key itself, so a post whose answer got lost
+is looked up instead of sent twice. Every quarter of an hour the shell reads the comments
+and numbers of the newest posts on the accounts it is connected to directly (`server/src/agents/company/comments.ts`, also under posts
+written by hand): a new comment wakes whoever writes the posts, else the CEO, who answers in `comment_replies`; the answer goes
+online under the freedom for posts, after the same check as a mail to a stranger. At Meta this needs a sign-in with the rights for it. Project pages under `https://<project>.<domain>`, HQ behind a Cloudflare tunnel or in the founder's Tailscale
+network (`hq_access: "tailscale"`: Tailscale says who asks, so the founder's devices need no link or password; HTTPS with Tailscale's
+certificate, plain HTTP inside the tailnet where the service gets none, as on a Linux server without root; with `hq_lan: true` also in the local
+network, with the password),
 Codex connections (for example Stripe or Outlook) under oversight.
 
-Sales the shell reads itself from Stripe with a restricted read-only key (`avs-stripe-read`, or another keychain entry
+The browser with the sign-ins (`signed_in_browser`) the founder opens in HQ (`server/src/hq/browser.ts`): HQ talks to
+Chromium over pipes, never a port, shows its page as a picture and passes on taps and text. An agent's `human_help` with
+`browser` waits there without a deadline where Temano is missing. Passwords and passkeys for it lie in the one vault entry
+`browser-logins` (`logins.ts`); a password goes only into the field the founder tapped, on the site it was saved for. On
+Linux the browser starts through `tools/company-browser.sh` (`packages/tools/src/chromium.ts`), for the agents too: one
+user of the profile at a time, in a bubblewrap cage without the user folder and the vault.
+
+Sales the shell reads itself from Stripe with a restricted read-only key (`avs-stripe-read`, or another vault entry
 named in `stripe_sales_key` in `config/instance.json`; `server/src/agents/company/stripe-sales.ts`), and only reads with it: every ten minutes the paid checkouts, payment links included. A new sale
 wakes the CEO and tells the founder, the paying customers count from it, and the channel line shows the sales.
 
@@ -167,6 +205,9 @@ itself, uploads the files, publishes it and updates it whenever `sale.json` or a
 merchant of record, so it takes the payment, handles sales tax and VAT everywhere and delivers. Agents never see
 the token and need no sign-in. Every few minutes the shell reads the Gumroad sales like Stripe's (refunds, chargebacks
 and free downloads are not revenue); every number counts both.
+
+App Store sales the shell reads itself from Apple's daily report (`server/src/agents/company/app-store.ts`) with a team key
+for sales and reports (`avs-app-store-connect`), only for the app named when it was connected; every number counts them too.
 
 Every block of the CEO and the units, and the board's situation, starts with the scoreboard
 (`server/src/agents/company/scoreboard.ts`): revenue since the company started, days without a sale, sales, replies
@@ -192,7 +233,7 @@ company knowledge looks at every product page like a prospect and compares it wi
 The Google Workspace admin data (users, licenses, storage, Vault holds) the shell reads itself, read only, through a
 service account with domain-wide delegation (`server/src/agents/company/google-admin.ts`) and shows it in the block of
 units the CEO gave the access "Google admin (read)", read again every six hours. Set up: the service account's JSON key
-in the keychain as `avs-google-admin`, the admin it acts for as `google_admin.subject` in `config/instance.json`,
+in the vault as `avs-google-admin`, the admin it acts for as `google_admin.subject` in `config/instance.json`,
 `distributable.google_admin: true` in `config/ceo.json`, and in the admin console the client id of the service account
 with the scopes in `SCOPES`. A scope left out only empties its part. Prices and invoices are not in Google's API.
 
@@ -239,11 +280,17 @@ tab cannot (connect screen, unreachable Mac, links to other sites in Safari). Se
 the earlier Python shell to today's names.
 
 A second company on the same Mac is a second installation (its own root and `AVS_HOME`) that runs from the same code.
-In its `config/instance.json` it names its own `service_prefix` (launchd labels), `keychain_prefix` (keychain entries:
+In its `config/instance.json` it names its own `service_prefix` (launchd labels), `keychain_prefix` (vault entries:
 its own bot, mail keys and HQ sign-in), `ports` (`hq`, `hq_tailnet`, `project_pages`, `project_servers_from`;
 defaults 8790, 8790, 8793, 8800), `backup_branch` and, behind Cloudflare, `hq_tunnel.config`. `tpng start` finds the
 other installations through their launchd files and sets these itself where the defaults are taken (`cli/src/neighbours.ts`).
 `tpng services --install` never replaces a launchd file that runs another company.
+
+Updates (`server/src/update.ts`) exist only where the installer looks after the code: `~/.tpng` holds `code`, `node` (Node
+with Codex) and, after an update, `previous`. The watch looks for a new version once a night; `tpng update` builds it in
+`next` with the new version's own `install.sh`, lets it read the company, changes the two folders' places, restarts HQ
+and puts the old one back when HQ does not answer. The company's service restarts between blocks, and a second company on
+the same code is restarted by its own watch (`state/code.json` says which version it runs).
 
 A company can report on another one on the same Mac: `observes.home` in its `config/instance.json` names the other's
 `AVS_HOME`. Before each block (at most hourly) the shell reads that installation's records, read only, and writes one
@@ -252,12 +299,13 @@ founder's decisions by title and the shell's commits of the day, without mail ad
 handles, phone numbers, keys, local paths, its founder's name and accounts, the names of those it wrote to and what it reported of each contact with a person. Its agents never get the other's
 folders, and nothing goes back.
 
-Off a Mac (a Linux server, a container) the same code runs without launchd and keychain. `tpng serve` keeps the
+Off a Mac (a Linux server, a container) the same code runs without launchd. `tpng serve` keeps the
 services under one foreground process (`cli/src/supervisor.ts`): kept-alive ones restart after their throttle, the watch
 runs on its interval, the backup at its time of day, each writes its own log, and `state/supervisor.json` tells the watch
-and HQ what runs (`serviceControl` in `packages/core/src/services.ts`; on a Mac it asks launchd). Secrets are
-then one file per entry, mode 0600, in `secrets/` under the installation root (`TPNG_SECRETS=files`, folder
-`TPNG_SECRETS_DIR`); `tpng key <name>` stores one typed hidden or piped in, and every agent's sandbox denies that folder.
+and HQ what runs (`serviceControl` in `packages/core/src/services.ts`; on a Mac it asks launchd). Secrets are in
+the vault as everywhere (`TPNG_SECRETS=vault`, folder `TPNG_SECRETS_DIR`); a server passes the master key in as
+`TPNG_MASTER_KEY` so it never lies in the same volume; `tpng key <name>` stores one typed hidden or piped in, and every
+agent's sandbox denies the vault and the master key's folder.
 The `Dockerfile` builds that version: the installation in the volume `/data`, HQ on port 8790
 (`TPNG_HQ_HOST=0.0.0.0` inside the container, so the port mapping decides who reaches it), `tpng serve` as its command
 and waiting until `tpng start` made a company. Codex limits each agent to its folders with bubblewrap, which needs user
@@ -266,4 +314,9 @@ and `container/compose.yaml` starts the container so it may create them: no capa
 seccomp rule `container/seccomp.json` (everything but kernel modules, ptrace, keyrings, reboot and the like) and no
 Docker AppArmor profile, which would forbid the sandbox's mounts. Inside, an agent writes only in its folders, cannot
 list or read `secrets/`, and cannot reach the shell's processes through `/proc`. Without the namespaces every block
-fails at its start, and nothing runs unsandboxed. Project servers are still macOS only (`sandbox-exec`).
+fails at its start, and nothing runs unsandboxed. Project servers run in bubblewrap there too
+(`linuxSandbox` in `packages/hosting/src/project-servers.ts`): the system read only, the user folder, the installation
+and the vault hidden, their project read only and their data folder writable, their own process namespace; unlike on a
+Mac they can still reach services on the machine. Where neither sandbox exists, a project server does not start.
+The image also brings sqlite3 (daily copy of project data), lsof, python3, curl and ripgrep; it has no gitleaks
+(not in Debian), so a backup to GitHub stops there instead of pushing unchecked.

@@ -591,20 +591,29 @@ define({ name: "doctor", group: "Info", usage: "doctor", help: "checks tools, fo
   return missing || !ok ? 1 : 0;
 } });
 
-/** Opens HQ in this Mac's browser, signed in; "zentrale" is its earlier name. */
-function openHq(ctx: { print: (line: string) => void }): number {
+/**
+ * Where the sign-in link of tpng hq points: the address HQ listens on when TPNG_HQ_HOST names one (a server in the
+ * founder's Tailscale network), otherwise this machine.
+ */
+export function hqSignInBase(host = process.env.TPNG_HQ_HOST ?? ""): string {
+  const own = host && !["0.0.0.0", "::", "[::]"].includes(host) ? host : "127.0.0.1";
+  return `http://${own.includes(":") && !own.startsWith("[") ? `[${own}]` : own}:${hqSettings.port}`;
+}
+
+/** Opens HQ in this Mac's browser, signed in; off a Mac it prints the link for the founder's devices. "zentrale" is its earlier name. */
+export function openHq(ctx: { print: (line: string) => void }, mac = process.platform === "darwin"): number {
   if (hqAccess() === "tailscale") {
     ctx.print(hqLinkText());
     return 0;
   }
   // the sign-in link of this installation, only to the browser of this Mac; it is never printed unless it cannot open
-  const url = `http://127.0.0.1:${hqSettings.port}/signin?t=${encodeURIComponent(hqKey.key())}`;
-  if (spawnSync("open", [url]).status === 0) ctx.print("HQ opens in your browser, signed in on this Mac.");
-  else ctx.print(`Open this link in a browser on this Mac (it signs you in; don't pass it on):\n${url}`);
+  const url = `${hqSignInBase()}/signin?t=${encodeURIComponent(hqKey.key())}`;
+  if (mac && spawnSync("open", [url]).status === 0) ctx.print("HQ opens in your browser, signed in on this Mac.");
+  else ctx.print(`Open this link in your browser (it signs that device in; don't pass it on):\n${url}`);
   return 0;
 }
 
-define({ name: "hq", group: "Info", usage: "hq", help: "opens HQ in this Mac's browser, signed in", run: (_a, ctx) => openHq(ctx) });
+define({ name: "hq", group: "Info", usage: "hq", help: "opens HQ in this Mac's browser, signed in; on a server it prints the sign-in link", run: (_a, ctx) => openHq(ctx) });
 define({ name: "zentrale", group: "Info", usage: "zentrale", help: "the same as hq", run: (_a, ctx) => openHq(ctx) });
 
 define({ name: "version", group: "Info", usage: "version", help: "the version of tpng", run(_a, ctx) {

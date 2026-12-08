@@ -12,6 +12,7 @@ import { planState, planText } from "../buildplan.js";
 import { ceoMeansText } from "../ceo/means.js";
 import { ceoFiles, companyTools, config, selfService, tools, type CeoConfig } from "../ceo/settings.js";
 import { fields, fill, frameBlockPrompt, frameFirstPrompt, publicLanguage } from "../frame.js";
+import { accountLines, commentLines } from "../company/comments.js";
 import { numbersLines } from "../company/social.js";
 import { dueEntries, metrics, numbersText, pipeline } from "../sales.js";
 import { accesses, browserProfile, hasGoogleAdmin, mailboxText, withAccesses } from "./accesses.js";
@@ -59,10 +60,10 @@ Every block ends with your answer in the JSON schema:
 - messages: to ceo or a unit ({name_list}). Short, pointing to a file or a link instead of long copies. wake: true only if the recipient must act now.
 - results: what is finished (what), with evidence (link, commit, mail id, test output). Otherwise empty. Only this counts as a result.
 - outside_actions: what you did yourself in this block that reaches the outside and reaches strangers (what, where as a link, evidence such as a screenshot, confirmation or campaign id), for example a message from the company account, a post in a community, an offer on a marketplace, a running ad, an entry. whom: "person" if a specific human reads it (reply to a request, message to someone who asked); "public" if it stands where buyers read or search (community post, marketplace offer, ad); "answer" if a human replied to us or asked us; "entry" for directory entries, sign-ups and forms. Reached humans and replies are counted, not entries. euro: what it costs or commits from the budget (ad budget, fee, subscription, credits) in euros, otherwise null; from this {founder} sees the budget used. Mails, posts and the website through their fields are counted by the shell itself. Otherwise empty. Only true things: the board checks this.
-- goal: state of your order. state "open" (you keep working, the shell starts the next block right away), "done" (every point of "Done when" has evidence; proof names it), "blocked" (only someone else can remove the obstacle; proof names it; if it is a colleague you sent a request for this order, the order stays open and their answer wakes you, otherwise the CEO is woken) or "none" (you have no order). proof otherwise empty.
+- goal: state of your order. state "open" (you keep working, the shell starts the next block right away), "later" (what is left cannot be done before a certain time; next_wake_up_hours says in how many hours, at most 24, then again; the order stays open and the shell wakes you then), "done" (every point of "Done when" has evidence; proof names it), "blocked" (only someone else can remove the obstacle; proof names it; if it is a colleague you sent a request for this order, the order stays open and their answer wakes you, otherwise the CEO is woken) or "none" (you have no order). proof otherwise empty.
 - daily_report: only if the trigger asks for it, otherwise null.
-- pipeline, mails, website, posts, ideas, bookings: only if your role file gives you this field, otherwise empty or null.
-- next_wake_up_hours: applies only to units with a regular wake-up call; otherwise irrelevant.
+- pipeline, mails, website, posts, comment_replies, ideas, bookings: only if your role file gives you this field, otherwise empty or null.
+- next_wake_up_hours: applies to units with a regular wake-up call and to goal "later"; otherwise irrelevant.
 Two blocks in a row with "continue" without a result, message, commit or action reaching the outside end the loop until the next event.
 `;
 
@@ -170,8 +171,10 @@ export function companyLines(v: Unit): string[] {
   const requests = requestLines(v.name);
   if (requests.length) lines.push("", "## Open requests (answer those to you in the field answers; close one without a result in close_requests)", ...requests);
   lines.push(...founderTaskLines(v.name));
+  if (fields(v).includes("posts")) lines.push(...accountLines());
   const measured = fields(v).includes("posts") ? numbersLines() : [];
   if (measured.length) lines.push("", "## What Postiz measured on the company accounts (last seven days)", ...measured.map((l) => "- " + l));
+  lines.push(...commentLines(v.name));
   if (hasGoogleAdmin(v)) lines.push(...googleAdminText());
   lines.push(...observedLines());
   lines.push(...knowledgeNews(v.name, v.person ?? null));
@@ -259,6 +262,7 @@ export function blockPrompt(v: Unit, st: UnitState, kind: string, trigger: strin
         + "next block right away, even for hours. Don't shrink the goal to what fits in one block. "
         + '"done" only after a final check: go through "Done when" point by point and '
         + "name the evidence for each point in the field proof; then the CEO learns about it. "
+        + '"later" when all that is left has to wait for a certain time (next_wake_up_hours). '
         + '"blocked" only if the same obstacle keeps stopping you and only someone else can remove it; name it in proof.');
       if (v.outside_actions) lines.push(ONLY_OUTSIDE);
     }
@@ -271,7 +275,8 @@ export function blockPrompt(v: Unit, st: UnitState, kind: string, trigger: strin
     // no new mandatory report follows an answer, against ping-pong
     lines.push("", EXCHANGE_HEAD, "You are in constant exchange with the CEO. In this block, send the CEO in the field messages "
       + "(to ceo) briefly what you did and learned, what works and what doesn't and which tasks for the team follow from it. "
-      + "The CEO answers and hands them out. If there is nothing new, say what blocks you.");
+      + "The CEO answers and hands them out. Report what blocks you once; repeat it only when it changed or after a day. "
+      + "If there is nothing new, send no message.");
   }
   lines.push("", "End the block with your answer in the schema.");
   return lines.join("\n");

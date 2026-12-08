@@ -1,6 +1,6 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { folder, paths } from "@avs/core";
 import { allIdeas } from "../agents/ideas.js";
 
@@ -30,4 +30,42 @@ export function projectFolders(): string[] {
     return [];
   }
   return names.map((n) => join(base, n)).filter((f) => allowedFolder(f) && !taken.has(f)).sort();
+}
+
+export interface FolderList {
+  path: string;
+  /** The folder above, or null at the home folder. */
+  parent: string | null;
+  /** May this folder itself become a project? */
+  allowed: boolean;
+  folders: { name: string; path: string; allowed: boolean }[];
+}
+
+/**
+ * The folders in a folder of the company's computer, for the form's folder browser: HQ is often opened on another
+ * device, whose own file picker cannot see this computer. Only inside the founder's home folder (links resolved),
+ * without hidden folders; a folder that cannot become a project is shown but not offered.
+ */
+export function browseFolders(asked?: string | null): FolderList | null {
+  const home = intake.home();
+  let at: string;
+  try {
+    // checked with links resolved, named as the home folder is named
+    const realHome = realpathSync(home);
+    const real = realpathSync(asked?.trim() || home);
+    if (!inside(real, realHome)) return null;
+    at = join(home, relative(realHome, real));
+  } catch {
+    return null;
+  }
+  const taken = new Set(Object.values(allIdeas()).filter((i) => i.status !== "dropped").map((i) => i.project));
+  const ok = (f: string) => allowedFolder(f) && !taken.has(f);
+  let names: string[];
+  try {
+    names = readdirSync(at, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name);
+  } catch {
+    return null;
+  }
+  return { path: at, parent: at === home ? null : dirname(at), allowed: ok(at),
+    folders: names.sort((a, b) => a.localeCompare(b)).map((n) => ({ name: n, path: join(at, n), allowed: ok(join(at, n)) })) };
 }

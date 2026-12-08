@@ -83,7 +83,10 @@ function lastBlockStart(): string | null {
     if (!statSync(dir).isDirectory() || who === "probes" || who === "maintenance" || who === "board") continue;
     for (const block of readdirSync(dir)) {
       const p = join(dir, block);
-      if (statSync(p).isDirectory()) newest = Math.max(newest, statSync(p).birthtimeMs || statSync(p).mtimeMs);
+      const st = statSync(p);
+      // a block's folder is made at its start; the earlier of creation and last change is that start on every system
+      // (Linux keeps the real creation time, macOS moves it back with the change time)
+      if (st.isDirectory()) newest = Math.max(newest, Math.min(st.birthtimeMs || st.mtimeMs, st.mtimeMs));
     }
   }
   return newest ? isoLocal(new Date(newest)) : null;

@@ -14,20 +14,25 @@ const PHASES = ["Idea", "Building", "Review", "Live", "Selling"];
 function phaseOf(p: ProjectView): number {
   if (p.phase === "selling") return 4;
   if (p.stories > 0 && p.done >= p.stories) return p.accepted ? 3 : 2;
+  // a product the CEO builds itself is built once every step of its plan is done
+  if (!p.stories && p.ceo_plan?.total && p.ceo_plan.done >= p.ceo_plan.total) return 2;
   return 1;
 }
 
 function Project({ p }: { p: ProjectView }) {
   const { openFile, showText } = useUi();
   const at = phaseOf(p);
-  const part = p.stories ? Math.round((100 * p.done) / p.stories) : 0;
+  // without a build plan the CEO builds itself, along its own plan
+  const cp = p.stories ? null : p.ceo_plan?.total ? p.ceo_plan : null;
+  const part = p.stories ? Math.round((100 * p.done) / p.stories) : cp ? Math.round((100 * cp.done) / cp.total) : 0;
   return (
     <article className="card project">
       <div className="projhead">
         <span className="projicon"><Icon d={ICONS.work} /></span>
         <div className="projname">
           <h2>{p.name}</h2>
-          <span className="lbl">{p.phase === "selling" ? t("selling since {date}", { date: p.for_sale ?? "" }) : t("building") + ": " + t(p.step)}</span>
+          <span className="lbl">{p.phase === "selling" ? t("selling since {date}", { date: p.for_sale ?? "" })
+            : t("building") + ": " + (cp ? t("{done} of {total} steps of the CEO's plan done", { done: cp.done, total: cp.total }) : t(p.step))}</span>
         </div>
         <div className="projlinks">
           {p.plan && <button className="pillbtn" onClick={() => openFile(p.plan!)}>{t("Build plan")}</button>}
@@ -37,7 +42,7 @@ function Project({ p }: { p: ProjectView }) {
       <ol className="phases" aria-label={t("Phase")}>
         {PHASES.map((ph, i) => (
           <li key={ph} className={i < at ? "ph-done" : i === at ? "ph-now" : ""} aria-current={i === at ? "step" : undefined}>
-            <i style={i === at && p.phase === "building" && p.stories ? { background: `linear-gradient(90deg,var(--ink) ${part}%,var(--fill) ${part}%)` } : undefined} />
+            <i style={i === at && p.phase === "building" && (p.stories || cp) ? { background: `linear-gradient(90deg,var(--ink) ${part}%,var(--fill) ${part}%)` } : undefined} />
             {t(ph)}
           </li>
         ))}
@@ -45,6 +50,7 @@ function Project({ p }: { p: ProjectView }) {
       {p.phase === "building" ? (
         <div className="projfacts">
           {p.stories > 0 && <div className="pf2"><b>{p.done}<small>/{p.stories}</small></b><span className="lbl">{t("stories done")}</span></div>}
+          {cp && <div className="pf2"><b>{cp.done}<small>/{cp.total}</small></b><span className="lbl">{t("steps of the CEO's plan done")}</span></div>}
           {p.milestones > 0 && <div className="pf2"><b>{p.reviewed}<small>/{p.milestones}</small></b><span className="lbl">{t("milestones reviewed")}</span></div>}
           {p.ceo_plan?.up_now && <div className="pf2 wide"><span className="lbl">{t("Next in the CEO's plan")}</span><span>{p.ceo_plan.up_now}</span></div>}
         </div>
@@ -119,14 +125,15 @@ function Channels() {
 export function Work() {
   const { situation: L, sheet, setSheet } = useUi();
   const selling = L.projects.filter((p) => p.phase === "selling").length;
-  const ideas = (L.ideas ?? []).filter((i) => i.status !== "dropped");
+  // proposals still to decide or waiting for engineering; a started one is a project above
+  const ideas = (L.ideas ?? []).filter((i) => ["new", "waiting"].includes(i.status));
   const waiting = ideas.filter((i) => i.status === "new").length;
   return (
     <>
       <header className="pagehead">
         <div>
           <p className="eyebrow">{[t("{n} building", { n: L.projects.length - selling }), t("{n} selling", { n: selling }),
-            waiting === 1 ? t("1 idea waits for you") : waiting ? t("{n} ideas wait for you", { n: waiting }) : ""].filter(Boolean).join(" · ")}</p>
+            waiting === 1 ? t("1 proposal waits for you") : waiting ? t("{n} proposals wait for you", { n: waiting }) : ""].filter(Boolean).join(" · ")}</p>
           <h1 className="h1">{t("Work")}</h1>
         </div>
         {!(sheet && sheet.kind === "project") && (
@@ -137,11 +144,13 @@ export function Work() {
       </header>
       <ProjectSheet />
       {L.projects.length ? L.projects.map((p) => <Project key={p.folder} p={p} />)
-        : <Empty>{t("No project yet. The team brings ideas, or you add one.")}</Empty>}
-      <section className="sect">
-        <div className="sh"><h2 className="h2">{t("Ideas")}</h2><span className="lbl">{t("the team brings them, you decide")}</span></div>
-        {ideas.length ? <div className="ideagrid">{ideas.map((i) => <IdeaCard key={i.id} i={i} />)}</div> : <Empty>{t("No idea yet")}</Empty>}
-      </section>
+        : <Empty>{t("No project yet. The CEO proposes one, or you add one.")}</Empty>}
+      {ideas.length > 0 && (
+        <section className="sect">
+          <div className="sh"><h2 className="h2">{t("Proposals")}</h2><span className="lbl">{t("new projects from the CEO or you; you decide")}</span></div>
+          <div className="ideagrid">{ideas.map((i) => <IdeaCard key={i.id} i={i} />)}</div>
+        </section>
+      )}
       <Tracks />
       <Channels />
     </>

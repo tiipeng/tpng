@@ -207,12 +207,15 @@ export function KnowledgeArea({ sel }: { sel: Person | undefined }) {
 }
 
 const PLATFORMS: [string, string][] = [["threads", "Threads"], ["facebook", "Facebook"], ["instagram", "Instagram"], ["tiktok", "TikTok"],
-  ["youtube", "YouTube"]];
+  ["youtube", "YouTube"], ["bluesky", "Bluesky"]];
 
 /** The platform's mark, drawn in white on its colour. */
 function PlatformIcon({ platform }: { platform: string }) {
   if (platform === "facebook") {
     return <svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H7.8v3h2.6V21z" /></svg>;
+  }
+  if (platform === "bluesky") {
+    return <svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M5.202 2.857C7.954 4.922 10.913 9.11 12 11.358c1.087-2.247 4.046-6.436 6.798-8.501C20.783 1.366 24 .213 24 3.883c0 .732-.42 6.156-.667 7.037-.856 3.061-3.978 3.842-6.755 3.37 4.854.826 6.089 3.562 3.422 6.299-5.065 5.196-7.28-1.304-7.847-2.97-.104-.305-.152-.448-.153-.327 0-.121-.05.022-.153.327-.568 1.666-2.782 8.166-7.847 2.97-2.667-2.737-1.432-5.473 3.422-6.3-2.777.473-5.899-.308-6.755-3.369C.42 10.04 0 4.615 0 3.883c0-3.67 3.217-2.517 5.202-1.026" /></svg>;
   }
   if (platform === "tiktok" || platform === "youtube") {
     return <svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M9 7.5v9l7.5-4.5z" /></svg>;
@@ -225,6 +228,31 @@ function PlatformIcon({ platform }: { platform: string }) {
       <path d="M16.5 11.2c-.4-2.6-2.1-3.9-4.4-3.9-2.6 0-4.3 1.9-4.3 4.7s1.8 4.8 4.4 4.8c2 0 3.6-1.2 3.6-3 0-1.6-1.3-2.6-3.2-2.6-1.5 0-2.6.8-2.6 2 0 1 .9 1.7 2 1.7 2.6 0 3.6-2.6 3.3-5.6" />
       <path d="M19.5 7.5C18 4.6 15.4 3 12 3 6.8 3 3.5 6.6 3.5 12S6.8 21 12 21c3.6 0 6.3-1.8 7.6-5" />
     </svg>
+  );
+}
+
+const COUNTED: [string, string][] = [["views", "Views"], ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"]];
+const COMMENT_STATE: Record<string, string> = { open: "Not answered yet", waiting: "The answer waits for you", answered: "Answered", left: "Left without an answer" };
+
+/** What people wrote under the posts and what the team answered. */
+function Comments({ platform }: { platform: string }) {
+  const shown = (useUi().situation.comments ?? []).filter((c) => platform === "all" || c.platform === platform);
+  if (!shown.length) return null;
+  return (
+    <section className="pitem" aria-label={t("Comments")}>
+      <b>{t("Comments")}</b>
+      {shown.map((c) => (
+        <div className="entry" key={c.nr}>
+          <span className={"plat sm " + c.platform}><PlatformIcon platform={c.platform} /></span>
+          <div className="etext">
+            <div className="ehead">{c.author} · {c.t} · {t(COMMENT_STATE[c.status])}</div>
+            {c.text}
+            {c.answer && <div className="lbl">{t("Answer: {text}", { text: c.answer })}</div>}
+            {c.link && <div><a href={c.link} target="_blank" rel="noopener noreferrer">{t("Open on {platform}", { platform: PLATFORMS.find(([id]) => id === c.platform)?.[1] ?? c.platform }) + " ↗"}</a></div>}
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -246,6 +274,7 @@ export function PublishedArea() {
           </button>
         ))}
       </div>
+      <Comments platform={platform} />
       {shown.length ? (
         <div className="pgrid">
           {shown.map((p) => {
@@ -259,6 +288,7 @@ export function PublishedArea() {
                 </div>
                 {p.image && <img src={p.image} alt={t("Image of the post")} loading="lazy" />}
                 <p className="ptext">{p.text}</p>
+                {p.numbers && <p className="lbl">{COUNTED.filter(([k]) => k in p.numbers!).map(([k, label]) => `${t(label)} ${p.numbers![k]}`).join(" · ")}</p>}
                 <div className="pfoot">
                   {author && <><Avatar p={author} small /><span>{t("by {name}", { name: author.name })}</span></>}
                   {p.link && <a href={p.link} target="_blank" rel="noopener noreferrer">{t("Open on {platform}", { platform: name(p.platform) }) + " ↗"}</a>}
