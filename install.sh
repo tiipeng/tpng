@@ -53,7 +53,7 @@ if [ "$("$NODE/bin/node" -v 2>/dev/null || true)" != "v$NODE_VERSION" ]; then
   rm -rf "$NODE.old"
 fi
 PATH="$NODE/bin:$PATH"
-export PATH
+export PATH npm_config_update_notifier=false # no advice about npm in between
 if [ "$("$NODE/bin/codex" --version 2>/dev/null || true)" != "codex-cli $CODEX_VERSION" ]; then
   say "Getting Codex, which the team works with …"
   npm install -g --prefix "$NODE" --no-audit --no-fund --loglevel=error "@openai/codex@$CODEX_VERSION" >/dev/null \

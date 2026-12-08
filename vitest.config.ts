@@ -12,7 +12,9 @@ export default defineConfig({
     // always the invented example company, never the installation of whoever runs the tests
     env: { AVS_HOME: "", AVS_FOUNDER: "",
       // the vault only, with a key of the tests: never this machine's keychain or master key
-      TPNG_SECRETS: "vault", TPNG_MASTER_KEY: createHash("sha256").update("the tests").digest("base64") },
+      TPNG_SECRETS: "vault", TPNG_MASTER_KEY: createHash("sha256").update("the tests").digest("base64"),
+      // git tidies up in the background after a commit, and its lock file came and went while a test compared folders
+      GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "maintenance.auto", GIT_CONFIG_VALUE_0: "false" },
     testTimeout: 30000,
     hookTimeout: 30000,
   },
