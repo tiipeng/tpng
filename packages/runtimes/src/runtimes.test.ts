@@ -39,15 +39,18 @@ describe("runtime command", () => {
     expect(s.sandbox.filesystem.denyRead).toContain(join(homedir(), ".ssh"));
   });
 
-  it("login comes from the keychain only for the chosen way", () => {
+  it("Claude Code works only with an API key, never with a plan's token; Codex with the chosen way", () => {
     const c = { runtimes: { claude: { home: "agent/claude", login: "subscription" as const }, codex: { login: "api" as const } } };
     const values: Record<string, string> = { "claude-token": "tok", "openai-api": "sk", "anthropic-api": "ak" };
     vi.spyOn(credentials, "get").mockImplementation((name) => values[name] ?? null);
     const e = RUNTIMES.claude.env(c);
-    expect(e.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok");
-    expect(e).not.toHaveProperty("ANTHROPIC_API_KEY");
+    expect(e.ANTHROPIC_API_KEY).toBe("ak");
+    expect(e).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
     expect(e.CLAUDE_CONFIG_DIR.endsWith("agent/claude")).toBe(true);
     expect(RUNTIMES.codex.env(c)).toEqual({ CODEX_API_KEY: "sk" });
+    expect(RUNTIMES.claude.ready(c)).toEqual([true, "API key"]);
+    delete values["anthropic-api"];
+    expect(RUNTIMES.claude.ready(c)[0]).toBe(false);
   });
 
   it("with the token of the Playwright Extension the browser is the founder's own Chrome", () => {

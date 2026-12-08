@@ -610,7 +610,7 @@ export const de: Record<string, string> = {
   "Set up my company": "Meine Firma einrichten",
   "Skip": "Überspringen",
   "Start my company": "Meine Firma starten",
-  "The one you already pay for.": "Das, für das du schon bezahlst.",
+  "ChatGPT runs on the plan you already pay for. Claude needs an API key, billed by use.": "ChatGPT läuft mit dem Abo, das du schon bezahlst. Claude braucht einen API-Schlüssel und kostet nach Verbrauch.",
   "The team writes to you in": "Das Team schreibt dir auf",
   "This decides what the team measures first.": "Davon hängt ab, was das Team zuerst misst.",
   "This decides who is on your team.": "Davon hängt ab, wer in deinem Team ist.",

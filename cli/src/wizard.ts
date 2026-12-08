@@ -65,7 +65,7 @@ function signInState() {
   const ready = RUNTIMES[runtime].ready(c)[0];
   // the CEO starts writing its welcome as soon as it can: while the founder is still on the last screens
   if (ready) startWelcome();
-  // Claude Code signs in with its own window and a token: the page points to the terminal for it
+  // Claude Code needs an API key, typed hidden: the page points to the terminal for it
   return { runtime, title: RUNTIMES[runtime].title, ready, busy: Boolean(run.login) && !ready, url: run.url, error: run.error,
     terminal: runtime !== "codex" };
 }

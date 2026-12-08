@@ -13,7 +13,7 @@ import { fill } from "../agents/frame.js";
 import { outsideModel } from "./outside-view.js";
 
 /**
- * Board: once a day another model (Claude, through the founder's subscription) looks at the whole company from above,
+ * Board: once a day another model (Claude with an API key, else the team's own AI) looks at the whole company from above,
  * assesses it and tells the founder and the CEO why it is not working and what it would change. It decides nothing and
  * changes nothing: it gets the situation of the last 24 hours, may read the company's folders and search the internet.
  * Besides the CEO it is the only one that writes to the founder. On an occasion (a product is done, before it goes to

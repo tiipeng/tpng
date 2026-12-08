@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { log } from "@avs/core";
+import { credentials, log } from "@avs/core";
 import { agentSetup, DEFAULT_RUNTIME, interrupt, mask, RUNTIMES, startAgent, which, type AgentConfig } from "@avs/runtimes";
 import { agentEnv } from "../agents/ceo/means.js";
 import { config } from "../agents/ceo/settings.js";
@@ -11,8 +11,8 @@ import { config } from "../agents/ceo/settings.js";
  * Outside view: another model without company knowledge looks at us and at the competition like a prospect. It says
  * what it saw and asks uncomfortable questions; it gives no solutions, the CEO should find them itself. The model gets
  * only the public address and only tools for reading on the internet. The board uses the same way with more tools.
- * Claude answers where it can; where it cannot (not installed, not signed in, its limit reached), the team's own AI
- * answers instead, in an empty folder with the given folders only to read.
+ * Claude answers where it can, with the company's API key and never with the founder's own Claude plan; where it cannot
+ * (not installed, no key), the team's own AI answers instead, in an empty folder with the given folders only to read.
  */
 
 export const MODEL_NAME = "claude-opus-5-5";
@@ -58,7 +58,8 @@ export const outsideModel = {
     const path = `${agentSetup.path}:${join(homedir(), ".local", "bin")}`;
     const claude = which("claude", path);
     if (claude === "claude") return { why: "is not installed" };
-    const env: Record<string, string> = { PATH: path };
+    if (!credentials.get("anthropic-api")) return { why: "has no API key" };
+    const env: Record<string, string> = { PATH: path, ...RUNTIMES.claude.env(config()) };
     for (const k of agentSetup.envKeys) if (process.env[k] !== undefined) env[k] = process.env[k] as string;
     const empty = mkdtempSync(join(tmpdir(), "avs-outside-view-")); // an empty folder: no company knowledge
     try {

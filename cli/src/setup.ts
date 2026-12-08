@@ -15,8 +15,7 @@ import { checkRuntimes, HOMES, roles, saveRuntime, setField } from "./runtimes.j
  * elsewhere they are typed hidden and go into the installation's secrets folder. They are never printed.
  */
 
-const KEYS: Record<string, string> = { "codex/api": "openai-api", "claude/api": "anthropic-api", "claude/subscription": "claude-token",
-  "gemini/api": "gemini-api" };
+const KEYS: Record<string, string> = { "codex/api": "openai-api", "claude/api": "anthropic-api", "gemini/api": "gemini-api" };
 
 /** Stores a secret under the installation's entry for name, typed hidden; on a Mac macOS asks for it, so the value never
  * passes through this command. */
@@ -40,27 +39,23 @@ async function setupRuntime(name: RuntimeName, p: Prompter, main: boolean): Prom
   // the AI plan chosen in tpng start is set up without asking; others only when wanted
   if (!main && !(await p.confirm(`Also use ${rt.title} for agents?`, false))) return false;
   console.log(`\n${rt.title}`);
-  // Google ended the sign-in with personal plans in Gemini CLI
-  if (name === "gemini") console.log("  Gemini CLI needs an API key from Google, billed by use; a Google AI plan does not work with it.");
-  const way = name === "gemini" ? "api" : await p.select("How do you sign in?", [
+  // Google ended the sign-in with personal plans in Gemini CLI; Anthropic does not let other products use a Claude plan's sign-in
+  if (name !== "codex") console.log(`  ${rt.title} needs an API key from ${name === "claude" ? "Anthropic (console.anthropic.com)" : "Google"}, billed by use; a personal plan does not work here.`);
+  const way = name !== "codex" ? "api" : await p.select("How do you sign in?", [
     { value: "subscription", label: "With my subscription", hint: "recommended" }, { value: "api", label: "With an API key" }], "subscription");
   const home = resolvePath(HOMES[name]);
   mkdirSync(home, { recursive: true });
-  const env = { ...process.env, ...(name === "codex" ? { CODEX_HOME: home } : name === "claude" ? { CLAUDE_CONFIG_DIR: home } : {}) };
   // only whether a login exists, never its content
-  const already = name === "codex" ? existsSync(join(home, "auth.json")) : Boolean(credentials.get("claude-token"));
+  const already = existsSync(join(home, "auth.json"));
   let ok = true;
   if (way === "subscription" && already && !(await p.confirm(`${rt.title} is already signed in for the agents. Sign in again?`, false))) {
     // keep the login
   } else if (way === "api") {
     ok = await storeSecret(KEYS[`${name}/${way}`]);
-  } else if (name === "codex") {
+  } else {
     const device = await p.select("Where do you sign in?", [
       { value: "browser", label: "In a browser on this Mac" }, { value: "code", label: "With a code on another device", hint: "for a remote session" }], "browser");
-    ok = spawnSync(program, ["login", ...(device === "code" ? ["--device-auth"] : [])], { env, stdio: "inherit" }).status === 0;
-  } else {
-    console.log("  Claude Code now opens its login and prints a long-lived token for unattended agents.");
-    ok = spawnSync(program, ["setup-token"], { env, stdio: "inherit" }).status === 0 && (await storeSecret(KEYS[`${name}/${way}`]));
+    ok = spawnSync(program, ["login", ...(device === "code" ? ["--device-auth"] : [])], { env: { ...process.env, CODEX_HOME: home }, stdio: "inherit" }).status === 0;
   }
   if (!ok) {
     console.log(`  Sign-in did not finish; ${rt.title} stays as it was.`);

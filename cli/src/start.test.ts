@@ -116,7 +116,7 @@ describe("avs start", () => {
       budget: 100, preset: "balanced", activity: "active", rules: [], runtime: "codex" });
     expect(p.asked).toContain("What is the software, in a few words?");
     expect(p.asked.some((q) => q.includes("Which AI plan"))).toBe(false);
-    expect(lines.join("\n")).toContain("AI plan: ChatGPT (Codex), the one installed on this Mac.");
+    expect(lines.join("\n")).toContain("AI plan: ChatGPT (Codex).");
     expect(goalOf(a)).toBe("Build and sell a product for the people who need it.");
   });
 
@@ -125,7 +125,7 @@ describe("avs start", () => {
     const a = { ...answers, template: "saas" as const, what: "An app to plan shifts", who: "small clinics" };
     startCompany(home, a, new Date(2031, 0, 1));
     expect(json(join(home, "config", "ceo.json")).runtimes).toEqual({ codex: { home: "agent/codex", login: "subscription" },
-      claude: { home: "agent/claude", login: "subscription" }, gemini: { home: "agent/gemini", login: "subscription" } });
+      claude: { home: "agent/claude", login: "api" }, gemini: { home: "agent/gemini", login: "api" } });
     expect(goalOf(a)).toBe("Build and sell an app to plan shifts for small clinics.");
   });
 

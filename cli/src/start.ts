@@ -108,16 +108,16 @@ export const PRESET_CHOICES = [
   { value: "careful", label: "Careful", hint: "mails, posts and the website wait for your yes; spends nothing; works calmly" },
   { value: "balanced", label: "Balanced", hint: "mails and posts itself; first contacts, the website and spending ask you" },
   { value: "free", label: "Free", hint: "does everything itself and works as much as it can" }] as const;
-/** The plans a new company can start with. Gemini CLI takes no personal Google plan any more, only an API key (tpng setup). */
-export const RUNTIME_LABELS = { codex: "ChatGPT (Codex)", claude: "Claude (Claude Code)" } as const;
+/** What a new company can start with. Claude Code and Gemini CLI work only with an API key; Gemini CLI is added in tpng setup. */
+export const RUNTIME_LABELS = { codex: "ChatGPT (Codex)", claude: "Claude (API key)" } as const;
 
 const LOCALES: Record<string, string> = { en: "English", de: "Deutsch", es: "Español", fr: "Français", it: "Italiano", pt: "Português", nl: "Nederlands" };
 
-/** What this Mac already says: the user's first name, their language and the AI tools that are installed. */
+/** What this Mac already says: the user's first name, their language and Codex and the other AI tools that are installed. */
 export function guessStart(): StartGuesses {
   const full = spawnSync("id", ["-F"], { encoding: "utf8" }).stdout?.trim() ?? "";
   const locale = (process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || "").slice(0, 2).toLowerCase();
-  const runtimes = (["codex", "claude"] as const).filter((n) => which(n) !== n);
+  const runtimes = (["codex", "claude"] as const).filter((n) => n === "codex" || which(n) !== n);
   const first = full.split(/\s+/)[0] ?? "";
   return { founder: first ? first[0].toUpperCase() + first.slice(1) : undefined, language: LOCALES[locale], runtimes };
 }
@@ -184,7 +184,7 @@ export async function askStart(p: Prompter, print: (line: string) => void, guess
     .filter(([v]) => installed.includes(v)).map(([value, label]) => ({ value, label }));
   const runtime = runtimeChoices.length === 1 ? runtimeChoices[0].value
     : await p.select("Which AI plan should the team use?", runtimeChoices, runtimeChoices[0].value);
-  if (runtimeChoices.length === 1) print(`AI plan: ${runtimeChoices[0].label}, the one installed on this Mac.`);
+  if (runtimeChoices.length === 1) print(`AI plan: ${runtimeChoices[0].label}.`);
   return { company, founder: founder || "Founder", template, what, who, goal, link, price, tried, stage, language, public_language, budget, activity, preset, rules, runtime };
 }
 
@@ -339,7 +339,7 @@ export function startCompany(home: string, a: StartAnswers, now: Date = new Date
     activity: a.activity, runtime: a.runtime, ...(a.preset ? { freedom: { ...PRESETS[a.preset].freedom } } : {}),
     ...(a.zentrale_language ? { zentrale_language: a.zentrale_language } : {}),
     // each runtime signs in inside the company (tpng setup); without a home Codex would use the founder's own ~/.codex
-    runtimes: Object.fromEntries(Object.entries(HOMES).map(([n, home]) => [n, { home, login: "subscription" }])),
+    runtimes: Object.fromEntries(Object.entries(HOMES).map(([n, home]) => [n, { home, login: n === "codex" ? "subscription" : "api" }])),
     work_folder: work, more_folders: [], test_keys: {},
     // none of the founder's own accounts until they connect one: all=true would hand over every connection of their Codex
     connections: { _note: "all=true: the same connections as in the founder's own Codex or Claude Code.", all: false, apps: {}, mcp: [], plugins: [] },

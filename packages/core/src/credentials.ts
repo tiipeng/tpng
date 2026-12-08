@@ -78,7 +78,6 @@ export const KNOWN: Record<string, string> = {
   hq: "sign-in key of HQ (HQ creates it itself)",
   "hq-push": "key for HQ's phone notifications (HQ creates it itself)",
   "cloudflare-zone": "Cloudflare token (read zone, read traffic numbers, purge cache)",
-  "claude-token": "Claude Code token for agents from the subscription (claude setup-token)",
   "anthropic-api": "Anthropic API key for Claude Code",
   "openai-api": "OpenAI API key for Codex",
   "gemini-api": "Gemini API key for Gemini CLI",

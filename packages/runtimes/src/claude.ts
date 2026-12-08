@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { credentials } from "@avs/core";
-import { runtimeHome, runtimeSettings } from "./agent-config.js";
+import { runtimeHome } from "./agent-config.js";
 import { agentHomes, closedPaths, companyTools, readEvents, which } from "./environment.js";
 import { claudeParse } from "./events.js";
 import { readFrom, scan, type OversightEvent, type Watcher } from "./oversight.js";
@@ -77,13 +77,9 @@ export const claude: Runtime = {
     const e: Record<string, string> = {};
     const home = runtimeHome(c, "claude");
     if (home) e.CLAUDE_CONFIG_DIR = home;
-    if (runtimeSettings(c, "claude").login === "api") {
-      const key = credentials.get("anthropic-api");
-      if (key) e.ANTHROPIC_API_KEY = key;
-    } else {
-      const token = credentials.get("claude-token");
-      if (token) e.CLAUDE_CODE_OAUTH_TOKEN = token;
-    }
+    // only with an API key: Anthropic does not let other products keep or use the sign-in of a Claude plan
+    const key = credentials.get("anthropic-api");
+    if (key) e.ANTHROPIC_API_KEY = key;
     return e;
   },
 
@@ -141,13 +137,8 @@ export const claude: Runtime = {
     return tier === "light" ? "sonnet" : "haiku";
   },
 
-  ready(c) {
-    if (runtimeSettings(c, "claude").login === "api") {
-      return credentials.get("anthropic-api") ? [true, "API key"] : [false, credentials.setupHint("anthropic-api")];
-    }
-    if (credentials.get("claude-token")) return [true, "Token"];
-    const hint = credentials.setupHint("claude-token");
-    return [false, "no token: claude setup-token, then " + hint.slice(hint.indexOf(": ") + 2)];
+  ready() {
+    return credentials.get("anthropic-api") ? [true, "API key"] : [false, credentials.setupHint("anthropic-api")];
   },
 };
 

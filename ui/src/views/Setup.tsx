@@ -365,7 +365,7 @@ export function Setup({ first }: { first: SetupState }) {
       case "never":
         return <>{ask(t("Anything the team must never do?"))}{field("never", t("for example: {x}", { x: t("no discounts") }))}</>;
       case "ai":
-        return <>{ask(t("Which AI plan should the team use?"), t("The one you already pay for."))}<Cards items={s.runtimes} value={a.runtime} pick={choose("runtime")} /></>;
+        return <>{ask(t("Which AI plan should the team use?"), t("ChatGPT runs on the plan you already pay for. Claude needs an API key, billed by use."))}<Cards items={s.runtimes} value={a.runtime} pick={choose("runtime")} /></>;
       case "review":
         return (
           <>
