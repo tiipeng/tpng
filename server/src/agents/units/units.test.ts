@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addDays, addHours, instance, isoLocal, localDate, paths, today, writeJson } from "@avs/core";
+import { addDays, addHours, gitLines, instance, isoLocal, localDate, paths, today, writeJson } from "@avs/core";
 import { mailFiles } from "@avs/mail";
 import { runCeoBlock, ceoDue } from "../ceo/block.js";
 import { config, save as saveCeo, state as ceoState } from "../ceo/settings.js";
@@ -9,15 +9,19 @@ import { serviceLog } from "../impact.js";
 import { createProject, plans, projects, takeOver } from "../plans.js";
 import { metrics, pipeline, updatePipeline, type NewEntry } from "../sales.js";
 import { answer, setUpCompany, unitAnswer, type TestCompany } from "../../testing/company.js";
-import { agentConfig } from "./prompts.js";
+import { agentConfig, publish } from "./prompts.js";
 import { runBlock, unitDue } from "./block.js";
 import { answerRequest } from "../company/requests.js";
 import { allRoutines, setRoutine } from "../company/routines.js";
 import { setWeeklyGoal, weeklyGoal, weeklyGoalText } from "./goals.js";
-import { setWeeklyGoalByFounder } from "../../hq/edits.js";
-import { roleFile } from "../../hq/views.js";
+import { dropProjectNote, projectNote, setProjectRepo, setWeeklyGoalByFounder } from "../../hq/edits.js";
+import { projectsView, roleFile } from "../../hq/views.js";
 import { deliver, inboxPath, readInbox, takeInbox } from "./messages.js";
-import { assign, order } from "./orders.js";
+import { assign, buildProduct, order, queue } from "./orders.js";
+import { ordersByProject, ordersPerProject, projectGoals, projectsLines, setPaused, setRank } from "../company/project-goals.js";
+import { githubOf, layoutOf, repoOf } from "../company/project-folder.js";
+import { deadlinesAtRisk } from "../company/deadlines.js";
+import { goalMetrics } from "../ceo/answer.js";
 import { effortLine, humansHistory, outsideActions, outsideLine, recordOutside } from "./outside.js";
 import { openPostsText } from "./posts.js";
 import { ceoSection } from "./overview.js";
@@ -225,6 +229,136 @@ describe("orders", () => {
     await block("product", [{ answer: unitAnswer() }]);
     expect(t.calls()[1].join(" ")).not.toContain("apps.asdk_video.enabled=true");
     expect(lastPrompt()).toContain("Paid connection Video is held back: this month's budget of 100 € is used up");
+  });
+});
+
+describe("projects with their own goals", () => {
+  const clips = { product: "Clip series", goal: "Ten clips online", milestones: [
+    { nr: 1, what: "Film", done_when: "online", who: "Jonas", status: "open", evidence: "" }] };
+
+  it("an order for a lower-ranked project waits behind the open one and starts when that one ends", async () => {
+    // one side order for a video replaced marketing's work on the product the founder had put first
+    await takeOver(clips);
+    expect(projectGoals().map((p) => [p.name, p.rank, p.ranked])).toEqual([["Invoice helper", 1, false], ["Clip series", 2, false]]);
+    expect(assign("sales", "Talk to buyers.", { serves: "Invoice helper" })).toContain("Your order is with");
+    expect(assign("sales", "Film a bakery clip.", { serves: "clip-series" })).toContain("waits in its queue");
+    expect(order("sales").text).toBe("Talk to buyers.");
+    expect(assign("sales", "Bake.", { serves: "Bakery" }), "no order outside the projects").toContain("is none of your projects");
+    await block("sales", [{ answer: unitAnswer({ status: "continue" }) }]);
+    expect(readFileSync(join(v("sales").memory as string, "ORDER.md"), "utf8")).toContain("Project: Invoice helper");
+    await block("sales", [{ answer: unitAnswer({ results: [{ what: "Two buyers answered.", evidence: "mail 12" }] }) }], "continue", "x");
+    expect(ceoInbox().at(-1)!.text).toContain("Next from its queue: the order for Clip series (rank 2)");
+    expect(order("sales")).toMatchObject({ text: "Film a bakery clip.", serves: "Clip series", new: true });
+    expect(ordersPerProject()).toEqual({ "Invoice helper": 1, "Clip series": 1 });
+  });
+
+  it("the founder's rank decides: a better-ranked order pushes the open one into the queue", async () => {
+    await takeOver(clips);
+    expect(setRank("Clip series", 1)).toBe(true);
+    expect(projectGoals().map((p) => [p.name, p.rank, p.ranked])).toEqual([["Clip series", 1, true], ["Invoice helper", 2, true]]);
+    expect(assign("sales", "Talk to buyers.", { serves: "Invoice helper" })).toContain("Your order is with");
+    expect(assign("sales", "Film the first clip.", { serves: "Clip series" })).toContain("Its order for Invoice helper (rank 2) waits");
+    expect(order("sales").text).toBe("Film the first clip.");
+    expect(queue("sales").map((j) => j.serves)).toEqual(["Invoice helper"]);
+    expect(setPaused("Invoice helper", true)).toBe(true);
+    expect(assign("product", "Fix the page.", { serves: "Invoice helper" })).toContain("the founder paused Invoice helper");
+  });
+
+  it("a unit keeps what it makes for a project in that project's folder, which stays out of git", async () => {
+    // the founder found a project's reel, texts and contacts spread over the units' own folders and its folder empty
+    await takeOver(clips);
+    const folder = projects()["Clip series"];
+    const mine = join(folder, "team", "sales");
+    expect(agentConfig(config(), v("sales")).write_dirs).toContain(mine);
+    expect(agentConfig(config(), v("sales")).write_dirs).not.toContain(folder);
+    expect(readFileSync(join(folder, ".git", "info", "exclude"), "utf8")).toContain("/team/");
+    writeFileSync(join(mine, "buyers.md"), "- a buyer\n");
+    expect(gitLines(folder, "status", "--porcelain"), "contacts and drafts never reach a repository").toEqual([]);
+    expect(layoutOf(folder, Date.now() + 120_000)).toContainEqual({ path: "team/sales", files: 1 });
+    giveOrder();
+    await block("sales", [{ answer: unitAnswer({ status: "continue" }) }]);
+    expect(lastPrompt()).toContain(`Clip series: ${mine}`);
+    expect(projectsLines().join("\n")).toContain(`Folder: ${folder}, the team's files for it in team/<unit>/`);
+  });
+
+  it("HQ counts a project's orders per unit, and those that named no project", async () => {
+    await takeOver(clips);
+    assign("sales", "Talk to buyers.", { serves: "Invoice helper" });
+    assign("marketing", "Film the first clip.", { serves: "Clip series" });
+    deliver("ceo", "marketing", "Order: Post the clip.");
+    expect(ordersByProject()).toEqual({ "Invoice helper": { sales: 1 }, "Clip series": { marketing: 1 }, "": { marketing: 1 } });
+    expect(ordersPerProject()).toEqual({ "Invoice helper": 1, "Clip series": 1 });
+  });
+
+  it("the founder links a project to its repository on GitHub; a folder without a remote gets it as origin", async () => {
+    await takeOver(clips);
+    const folder = projects()["Clip series"];
+    expect(setProjectRepo({ name: "Clip series", repo: "https://example.org/acme/clips" }), "only GitHub").toBeNull();
+    expect(setProjectRepo({ name: "Nothing", repo: "https://github.com/acme/clips" })).toBeNull();
+    expect(setProjectRepo({ name: "Clip series", repo: "https://github.com/acme/clips.git" })).toBe(true);
+    expect(projectGoals().find((p) => p.name === "Clip series")?.repo).toBe("https://github.com/acme/clips");
+    expect(gitLines(folder, "remote", "get-url", "origin")).toEqual(["https://github.com/acme/clips.git"]);
+    expect(projectsLines().join("\n")).toContain("repository https://github.com/acme/clips");
+    expect(setProjectRepo({ name: "Clip series", repo: "" })).toBe(true);
+    expect(projectGoals().find((p) => p.name === "Clip series")?.repo).toBeNull();
+    expect(repoOf(folder, null), "its origin still shows").toBe("https://github.com/acme/clips");
+    expect(githubOf("git@github.com:acme/clips.git")).toBe("https://github.com/acme/clips");
+    expect(githubOf("ssh://git@github.com/acme/clips")).toBe("https://github.com/acme/clips");
+    expect(githubOf("https://gitlab.com/acme/clips")).toBeNull();
+  });
+
+  it("the founder tells the builder of a project something directly, the CEO reads along, and a kept note stays in its orders", async () => {
+    await takeOver(clips);
+    expect(projectNote({ name: "Bakery", to: ["marketing"], text: "Shorter clips." })).toBe("There is no such project.");
+    expect(projectNote({ name: "Clip series", to: [], text: "Shorter clips." })).toBe("Choose who should read it.");
+    expect(projectNote({ name: "Clip series", to: ["marketing"], text: "Shorter clips, at most 30 seconds.", keep: true })).toBe(true);
+    const got = readInbox("marketing").at(-1)!;
+    expect(got).toMatchObject({ source: "founder", wake: true });
+    expect(got.text).toContain("about Clip series: Shorter clips, at most 30 seconds.");
+    expect(ceoInbox().at(-1)!.text).toContain("wrote to");
+    expect(projectsLines().join("\n")).toContain("The founder's note, holds until they take it back: Shorter clips, at most 30 seconds.");
+    assign("marketing", "Film the first clip.", { serves: "Clip series" });
+    mkdirSync(v("marketing").memory as string, { recursive: true });
+    publish(v("marketing"));
+    expect(readFileSync(join(v("marketing").memory as string, "ORDER.md"), "utf8")).toContain("- Shorter clips, at most 30 seconds.");
+    const time = projectGoals().find((p) => p.name === "Clip series")!.notes[0].time;
+    expect(dropProjectNote({ name: "Clip series", time })).toBe(true);
+    expect(projectGoals().find((p) => p.name === "Clip series")!.notes).toEqual([]);
+    expect(ceoInbox().at(-1)!.text).toContain("took back their note for Clip series");
+  });
+
+  it("a build order of the shell counts for its project in HQ and carries the founder's kept note", async () => {
+    // the shell's orders name the project by its folder only: HQ showed nobody on it, and the note never reached the builder
+    await takeOver(clips);
+    const orderFile = () => {
+      mkdirSync(v("product").memory, { recursive: true });
+      publish(v("product"));
+      return readFileSync(join(v("product").memory, "ORDER.md"), "utf8");
+    };
+    expect(projectNote({ name: "Clip series", to: [], text: "Shorter clips, at most 30 seconds.", keep: true })).toBe(true);
+    expect(buildProduct("product", projects()["Clip series"])).toContain("Your order is with");
+    expect(ordersByProject()).toEqual({ "Clip series": { product: 1 } });
+    expect(projectsView().find((p) => p.name === "Clip series")).toMatchObject({ orders_7d: 1, team: [{ id: "product", n: 1 }] });
+    expect(orderFile()).toContain("- Shorter clips, at most 30 seconds.");
+    t.config({ work_folder: join(t.tmp, "repo") + "/" });
+    expect(projectNote({ name: "Invoice helper", to: [], text: "Keep the original.", keep: true })).toBe(true);
+    expect(buildProduct("product", join(t.tmp, "repo"))).toContain("Your order is with");
+    expect(orderFile()).toContain("- Keep the original.");
+    expect(orderFile(), "a note holds for its own project only").not.toContain("Shorter clips");
+    expect(ordersByProject()).toEqual({ "Clip series": { product: 1 }, "Invoice helper": { product: 1 } });
+  });
+
+  it("every project's deadlines reach the CEO, and their metrics may be set", async () => {
+    await takeOver(clips);
+    const until = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    writeJson(join(t.tmp, "project_goals.json"), { "Clip series": { goal: "Ten clips that bring visitors", deadlines: [
+      { what: "first clip online (`clips_online` at least 1)", until, metric: "clips_online" }] } });
+    const lines = projectsLines().join("\n");
+    expect(lines).toContain("2. Clip series (not ranked by the founder yet)");
+    expect(lines).toContain("Goal: Ten clips that bring visitors");
+    expect(lines).toContain("Deadline: first clip online by");
+    expect(deadlinesAtRisk().map((r) => [r.project, r.metric])).toContainEqual(["Clip series", "clips_online"]);
+    expect(goalMetrics().has("clips_online")).toBe(true);
   });
 });
 
@@ -569,6 +703,21 @@ describe("messages and results", () => {
     expect(await pause()).toBe(2);
     await pause({}, "message");
     expect(await pause()).toBe(1);
+  });
+
+  it("a unit that can do nothing until something new comes sleeps through its wake-up calls", async () => {
+    // once a unit woke 86 times in a week for its weekly goal while it waited for the founder's video
+    t.units.sales.self_directed = true;
+    t.config({ units: t.units });
+    await block("sales", [{ answer: unitAnswer({ status: "asleep", next_wake_up_hours: 1 }) }], "wake_up", "x");
+    const st = unitState("sales");
+    st.next_due = isoLocal(addHours(new Date(), -1));
+    saveUnit("sales", st);
+    expect(due("sales"), "the wake-up call is due, yet it sleeps").toBeNull();
+    deliver("ceo", "sales", "The founder's video is in HQ.", true);
+    expect(due("sales")?.[0], "something new still wakes it").toBe("message");
+    await block("sales", [{ answer: unitAnswer({ status: "waiting" }) }], "message", "x");
+    expect(unitState("sales").asleep).toBe(false);
   });
 
   it("a self-directed unit works on its weekly goal without an order", async () => {

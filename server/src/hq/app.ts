@@ -1,5 +1,5 @@
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
-import { decideApproval, openApprovals } from "../agents/company/freedom.js";
+import { approvals, decideApproval, TOO_LATE } from "../agents/company/freedom.js";
 import { connectAppStore } from "../agents/company/app-store.js";
 import { basename, extname, join, normalize, sep } from "node:path";
 import { Readable } from "node:stream";
@@ -9,16 +9,17 @@ import { getCookie } from "hono/cookie";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { fromSelf, hqAccess, inLocalNetwork, tailnet, tailnetAddress, tailnetAllowed } from "./tailnet.js";
 import { lockedMinutes, passwordPage, passwordSettings, sessionValid, signIn } from "./password.js";
-import { instance, paths } from "@avs/core";
+import { FOLDER_LEFT, FOLDER_LEFT_ONLINE, folderKey, instance, OTHER_FOLDER, paths } from "@avs/core";
 import { website } from "@avs/hosting";
 import { b64, probeMail, pushKey, pushSender, subscribe } from "./push.js";
 import { founderWords } from "../agents/ceo/settings.js";
 import { hqKey, MANIFEST, same, SERVICE_WORKER, signInPage, tokenMark } from "./auth.js";
-import { done, newProject, newRole, renamePerson, retireRole, setDeadline, setLimit, setSwitch, setText, setWeeklyGoalByFounder, toCeo } from "./edits.js";
+import { done, newProject, newRole, renamePerson, retireRole, setDeadline, setLimit, setProjectPaused, setProjectRepo, projectNote, dropProjectNote, setProjectRank, setSwitch, setText, setWeeklyGoalByFounder, toCeo } from "./edits.js";
 import { keyLines, keyProjects, storeKey } from "./keys.js";
 import { browserAct, browserFrame, browserView } from "./browser.js";
 import { removeLogin, saveLogin } from "./logins.js";
 import { storeUpload } from "./upload.js";
+import { addPasskey, creationOptions, passkeySignIn, passkeys, passkeysView, removePasskey, signInOptions } from "./passkeys.js";
 import { usageView } from "./usage.js";
 import { connectionsView } from "./connections.js";
 import { connectBluesky, connectMailbox, CALLBACK, disconnect, finishSignIn, setSignInApp, startSignIn } from "./connect.js";
@@ -27,12 +28,18 @@ import { flowBlock, flowView } from "./flow.js";
 import { browseFolders } from "./intake.js";
 import { confirmWaitlist, joinWaitlist, waitlistConfig } from "./waitlist.js";
 import { updateStart, updateView } from "../update.js";
-import { approvalFile, chatFile, hqFiles, IMAGE, postImage, postVideo, publicNumbers, publicTeam, readFile, roleFile, situation, runsView, thread, welcomeSeen } from "./views.js";
+import { approvalFile, chatFile, draftKey, hqFiles, IMAGE, postImage, postVideo, publicNumbers, publicTeam, readFile, roleFile, situation, runsView, thread, welcomeSeen } from "./views.js";
 import { socialView } from "../agents/company/social.js";
+
+/** What the founder writes as a text. A page from before X-HQ-Folder does not say which folder it wrote for. */
+const WRITTEN = new Set(["/approval", "/done", "/message", "/project", "/project_note"]);
 
 /** HQ's HTTP interface: the built web app and its API, only for the signed-in founder. */
 
 const IMAGE_BYTES = 6_000_000;
+/** The longest message to the CEO, in UTF-16 units as before (ui/src/text.ts has the same number). Refused whole, never cut: its end may be a file's path. */
+const MESSAGE_MAX = 4000;
+const MESSAGE_TOO_LONG = `This message is too long to send. HQ takes at most ${MESSAGE_MAX} characters at once, including the paths of attached files.`;
 
 /** What the routes read; tests replace the situation. */
 export const hqViews = { situation, publicTeam, publicNumbers };
@@ -83,6 +90,22 @@ function replyFile(c: Context, name: string, content: Uint8Array) {
     "Content-Disposition": `${shown ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (x) => "%" + x.charCodeAt(0).toString(16))}` });
 }
 
+/** HQ's sign-in cookie, from the link or a passkey: 90 days, only over https when HQ is reached that way. */
+const signInCookie = (c: Context) => `z=${tokenMark(hqKey.key())}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7776000`
+  + (c.req.header("X-Forwarded-Proto") === "https" ? "; Secure" : "");
+
+/** A small JSON object from the request, or null. */
+async function smallJson(c: Context): Promise<Record<string, unknown> | null> {
+  const text = await c.req.text();
+  if (Buffer.byteLength(text) > 16_000) return null;
+  try {
+    const d = JSON.parse(text) as unknown;
+    return d && typeof d === "object" && !Array.isArray(d) ? d as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
 const cookieSignedIn = (c: Context) => {
   const z = getCookie(c, "z");
   return Boolean(z) && same(z as string, tokenMark(hqKey.key()));
@@ -112,6 +135,12 @@ export const fromPage = (c: Context): boolean => c.req.header("X-HQ") === "1" ||
  */
 export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono {
   const app = new Hono();
+  const started = folderKey();
+  /** Whether this was meant for another folder. An older page counts for the one HQ started with: more is not known about it. */
+  const elsewhere = (c: Context, written: boolean): boolean => {
+    const meant = c.req.header("X-HQ-Folder") ?? (written ? started : null);
+    return Boolean(meant) && meant !== folderKey();
+  };
   // over a phone or a slow tailnet path every round trip counts: the situation and the app shrink to a fraction
   app.use(compress());
   const self = options.tailnet ? tailnet.self() : null; // the service restarts daily, so this stays current
@@ -191,7 +220,9 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
     });
   }
 
-  if (!options.tailnet && !options.lan && hqAccess() === "tailscale") {
+  // with Tailscale chosen, the address on this machine answers only when HQ also has an internet address of its own
+  // (hq_url, through its tunnel): there it signs in with the link like any HQ on the internet
+  if (!options.tailnet && !options.lan && hqAccess() === "tailscale" && !instance.values.hq_url) {
     app.all("*", (c) => {
       const self = tailnet.self();
       return reply(c, 403, `HQ is only in your Tailscale network${self ? `: ${tailnetAddress(self)}` : ""}.`);
@@ -207,10 +238,41 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
   app.get("/signin", (c) => {
     const t = c.req.query("t") ?? "";
     if (!same(t, hqKey.key())) return reply(c, 403, founderWords.say("The link is not valid. On the computer tpng runs on: tpng hq; or send /hq to your bot."));
-    const secure = c.req.header("X-Forwarded-Proto") === "https" ? "; Secure" : "";
-    return reply(c, 303, "", "text/plain; charset=utf-8", { Location: "/",
-      "Set-Cookie": `z=${tokenMark(hqKey.key())}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7776000${secure}` });
+    return reply(c, 303, "", "text/plain; charset=utf-8", { Location: "/", "Set-Cookie": signInCookie(c) });
   });
+  if (!options.tailnet && !options.lan) {
+    // a passkey instead of the link: the sign-in page fetches a challenge and sends the device's answer
+    app.post("/passkey/start", (c) => {
+      if (!fromPage(c)) return reply(c, 403);
+      const o = signInOptions();
+      return o ? reply(c, 200, JSON.stringify(o), "application/json") : reply(c, 404);
+    });
+    app.post("/passkey/signin", async (c) => {
+      if (!fromPage(c)) return reply(c, 403);
+      const body = await smallJson(c);
+      if (!body || !passkeySignIn(body)) return reply(c, 401, founderWords.say("The passkey did not work."));
+      return reply(c, 204, "", "text/plain", { "Set-Cookie": signInCookie(c) });
+    });
+    // adding and removing one: only from a device that is signed in already
+    app.post("/passkey/new", (c) => {
+      if (!signedIn(c) || !fromPage(c)) return reply(c, 401);
+      const o = creationOptions();
+      return o ? reply(c, 200, JSON.stringify(o), "application/json") : reply(c, 404);
+    });
+    app.post("/passkey/add", async (c) => {
+      if (!signedIn(c) || !fromPage(c)) return reply(c, 401);
+      const body = await smallJson(c);
+      const r = body ? addPasskey(body, c.req.header("User-Agent")) : "invalid";
+      if (r === "ok") return reply(c, 204);
+      return reply(c, 400, founderWords.say(r === "full" ? "HQ already has 20 passkeys; remove one first."
+        : r === "unavailable" ? "Passkeys only work on HQ's internet address." : "The passkey could not be added."));
+    });
+    app.post("/passkey/remove", async (c) => {
+      if (!signedIn(c) || !fromPage(c)) return reply(c, 401);
+      const body = await smallJson(c);
+      return body && removePasskey(body.id) ? reply(c, 204) : reply(c, 404);
+    });
+  }
   // public, because iOS fetches them without sign-in; nothing about the company is in them
   app.get("/sw.js", (c) => reply(c, 200, SERVICE_WORKER, "text/javascript; charset=utf-8"));
   app.get("/manifest.json", (c) => reply(c, 200, JSON.stringify(MANIFEST), "application/manifest+json"));
@@ -225,14 +287,26 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
     if (options.lan) return reply(c, 401, "Not signed in: in the local network with the password.");
     if (options.tailnet) return reply(c, 401, "Not signed in: on this Mac with the password, otherwise only on your own devices in Tailscale.");
     // the app from the home screen has its own cookies: the founder pastes the link there
-    if (c.req.path === "/") return reply(c, 401, signInPage(founderWords.say), "text/html; charset=utf-8");
+    if (c.req.path === "/") return reply(c, 401, signInPage(founderWords.say, passkeys().length > 0), "text/html; charset=utf-8");
     return reply(c, 401, "Not signed in. On the computer tpng runs on: tpng hq; or send /hq to your bot.");
+  });
+  // A page can open a detail while it waits for its next situation. The folder may change during the read, too.
+  app.get("*", async (c, next) => {
+    if (!c.req.header("X-HQ-Folder")) return next();
+    if (elsewhere(c, false)) return reply(c, 409);
+    await next();
+    if (elsewhere(c, false)) c.res = reply(c, 409);
   });
   app.get("/", (c) => {
     const page = join(hqPage.folder, "index.html");
     return reply(c, 200, existsSync(page) ? readFileSync(page, "utf8") : FALLBACK, "text/html; charset=utf-8");
   });
-  app.get("/situation", (c) => reply(c, 200, JSON.stringify(hqViews.situation()), "application/json"));
+  app.get("/passkeys", (c) => reply(c, 200, JSON.stringify(passkeysView()), "application/json"));
+  app.get("/situation", (c) => {
+    const at = folderKey();
+    const s = JSON.stringify(hqViews.situation());
+    return at === folderKey() ? reply(c, 200, s, "application/json") : reply(c, 503); // half of one company, half of another
+  });
   app.get("/postiz", async (c) => reply(c, 200, JSON.stringify(await socialView(c.req.query("fresh") === "1")), "application/json"));
   app.get("/keys", (c) => reply(c, 200, JSON.stringify({ lines: keyLines(), projects: keyProjects(), prefix: instance.keychainPrefix }), "application/json"));
   app.get("/folders", (c) => {
@@ -308,11 +382,12 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
     if (!signedIn(c) || !fromPage(c)) return reply(c, 401);
     const size = Number(c.req.header("Content-Length"));
     if (!(size > 0) || !c.req.raw.body) return reply(c, 400);
+    if (elsewhere(c, true)) return reply(c, 400, OTHER_FOLDER);
     try {
       const r = await storeUpload(c.req.query("name") ?? "", size, c.req.raw.body as Parameters<typeof storeUpload>[2]);
       return typeof r === "string" ? reply(c, r === "large" ? 413 : 507) : reply(c, 200, JSON.stringify(r), "application/json");
     } catch {
-      return reply(c, 400); // cut off on the way
+      return elsewhere(c, true) ? reply(c, 400, OTHER_FOLDER) : reply(c, 400); // cut off on the way
     }
   });
 
@@ -320,9 +395,10 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
     // a foreign form cannot set this header without asking first (protection against requests from foreign pages)
     if (!signedIn(c) || !fromPage(c)) return reply(c, 401);
     const path = c.req.path;
-    const limit = path === "/done" ? Math.floor((IMAGE_BYTES * 4) / 3) + 20000 : path === "/text" ? 80000 : 20000;
+    // a project takes no image, but a description that is too long gets its own reason (newProject)
+    const limit = path === "/done" || path === "/project" ? Math.floor((IMAGE_BYTES * 4) / 3) + 20000 : path === "/text" ? 80000 : 20000;
     const body = await c.req.text();
-    if (Buffer.byteLength(body) > limit) return reply(c, 413);
+    if (Buffer.byteLength(body) > limit) return path === "/message" ? reply(c, 400, MESSAGE_TOO_LONG) : reply(c, 413);
     let data: unknown;
     try {
       data = JSON.parse(body || "{}");
@@ -331,6 +407,8 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
     }
     if (!data || typeof data !== "object" || Array.isArray(data)) return reply(c, 400);
     const d = data as Record<string, unknown>;
+    // only now that all of it has arrived: the folder can change while a slow phone still sends
+    if (elsewhere(c, WRITTEN.has(path))) return reply(c, 400, OTHER_FOLDER);
     let ok: unknown;
     try {
       if (path === "/pause") {
@@ -340,18 +418,36 @@ export function hqApp(options: { tailnet?: boolean; lan?: boolean } = {}): Hono 
         rmSync(join(paths.state, "PAUSE"), { force: true });
         ok = true;
       } else if (path === "/message" && String(d.text ?? "").trim()) {
-        toCeo(String(d.text).trim().slice(0, 4000));
+        const text = String(d.text).trim();
+        if (text.length > MESSAGE_MAX) return reply(c, 400, MESSAGE_TOO_LONG);
+        toCeo(text);
         ok = true;
-      } else if (path === "/done") ok = done(d);
+      } else if (path === "/done") {
+        ok = done(d);
+        if (typeof ok === "string") return reply(c, 400, ok);
+      }
       else if (path === "/approval" && typeof d.id === "string" && typeof d.ok === "boolean") {
-        if (!openApprovals().some((a) => a.id === d.id)) return reply(c, 400);
-        await decideApproval(d.id, d.ok, typeof d.text === "string" ? d.text.slice(0, 20_000) : undefined);
+        const all = approvals();
+        if (!Object.hasOwn(all, d.id)) return reply(c, 400);
+        if (d.draft !== undefined && d.draft !== draftKey(all[d.id])) return reply(c, 400, "This card is out of date. Check the current request first.");
+        const said = await decideApproval(d.id, d.ok, typeof d.text === "string" ? d.text.slice(0, 20_000) : undefined);
+        if (said === FOLDER_LEFT || said === FOLDER_LEFT_ONLINE) return reply(c, 400, said);
+        if (TOO_LATE.test(said)) return reply(c, 400, "This was already decided, so your answer did not count.");
         ok = true;
       }
       else if (path === "/setting") ok = await setSwitch(d);
       else if (path === "/welcome") ok = welcomeSeen();
       else if (path === "/limit") ok = setLimit(d);
       else if (path === "/deadline") ok = setDeadline(d);
+      else if (path === "/project_rank") ok = setProjectRank(d);
+      else if (path === "/project_pause") ok = setProjectPaused(d);
+      else if (path === "/project_repo") ok = setProjectRepo(d);
+      else if (path === "/project_note") {
+        const r = projectNote(d);
+        if (r !== true) return reply(c, 400, r);
+        ok = true;
+      }
+      else if (path === "/project_note_drop") ok = dropProjectNote(d);
       else if (path === "/text") ok = setText(d);
       else if (path === "/weekly_goal") ok = setWeeklyGoalByFounder(d);
       else if (path === "/rename") ok = renamePerson(d, hqFiles.images);

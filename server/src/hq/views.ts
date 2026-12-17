@@ -1,11 +1,12 @@
 import { TONES } from "../agents/company/tone.js";
-import { ACTION_NAMES, ACTIONS, freedom, mailOf, openApprovals, presetOf } from "../agents/company/freedom.js";
+import { ACTION_NAMES, ACTIONS, approvals, freedom, mailOf, openApprovals, presetOf, underWay, type Approval } from "../agents/company/freedom.js";
+import { createHash } from "node:crypto";
 import { de } from "./locales/de.js";
-import { tokenCap, weekTokens } from "../agents/company/token-cap.js";
+import { forgetWeekTokens, tokenCap, weekTokens } from "../agents/company/token-cap.js";
 import { conversationLimit } from "../agents/company/conversation.js";
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, extname, join, sep } from "node:path";
-import { addDays, credentials, folder, isoLocal, localDate, parseIso, paths, readJson, serviceControl, SERVICES, strftime, today, writeJson } from "@avs/core";
+import { addDays, credentials, folder, folderKey, isoLocal, localDate, parseIso, paths, readJson, serviceControl, SERVICES, strftime, today, writeJson } from "@avs/core";
 import { companyProjects } from "@avs/hosting";
 import { inbox, mailFiles, outreach } from "@avs/mail";
 import { DEFAULT_RUNTIME, mask, RUNTIMES } from "@avs/runtimes";
@@ -28,12 +29,15 @@ import { home, settings as unitSettingsOf, unitNow, unitSettings, unitState, typ
 import { updateView } from "../update.js";
 import { nightRest } from "../scheduler/rules.js";
 import { lastBeat, livenessSettings } from "../oversight/liveness.js";
-import { openFounderTasks } from "../agents/company/founder-tasks.js";
+import { openFounderTasks, readerOf } from "../agents/company/founder-tasks.js";
 import { hqHandoffs } from "../agents/company/handoff.js";
 import { channelEffort } from "../agents/company/channels.js";
 import { configHistory } from "../agents/company/history.js";
 import { knowledge } from "../agents/company/knowledge.js";
 import { forSale, projectStatuses } from "../agents/company/products.js";
+import { ordersByProject, projectGoals } from "../agents/company/project-goals.js";
+import { layoutOf, repoOf } from "../agents/company/project-folder.js";
+import { cockpitHealth } from "../agents/company/cockpit.js";
 import { blocksSince, companyStart, founderNeeded } from "../agents/company/scoreboard.js";
 import { allSales as sales } from "../agents/company/gumroad.js";
 import { allRequests } from "../agents/company/requests.js";
@@ -117,6 +121,8 @@ export interface ForYou {
   /** A prepared task of an agent (founder-tasks.ts): its id and who asked; the answer goes to that agent. */
   task?: string;
   from?: string;
+  /** Who reads the answer when it is not the one who asked: that unit is switched off. */
+  to?: string;
   /** An action waiting for the founder's approval (freedom.ts): its number, what kind it is and a post's image. */
   approval?: string;
   action?: string;
@@ -124,6 +130,12 @@ export interface ForYou {
   video?: string | null;
   /** The mail an approval is about, exactly as it goes out (the signature comes below), with its attachments' names. */
   mail?: { to: string; subject: string; text: string; files: string[] };
+  /** An approval's own key (draftKey): a device keeps what the founder writes about it under this, not under its number. */
+  draft?: string;
+  /** Which request or recipient a draft belongs to, even when titles match. */
+  answerKey?: string;
+  /** What this request or task asks, as a key (versionOf): an answer counts only for what the founder read. */
+  version?: string;
   /** A request to development that nobody else reads: this installation has no maintenance round. */
   development?: boolean;
   /** A step in the company's browser (hq/browser.ts): the request's id and the page to start at. */
@@ -131,17 +143,32 @@ export interface ForYou {
   page?: string;
 }
 
+/** What waits for the founder: from REQUESTS.md, then the agents' prepared tasks. */
+export const forYou = (): ForYou[] => [...approvalItems(), ...browserItems(), ...openRequests().map((r) => r.item), ...taskItems()];
+
+const versionOf = (...parts: unknown[]): string =>
+  createHash("sha256").update(paths.state).update("\0").update(JSON.stringify(parts).replace(/ +/g, " ")).digest("base64url");
+
 /**
- * What waits for the founder, from REQUESTS.md: open requests to them (Who: founder or their name, Status: open) and
+ * What waits for the founder in REQUESTS.md, each with the number of its section: open requests to them (Who: founder or their name, Status: open) and
  * every request whose status says "waiting for <founder>", also those to development; without a maintenance round also
- * the open ones to development, to pass on; then the agents' prepared tasks.
+ * the open ones to development, to pass on.
  */
-export function forYou(): ForYou[] {
+export function openRequests(blocks?: string[]): { nr: number; item: ForYou }[] {
   const path = join(config().memory, "REQUESTS.md");
-  if (!existsSync(path)) return [...approvalItems(), ...browserItems(), ...taskItems()];
+  if (!blocks && !existsSync(path)) return [];
   const founder = (config().founder ?? "").toLowerCase();
-  const out: ForYou[] = [];
-  for (const block of readFileSync(path, "utf8").split("\n## ").slice(1)) {
+  const out: { nr: number; item: ForYou }[] = [];
+  blocks ??= readFileSync(path, "utf8").split("\n## ");
+  // Include the full heading and source, not just the visible date or the shortened text.
+  // Only exact copies need an occurrence number. Closed copies still occupy their places.
+  const stems = blocks.map((block) => block.replace(/^- Status: .*$/m, "").trim().replace(/ +/g, " "));
+  const totals = new Map<string, number>(), seen = new Map<string, number>();
+  for (const stem of stems.slice(1)) totals.set(stem, (totals.get(stem) ?? 0) + 1);
+  for (const [nr, block] of blocks.entries()) {
+    if (!nr) continue; // what stands above the first request
+    const stem = stems[nr], nth = (seen.get(stem) ?? 0) + 1;
+    seen.set(stem, nth);
     const [head, ...rest] = block.split("\n");
     const fields: Record<string, string> = {};
     for (const m of rest.join("\n").matchAll(/^- (\w+(?: for)?): (.*)$/gm)) fields[m[1]] = m[2].trim();
@@ -150,31 +177,77 @@ export function forYou(): ForYou[] {
     const development = !SERVICES.maintenance.wanted!() && (fields.Who ?? "").toLowerCase() === "development" && OPEN_STATES.some((s) => status.startsWith(s));
     if (development || toFounder || WAITING_FOR.some((w) => ["founder", founder].some((n) => n && status.startsWith(w + n)))) {
       const date = /\((\d\d\.\d\d\.)\d{4}/.exec(head);
-      out.push({ title: head.replace(/\s*\(.*\)\s*$/, "").trim(), short: firstSentence(fields["What for"] ?? ""), since: date ? date[1] : "",
+      const item: ForYou = { title: head.replace(/\s*\(.*\)\s*$/, "").trim(), short: firstSentence(fields["What for"] ?? ""), since: date ? date[1] : "",
         ...(development ? { development } : {}),
         // development's steps are not the founder's
         parts: ["What for", "Cost", "Steps", "Status"].filter((k) => fields[k])
-          .map((k) => [development && k === "Steps" ? "What should change" : k, long(fields[k], 4000)]) });
+          .map((k) => [development && k === "Steps" ? "What should change" : k, long(fields[k], 4000)]) };
+      const copies = totals.get(stem)!;
+      const answerKey = versionOf(stem, nth, copies, copies > 1 ? fields.Status : "");
+      out.push({ nr, item: { ...item, answerKey, version: versionOf(answerKey, fields.Status) } });
     }
   }
-  return [...approvalItems(), ...browserItems(), ...out, ...taskItems()];
+  return out;
 }
 
 /** Who asks: the CEO by the name HQ gives it (an AI employee's), everyone else by the label they asked with. */
 const from = (x: { who: string; label: string }): string => (x.who === "ceo" ? ceoName() : x.label);
 
+/**
+ * Tells an approval apart from every other one, also from the same number in another company on this address. The same
+ * from the question to the end, also after HQ started again: a changed text that was on its way is then only on the
+ * founder's device. Nothing of the company or the mail can be read from it, and it is kept nowhere.
+ */
+export const draftKey = (a: Approval): string =>
+  createHash("sha256").update(JSON.stringify([paths.state, a.id, a.time, a.summary])).digest("base64url");
+
 /** Actions that wait for the founder's approval (freedom "ask"), oldest first. */
 function approvalItems(): ForYou[] {
-  return openApprovals().map((a) => ({ ...a, held: /\s\(held: (.+)\)$/s.exec(a.summary)?.[1] ?? null }))
+  return openApprovals().map((a) => ({ ...a, draft: draftKey(a), held: /\s\(held: (.+)\)$/s.exec(a.summary)?.[1] ?? null }))
     .map((a) => ({ ...a, summary: a.held ? a.summary.replace(/\s\(held: .+\)$/s, "") : a.summary })).map((a) => ({
     // a post shows its whole text: the founder approves exactly what goes out
-    title: `${a.label}: ${ACTION_NAMES[a.kind]}`, short: (a.kind === "post" && allPosts()[String(a.payload)]?.text) || a.summary, since: `${a.time.slice(8, 10)}.${a.time.slice(5, 7)}.`, approval: a.id, from: from(a),
+    title: `${a.label}: ${ACTION_NAMES[a.kind]}`, short: (a.kind === "post" && allPosts()[String(a.payload)]?.text) || a.summary, since: `${a.time.slice(8, 10)}.${a.time.slice(5, 7)}.`, approval: a.id, draft: a.draft, from: from(a),
     action: ACTION_NAMES[a.kind], image: a.kind === "post" && postImage(String(a.payload)) ? `/postimage/${String(a.payload)}` : null,
     video: a.kind === "post" && postVideo(String(a.payload)) ? `/postvideo/${String(a.payload)}` : null,
     ...(mailOf(a) ? { mail: mailShown(a.payload) } : {}),
     parts: [["What", mailOf(a) ? mailText(a.payload) : a.summary], ...(a.held ? [["Why", `Held: ${a.held}`]] : []), ...answered(mailOf(a)?.in_reply_to),
       ["From", from(a)]] as [string, string][],
   }));
+}
+
+/** What became of a mail the founder decided about. "unsure": the provider did not confirm it or HQ ended on the way, so it may have gone out all the same. */
+export interface DecidedMail {
+  id: string;
+  /** The same key as while it waited (ForYou.draft). */
+  draft: string;
+  to: string;
+  subject: string;
+  /** The text it went out with, or would have; null while the founder's changed text is on its way or nobody heard how that ended: only that it was changed is kept then. */
+  text: string | null;
+  from: string;
+  t: string;
+  state: "sending" | "sent" | "failed" | "unsure" | "refused";
+  /** What stopped it, in the shell's words; never the provider's. */
+  why: string | null;
+}
+
+/** The mails the founder decided about in the last day, newest first: every one that is on its way or did not go out, and the last five others. */
+export function decidedMails(): DecidedMail[] {
+  const day = addDays(unitNow(), -1).getTime();
+  const all = Object.values(approvals()).flatMap((a): (DecidedMail & { time: number })[] => {
+    const m = mailOf(a);
+    const at = a.status === "begun" ? a.sending!.since : a.decided; // none while it is open
+    if (!m || !at || parseIso(at).getTime() < day) return [];
+    const result = (a.result ?? "").replace(/^Allowed, but it did not work: /, "");
+    const failed = /^Mail (?:reply )?to \S+ failed/.test(result);
+    // only a refusal by the provider says for sure that an attempt sent nothing (outreach.ceoMail), not an error on its side
+    const tried = failed && !/Resend 4\d\d/.test(result);
+    const state = underWay(a) ? "sending" : a.status === "allowed" ? "sent" : a.status === "refused" ? "refused" : a.status !== "failed" || tried ? "unsure" : "failed";
+    return [{ id: a.id, draft: draftKey(a), to: m.to, subject: m.subject, text: a.sending?.changed ? null : m.text, from: from(a), t: dayTime(at), state, time: parseIso(at).getTime(),
+      why: state !== "failed" ? null : failed ? "the provider did not accept it." : result.replace(/^Mail (?:reply )?to \S+ not sent: /, "") }];
+  }).sort((x, y) => y.time - x.time || Number(y.id) - Number(x.id));
+  const quiet = all.filter((m) => m.state === "sent" || m.state === "refused").slice(5);
+  return all.filter((m) => !quiet.includes(m)).map(({ time: _, ...m }) => m);
 }
 
 const mailShown = (m: unknown): ForYou["mail"] => {
@@ -206,13 +279,18 @@ const mailText = (m: unknown): string => {
 };
 
 /** The agents' prepared tasks for the founder, oldest first. */
-function taskItems(): ForYou[] {
-  return openFounderTasks().map((t) => ({
-    title: t.title, short: firstSentence(t.why), since: `${t.time.slice(8, 10)}.${t.time.slice(5, 7)}.`, task: t.id, from: from(t),
-    parts: ([["From", from(t) + (t.asks > 1 ? ` (asked ${t.asks} times)` : "")], ["Why", t.why], ["Link", t.link],
-      ["Steps", t.steps.map((x, i) => `${i + 1}. ${x}`).join("\n")], ["Prepared", t.prepared.join("\n")], ["Done when", t.done_when]] as [string, string][])
-      .filter(([, v]) => v),
-  }));
+export function taskItems(): ForYou[] {
+  return openFounderTasks().map((t): ForYou => {
+    const reader = readerOf(t);
+    const answerKey = versionOf(t.id, t.who, t.label, reader, t.product ?? "company", t.time);
+    return {
+      title: t.title, short: firstSentence(t.why), since: `${t.time.slice(8, 10)}.${t.time.slice(5, 7)}.`, task: t.id, from: from(t), ...(reader === t.who ? {} : { to: ceoName() }),
+      answerKey, version: versionOf(answerKey, t.title, t.why, t.link, t.steps, t.prepared, t.done_when),
+      parts: ([["From", from(t) + (t.asks > 1 ? ` (asked ${t.asks} times)` : "")], ["Why", t.why], ["Link", t.link],
+        ["Steps", t.steps.map((x, i) => `${i + 1}. ${x}`).join("\n")], ["Prepared", t.prepared.join("\n")], ["Done when", t.done_when]] as [string, string][])
+        .filter(([, v]) => v),
+    };
+  });
 }
 
 /** What the founder last wrote to the CEO, open or already read (only the texts). */
@@ -232,11 +310,15 @@ export function board(): Record<string, unknown> | null {
   const parts = text.split(SECTION);
   const section: Record<string, string> = {};
   for (let i = 1; i < parts.length - 1; i += 2) section[parts[i]] = parts[i + 1].trim();
-  const proposals = [...(section.Proposals ?? "").matchAll(/^\d+\.\s*What:\s*(.+?)(?:\s+Why:|$)/gm)].map((m) => short(m[1], 90)).slice(0, 3);
+  // each proposal whole, what and why, so the founder can read it before passing it on
+  const proposals = [...(section.Proposals ?? "").matchAll(/^\d+\.\s*What:\s*(.+?)(?:\s+Why:\s*(.+?))?\s*$/gm)]
+    .map((m) => ({ what: m[1].trim(), why: (m[2] ?? "").trim() })).slice(0, 3);
   const day = reports.at(-1)!.replace(/\.md$/, "");
   const date = /^\d{4}-\d\d-\d\d$/.test(day) ? day.split("-").reverse().join(".") : day;
   const written = new Set(writtenToCeo());
-  const goOn = proposals.map((v) => ({ text: v, continue: BOARD_PASSED.some((w) => written.has(w + v)) }));
+  // a proposal passed on before HQ showed them whole went with its first 90 characters
+  const passed = (v: string) => BOARD_PASSED.some((w) => written.has(w + v) || written.has(w + short(v, 90)));
+  const goOn = proposals.map((v) => ({ text: v.what, why: v.why, continue: passed(v.what) }));
   const read = [...written].some((t) => BOARD_READ.some((g) => t.startsWith(g.replace("%s", date))));
   return { day, date, sentence: firstSentence(section["Why it is not working"] || section.Situation), proposals: goOn,
     open: !read && !(goOn.length && goOn.every((v) => v.continue)), text: short(text, 6000) };
@@ -347,12 +429,14 @@ function build(name: string, v: Unit): Record<string, unknown> | null {
 export function team(): Record<string, unknown>[] {
   const [, bs] = unitSettingsOf();
   const st = ceoState();
+  // since when someone works: the start of the running block, for HQ's line "Ben is working since 08:23"
   const people: Record<string, unknown>[] = [{ id: "ceo", name: ceoName(), title: ceoTitle(), image: pictureOf("ceo", config().picture), active: true,
-    working: Boolean(st.block), last_result: null }];
+    working: Boolean(st.block), since: st.block?.start ?? null, last_result: null }];
   for (const [name, v] of Object.entries(bs)) {
     const res = jsonlTail<{ what: string }>(join(home(), name + "_results.jsonl"), 1);
+    const block = unitState(name).block;
     people.push({ id: name, name: v.person || v.title, title: v.title, image: pictureOf(v.person, v.picture), active: Boolean(v.active),
-      working: Boolean(unitState(name).block), last_result: res.length ? brief(res.at(-1)!.what, 80) : null, build: build(name, v) });
+      working: Boolean(block), since: block?.start ?? null, last_result: res.length ? brief(res.at(-1)!.what, 80) : null, build: build(name, v) });
   }
   return people;
 }
@@ -482,6 +566,7 @@ function nowDoing(name: string, v: Unit, st: ReturnType<typeof unitState>, job: 
   }
   const c = config();
   if (nightRest(c, unitNow(), ceoState())) return ["wait", `night rest until ${c.night_rest_until ?? 7}:00`];
+  if (st.folder_gone) return ["wait", "waiting: the folder of its project is gone"];
   if (job.new) return ["go", "starts the new order shortly"];
   const post = readInbox(name);
   if (st.continue) return ["go", "continues shortly"];
@@ -501,6 +586,7 @@ function nowDoing(name: string, v: Unit, st: ReturnType<typeof unitState>, job: 
       && r.time.slice(0, 16) >= (st.order_since ?? "").slice(0, 16));
     return ["wait", asked ? `waiting for an answer from ${who(asked.to)}` : "waiting for an answer from the CEO"];
   }
+  if (st.asleep) return ["wait", "sleeps until something new comes"];
   if (v.wake === "regular" && st.next_due) return ["wait", `next wake-up call ${dayTime(st.next_due)}`];
   return ["wait", "waiting for an order"];
 }
@@ -741,9 +827,9 @@ function browserState(): { name: string; ok: boolean; text: string }[] {
 
 /** One point per service: is it running, and how did its last run end (read only). */
 export const servicesView = {
-  list(): Record<string, unknown>[] {
+  list(service = serviceControl.status("service"), beat = lastBeat()): Record<string, unknown>[] {
     return Object.entries(SERVICES).flatMap(([name, d]) => {
-      const r = serviceControl.status(name);
+      const r = name === "service" ? service : serviceControl.status(name);
       if (!r.loaded && d.wanted && !d.wanted()) return []; // not needed here and not installed
       // the watch writes its log only when it had to act; its memory file shows every round
       const log = name === "watch" ? join(paths.state, "liveness.json") : join(paths.logs, d.log);
@@ -759,7 +845,7 @@ export const servicesView = {
         text = ok ? (last ? "last " + dayTime(last) : "not run yet") : "last run failed";
       }
       return [{ name: d.title, ok, text }];
-    }).concat([signOfLife(), ...browserState()]);
+    }).concat([signOfLife(currentBeat(beat, service.started)), ...browserState()]);
   },
 };
 
@@ -775,6 +861,8 @@ export function settingsView(): Record<string, unknown> {
   const c = config();
   const s = (existsSync(mailFiles.sender) ? JSON.parse(readFileSync(mailFiles.sender, "utf8")) : {}) as Record<string, unknown>;
   const to = outreach.firstContactCountries();
+  // HQ is a process of its own: the service forgets its count after each block, HQ's would show the old one for minutes
+  forgetWeekTokens();
   return { reasoning: c.reasoning ?? "high", block_minutes: c.block_minutes ?? 90, conversation_k: Math.round(conversationLimit(c) / 1000),
     board_active: c.board_active !== false, activity: activity(c),
     mail_notices: c.mail_notices !== false, notice_mailbox: inbox.connectedMailbox(),
@@ -822,22 +910,24 @@ export function situation(): Record<string, unknown> {
   const chat = said.map((m) => ({
     source: m.source === "ceo" ? "ceo" : "you", t: (m.time ?? "").slice(11, 16), day: (m.time ?? "").slice(0, 10), text: long(m.text),
     ...(m.source === "ceo" && m.files?.length ? { files: m.files.map((f, i) => ({ name: basename(f), url: `/chatfile?t=${encodeURIComponent(m.time ?? "")}&n=${i}` })) } : {}) }));
+  const service = serviceControl.status("service");
+  const beat = lastBeat();
   const lastCeo = [...chat].reverse().find((m) => m.source === "ceo");
   return {
-    now: isoLocal(unitNow(), "minutes"), studio: config().studio ?? "", founder: config().founder ?? "", next_block: nextBlock(), paused: existsSync(join(paths.state, "PAUSE")),
-    signed_out: noneSignedIn(config()),
+    now: isoLocal(unitNow(), "minutes"), folder: folderKey(), studio: config().studio ?? "", founder: config().founder ?? "", next_block: nextBlock(), paused: existsSync(join(paths.state, "PAUSE")),
+    signed_out: noneSignedIn(config()), service_down: serviceDown(service, beat),
     // whether the founder also talks with the team in Telegram (without reading the bot's token)
     telegram: credentials.has("telegram-bot"),
     welcome: welcomeView(),
     numbers: { reached: (z.person ?? 0) + (z.public ?? 0), replies: z.reply ?? 0, payments: metrics.paying_customers?.value ?? 0,
       turnover: monthTurnover() },
-    history: history(), for_you: forYou(), replies: replies(), board: board(),
+    history: history(), for_you: forYou(), decided_mails: decidedMails(), replies: replies(), board: board(),
     ceo: lastCeo ? { t: lastCeo.t, sentence: leadSentence(lastCeo.text) } : null, deadlines: deadlines(),
     tracks: Object.fromEntries(Object.entries(readTracks()).map(([key, v]) => [key, v && typeof v === "object" ? { ...v, short: brief(v.state, 120) } : v])),
     texts: zentraleTexts(), sales: salesView(), channels: channelEffort(), team: team(), tasks: tasks(), channel: channelLines(50, 20000), posts: postsView(12, 20000), comments: commentsView(), chat,
     quota: { percent: k.percent, reset: resetText(k) }, budget: budget(), ideas: ideasView(), updates: updatesView(), project_folders: projectFolders(), finance: finance(), limits: limits(),
-    settings: settingsView(), shell: servicesView.list(), update: updateView(), for_sale: Object.values(forSale()).map((p) => ({ name: p.name, since: dayTime(p.since) })),
-    requests: requestsView(), projects: projectsView(), knowledge: knowledgeView(), routines: routinesView(),
+    settings: settingsView(), shell: servicesView.list(service, beat), update: updateView(), for_sale: Object.values(forSale()).map((p) => ({ name: p.name, since: dayTime(p.since) })),
+    requests: requestsView(), projects: projectsView(), orders_split: ordersSplit(), knowledge: knowledgeView(), routines: routinesView(),
     fallback: fallbackView(config()), config_history: configHistory(10).map((h) => ({ t: dayTime(h.time), message: h.message, files: h.files })),
   };
 }
@@ -920,19 +1010,61 @@ export function thread(who: string): Record<string, unknown> | null {
   return { id: who, name: names[who], open: Boolean(unitState(who).order_open || job.new), items: items.slice(-40).map((i) => ({ ...i, t: dayTime(i.time) })) };
 }
 
+/** A restarted service can still have its predecessor's heartbeat on disk. */
+function currentBeat(last: string | null, started?: string): string | null {
+  return last && started && parseIso(last) < parseIso(started) ? null : last;
+}
+
 /** The company service's last sign of life, for the list of services. */
-function signOfLife(): { name: string; ok: boolean; text: string } {
-  const last = lastBeat();
+function signOfLife(last: string | null): { name: string; ok: boolean; text: string } {
   const minutes = last ? (unitNow().getTime() - parseIso(last).getTime()) / 60_000 : Infinity;
   return { name: "Sign of life", ok: minutes <= livenessSettings.staleMinutes, text: last ? "last " + dayTime(last) : "none yet" };
 }
 
-/** The company's projects: phase (building or selling), how far the build plan is, and once it sells, its numbers. */
+/**
+ * Why the company's service does not work, or null while it does: not set up, stopped, or running without a sign of
+ * life for longer than the watch allows. Where HQ otherwise says the company runs, it says this instead. The demo has
+ * no service.
+ */
+export function serviceDown(r = serviceControl.status("service"), last = lastBeat()): "not set up" | "stopped" | "silent" | null {
+  if (process.env.AVS_DEMO) return null;
+  if (!r.loaded) return "not set up";
+  if (!r.running) return "stopped";
+  // Before the first heartbeat, allow the same grace period from a known start.
+  const since = currentBeat(last, r.started) ?? r.started;
+  return since && (unitNow().getTime() - parseIso(since).getTime()) / 60_000 > livenessSettings.staleMinutes ? "silent" : null;
+}
+
+/**
+ * The company's projects: phase (building or selling), how far the build plan is, and once it sells, its numbers; with the
+ * founder's goal and rank, who worked on it this week, what its folder holds and its repository.
+ */
 export function projectsView(): Record<string, unknown>[] {
-  return projectStatuses(sales(), isoLocal(addDays(unitNow(), -7))).map((p) => ({
-    ...p, for_sale: p.for_sale ? dayTime(p.for_sale) : null, ceo_plan: ceoPlan(p.name),
-    outside: p.outside ? { t: dayTime(p.outside.time), text: p.outside.text } : null,
-  }));
+  const goals = projectGoals();
+  const work = ordersByProject();
+  const health = cockpitHealth();
+  return projectStatuses(sales(), isoLocal(addDays(unitNow(), -7))).map((p) => {
+    const g = goals.find((x) => x.name === p.name);
+    const team = Object.entries(work[p.name] ?? {}).filter(([who]) => who).map(([who, n]) => ({ id: who, n })).sort((a, b) => b.n - a.n);
+    return {
+      ...p, for_sale: p.for_sale ? dayTime(p.for_sale) : null, ceo_plan: ceoPlan(p.name),
+      outside: p.outside ? { t: dayTime(p.outside.time), text: p.outside.text } : null,
+      rank: g?.rank ?? goals.length + 1, ranked: g?.ranked ?? false, ranks: goals.length, goal: g?.goal ?? "", paused: g?.paused ?? false,
+      orders_7d: team.reduce((a, b) => a + b.n, 0), team, health: health(p.folder),
+      repo: repoOf(p.folder, g?.repo ?? null), repo_given: Boolean(g?.repo), layout: layoutOf(p.folder),
+      notes: (g?.notes ?? []).map((n) => ({ time: n.time, t: dayTime(n.time), text: n.text })),
+      deadlines: (g?.deadlines ?? []).map((d) => {
+        const days = Math.round((parseIso(d.until).getTime() - parseIso(today()).getTime()) / 86_400_000);
+        return { what: d.what.replace(/ \(`.*$/, ""), until: strftime(parseIso(d.until), "%d.%m."), days };
+      }),
+    };
+  }).sort((a, b) => a.rank - b.rank);
+}
+
+/** Where the orders of the last week went: per project, to work for all of them, and those that named none. */
+export function ordersSplit(): { name: string; n: number }[] {
+  return Object.entries(ordersByProject()).map(([name, units]) => ({ name, n: Object.values(units).reduce((a, b) => a + b, 0) }))
+    .sort((a, b) => b.n - a.n);
 }
 
 /** What the founder was told, on Telegram or only here, newest first. */

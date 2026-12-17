@@ -60,7 +60,7 @@ export function UsageBody() {
       {!shown ? <p className="lbl">{loading ? t("Loading …") : t("No usage readable")}</p> : !shown.blocks ? <Empty>{t("No block used tokens in this time")}</Empty> : (
         <>
           <section className="card" style={{ padding: "18px 20px" }}>
-            <b style={{ fontSize: 34, fontWeight: 700 }}>{amount(shown.tokens)}</b>
+            <b style={{ fontSize: "var(--fs-lt)", fontWeight: 700 }}>{amount(shown.tokens)}</b>
             <span className="lbl" style={{ display: "block" }}>
               {t(shown.blocks === 1 ? "tokens in 1 block · {fresh} of them new, the rest re-read" : "tokens in {n} blocks · {fresh} of them new, the rest re-read", { n: shown.blocks, fresh: amount(shown.fresh) })}
             </span>
@@ -76,7 +76,7 @@ export function UsageBody() {
                     <b style={{ fontWeight: 600 }}>{p.name}</b>
                     <span className="lbl">{amount(p.tokens) + " · " + percent(p.share)}</span>
                   </span>
-                  <Bar part={p.tokens} of={shown.people[0].tokens} />
+                  <Bar part={p.tokens} of={shown.tokens} />
                   <span className="lbl" style={{ marginTop: 6 }}>
                     {t(p.blocks === 1 ? "1 block" : "{n} blocks · {per} per block", { n: p.blocks, per: amount(p.blocks ? p.tokens / p.blocks : 0) })}
                   </span>
@@ -92,7 +92,7 @@ export function UsageBody() {
                     <b style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{p.name ?? t("No project recognised (posts, books, leading …)")}</b>
                     <span className="lbl" style={{ whiteSpace: "nowrap" }}>{amount(p.tokens) + " · " + percent(p.share)}</span>
                   </span>
-                  <Bar part={p.tokens} of={shown.projects[0].tokens} />
+                  <Bar part={p.tokens} of={shown.tokens} />
                   <span className="lbl" style={{ marginTop: 6 }}>{p.by.map((b) => b.name + " " + amount(b.tokens)).join(" · ")}</span>
                 </div>
               ))}

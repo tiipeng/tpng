@@ -30,7 +30,7 @@ describe("posting through Meta", () => {
     vi.spyOn(metaApi, "send").mockImplementation(async (url, c) => {
       calls.push({ url, form: c.form ?? {}, file: c.file?.path, raw: c.raw?.headers });
       const hit = Object.keys(answers).find((k) => url.includes(k));
-      return { status: hit ? 200 : 500, body: hit ? answers[hit] : { error: { message: "unknown call" } } };
+      return { status: hit ? 200 : 400, body: hit ? answers[hit] : { error: { message: "unknown call" } } };
     });
     postizApi.call = async () => {
       throw new PostizError("Postiz must not be asked");
@@ -98,7 +98,7 @@ describe("posting through Meta", () => {
     expect(calls[0].form).toEqual({ media_type: "TEXT", text: "Hello", access_token: "th-token" });
     answers = { "/t1": { status: "FINISHED" } };
     const s = await postStates({ "meta:threads:t1": "2026-01-02T10:00:00" });
-    expect(s["meta:threads:t1"]).toEqual(["ERROR", null, "Threads answers 500: unknown call"]);
+    expect(s["meta:threads:t1"]).toEqual(["ERROR", null, "Threads answers 400: unknown call"]);
   });
 
   it("reads comments only with the rights for it, and what came after an answer is new again", async () => {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { credentials, isoLocal, log, paths, readJson, writeJson } from "@avs/core";
 import { ceoFiles, notify } from "../ceo/settings.js";
@@ -118,6 +118,7 @@ async function syncProduct(token: string, folder: string, name: string, s: Gumro
 export async function syncGumroad(token: string): Promise<void> {
   const b = book();
   for (const p of Object.values(forSale())) {
+    if (existsSync(join(paths.state, "PAUSE"))) break;
     const s = saleSetup(p.folder);
     if (!s || typeof s !== "object" || !("checkout" in s)) continue;
     const hash = fingerprint(p.folder, s);
@@ -198,7 +199,7 @@ export function countCustomers(): void {
   writeJson(ceoFiles.metrics, metrics);
 }
 
-/** One round: products up, then sales in; at most every few minutes, and nothing without the token. */
+/** One round: products up, unless the founder paused, then sales in; at most every few minutes, and nothing without the token. */
 export async function gumroadRound(): Promise<void> {
   if (Date.now() / 1000 - gumroadApi.lastCheck < gumroadApi.everySeconds) return;
   gumroadApi.lastCheck = Date.now() / 1000;

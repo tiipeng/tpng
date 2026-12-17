@@ -19,6 +19,8 @@ export interface Person {
   image: string | null;
   active: boolean;
   working: boolean;
+  /** When the running block started (ISO time with the company's offset), while someone works. */
+  since?: string | null;
   last_result: string | null;
   build?: Build | null;
 }
@@ -71,19 +73,42 @@ export interface ForYou {
   parts: [string, string][];
   task?: string;
   from?: string;
+  /** Who reads the answer when it is not the one who asked: that unit is switched off. */
+  to?: string;
   approval?: string;
   action?: string;
   image?: string | null;
   video?: string | null;
   /** The mail an approval is about, with its attachments' names. */
   mail?: { to: string; subject: string; text: string; files: string[] };
+  /** An approval's own key: what this device keeps for it is kept under this, not under its number. */
+  draft?: string;
+  /** Which request or recipient a draft belongs to, even when titles match. */
+  answerKey?: string;
+  /** What a request or task asks, as a key: an answer counts only for the version it was started on. */
+  version?: string;
+}
+
+/** What became of a mail the founder decided about; "unsure" may have gone out all the same. */
+export interface DecidedMail {
+  id: string;
+  draft: string;
+  to: string;
+  subject: string;
+  /** Null while HQ cannot say it: the founder changed the text, and how the sending ended is not known yet. */
+  text: string | null;
+  from: string;
+  t: string;
+  state: "sending" | "sent" | "failed" | "unsure" | "refused";
+  why: string | null;
 }
 
 export interface Board {
   day: string;
   date: string;
   sentence: string;
-  proposals: { text: string; continue: boolean }[];
+  /** Each proposal whole: what to do, and why (its chance and risk). */
+  proposals: { text: string; why?: string; continue: boolean }[];
   open: boolean;
   text: string;
 }
@@ -267,6 +292,8 @@ export interface Service {
 
 export interface Situation {
   now: string;
+  /** The company's folder itself: a copy in its place is another one. Missing from an older HQ. */
+  folder?: string | null;
   studio: string;
   /** The founder's first name. */
   founder?: string;
@@ -275,6 +302,8 @@ export interface Situation {
   paused: boolean;
   /** No AI is signed in for the team yet: nothing starts until tpng setup. */
   signed_out?: boolean;
+  /** The company's service is not set up, stopped or silent: nothing starts, whatever else the state says. */
+  service_down?: "not set up" | "stopped" | "silent" | null;
   telegram?: boolean;
   /** The CEO's welcome from the setup; shown on the first opening. */
   welcome: { greeting: string; intros: Record<string, string>; seen: boolean } | null;
@@ -287,6 +316,7 @@ export interface Situation {
   channels: { channel: string; actions: number; needed: number; expired: number }[];
   history: Day[];
   for_you: ForYou[];
+  decided_mails?: DecidedMail[];
   replies: Reply[];
   board: Board | null;
   ceo: { t: string; sentence: string } | null;
@@ -314,6 +344,8 @@ export interface Situation {
   requests: { id: string; from: string; to: string; fromName: string; toName: string; text: string; t: string }[];
   config_history: { t: string; message: string; files: string[] }[];
   projects: ProjectView[];
+  /** Where the orders of the last week went: per project name, "company" for all of them, "" for those that named none. */
+  orders_split?: { name: string; n: number }[];
   routines: { id: string; unit: string; name: string; when: string; text: string; last: string | null }[];
   fallback: { on: boolean; active: boolean; ready: string[] };
   knowledge: KnowledgeFile[];
@@ -346,6 +378,25 @@ export interface ProjectView {
   outside: { t: string; text: string } | null;
   quiet: boolean;
   ceo_plan: CeoPlan | null;
+  /** The founder's order of the projects: rank 1 comes first in every unit's queue. */
+  rank: number;
+  ranked: boolean;
+  ranks: number;
+  goal: string;
+  paused: boolean;
+  orders_7d: number;
+  /** Who got orders for it in the last week, most first. */
+  team?: { id: string; n: number }[];
+  /** Its repository on GitHub; repo_given when the founder linked it, not only found as the folder's origin. */
+  repo?: string | null;
+  repo_given?: boolean;
+  /** Its folders with how many files each holds; the team's are team/<unit>. */
+  layout?: { path: string; files: number }[];
+  /** What the founder wants to hold for it until they take it back. */
+  notes?: { time: string; t: string; text: string }[];
+  deadlines: { what: string; until: string; days: number }[];
+  /** The daily health check of the project folder (Cockpit), or null without one. */
+  health: { attention: string | null; high: number; medium: number; low: number; findings: string[] } | null;
 }
 
 export interface Run {

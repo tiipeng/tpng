@@ -2,9 +2,9 @@ import { createDecipheriv, createECDH, createVerify, hkdfSync, createPublicKey }
 import { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addDays, credentials, instance, isoLocal, localDate, strftime, today } from "@avs/core";
+import { addDays, credentials, instance, isoLocal, localDate, paths, strftime, today } from "@avs/core";
 import { inbox, mailFiles, mailHooks, outreach } from "@avs/mail";
-import { config, updatesFile } from "../agents/ceo/settings.js";
+import { ceoFiles, config, founderMessages, updatesFile } from "../agents/ceo/settings.js";
 import { humansHistory, outsidePath } from "../agents/units/outside.js";
 import { readInbox } from "../agents/units/messages.js";
 import { resolveUnit, saveUnit, settings as unitSettingsOf, unitSettings } from "../agents/units/settings.js";
@@ -135,6 +135,25 @@ describe("HQ over HTTP", () => {
     expect((await req("POST", "/message", { text: " " }, cookie))[0]).toBe(400);
   });
 
+  it("a message reaches the CEO whole or not at all, its last words and a file's path included", async () => {
+    const cookie = await signIn();
+    const path = "\nFile: " + join(t.tmp, "from-founder", "20311114-100000-ab12-offer.pdf");
+    const whole = ["x".repeat(3999), "x".repeat(4000), "x".repeat(3998) + "👍", "x".repeat(4000 - path.length) + path];
+    for (const text of whole) expect((await req("POST", "/message", { text: `  ${text}\n ` }, cookie))[0]).toBe(204);
+    for (const text of ["x".repeat(4001), "x".repeat(3999) + "👍", "x".repeat(4001 - path.length) + path, "x".repeat(20_001)]) {
+      const [status, , body] = await req("POST", "/message", { text }, cookie);
+      expect([status, body.toString()]).toEqual([400,
+        "This message is too long to send. HQ takes at most 4000 characters at once, including the paths of attached files."]);
+    }
+    expect(founderInbox()).toEqual(whole);
+    expect((await req("POST", "/limit", { text: "x".repeat(20_001) }, cookie))[0], "the other routes answer as before").toBe(413);
+  });
+
+  it("a project's description that is far too long gets its reason, not the one for an image", async () => {
+    const [status, , body] = await req("POST", "/project", { title: "Menus", text: "x".repeat(21_000) }, await signIn());
+    expect([status, body.toString()]).toEqual([400, "The description is too long, so the project was not taken in. Characters too many: 17000."]);
+  });
+
   it("the public team line is off by default and only says who works when switched on", async () => {
     expect((await req("GET", "/public/team"))[0]).toBe(404);
     hqPublic.origin = () => "https://site.example";
@@ -147,7 +166,7 @@ describe("HQ over HTTP", () => {
     for (const m of body.team) expect(Object.keys(m).sort()).toEqual(["cause", "from", "id", "name", "role", "since", "working"]);
     const saved = instance.values;
     try {
-      instance.values = { ...instance.values, hq_access: "tailscale" } as never; // HQ only in Tailscale
+      instance.values = { ...instance.values, hq_access: "tailscale", hq_url: "" } as never; // HQ only in Tailscale
       expect((await app().request("/public/team")).status).toBe(200);
       expect((await app().request("/situation")).status).toBe(403);
     } finally {
@@ -237,6 +256,27 @@ describe("HQ over HTTP", () => {
     expect(text).toBe("Not possible: Fiverr\nNo ID");
     expect((await req("POST", "/limit", { nr: "x" }, cookie))[0]).toBe(400);
   });
+
+  it("an answer reaches the CEO whole, or the request still waits and HQ says why", async () => {
+    const cookie = await signIn();
+    const title = "Fiverr seller access for Example Studio";
+    const path = "\nFile: " + join(t.tmp, "from-founder", "offer.pdf");
+    for (const text of ["x".repeat(4001), "x".repeat(3999) + "👍", "x".repeat(4001 - path.length) + path]) {
+      for (const how of [{}, { no: true }, { question: true }]) {
+        const [status, , body] = await req("POST", "/done", { title, text, ...how }, cookie);
+        expect([status, body.toString()]).toEqual([400, "Your answer is too long, so nothing was sent and the task is still open. Characters too many: 1."]);
+      }
+    }
+    expect(existsSync(join(t.tmp, "founder_inbox.jsonl")), "nothing was sent").toBe(false);
+    expect(forYou().map((f) => f.title)).toContain(title);
+    const image = "data:image/png;base64," + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString("base64");
+    expect((await req("POST", "/done", { title, text: "This one?", question: true, image }, cookie))[0]).toBe(204);
+    expect(founderInbox()[0], "a question takes its image along").toMatch(/This one\?\nImage: \S+\.png$/);
+    const text = "x".repeat(4000 - path.length) + path;
+    expect((await req("POST", "/done", { title, text: `  ${text}\n` }, cookie))[0]).toBe(204);
+    expect(founderInbox()[1]).toBe(`Done: ${title}\n${text}`);
+    expect(forYou().map((f) => f.title)).not.toContain(title);
+  });
 });
 
 describe("what HQ shows", () => {
@@ -273,6 +313,113 @@ describe("what HQ shows", () => {
     expect(text).toContain("- What for: Put the offer where buyers search. More text.\n- Status: done (");
   });
 
+  it("of requests with the same name the answered one is closed, and none while HQ cannot tell which", () => {
+    const file = join(config().memory, "REQUESTS.md");
+    const closed = "done (earlier)";
+    /** The requests' statuses after one answer. */
+    const after = (requests: [number, string][], data: Record<string, unknown>, title = "Shop account") => {
+      writeFileSync(file, "# Requests for means\n" + requests.map(([day, status]) => `\n## ${title} (${nov(day)})\n- Who: Robin\n- Status: ${status}\n`).join(""));
+      expect(done({ title, ...data })).toBe(true);
+      return [...readFileSync(file, "utf8").matchAll(/^- Status: (.*)$/gm)].map((m) => (m[1] === closed ? closed : m[1].split(" (")[0]));
+    };
+    const [second, third] = [nov(12, false), nov(14, false)];
+    expect(after([[12, closed], [14, "open"]], { since: third }), "the closed one keeps its status").toEqual([closed, "done"]);
+    expect(after([[12, closed], [14, "open"]], { no: true }), "also from a page that does not say the day").toEqual([closed, "not possible"]);
+    expect(after([[12, "open"], [14, "open"]], { since: third })).toEqual(["open", "done"]);
+    expect(after([[12, "open"], [14, "open"]], { since: second })).toEqual(["done", "open"]);
+    expect(founderMessages().some((m) => m.text.includes("have this name"))).toBe(false);
+    for (const [requests, data] of [[[[12, "open"], [14, "open"]], {}], [[[12, "open"], [12, "open"]], { since: second }]] as [[number, string][], Record<string, unknown>][]) {
+      expect(after(requests, { ...data, text: "Opened" })).toEqual(["open", "open"]);
+      expect(founderMessages().at(-1)!.text).toContain("Done: Shop account\nOpened\n(2 open requests have this name, so HQ closed none of them.");
+    }
+    expect(after([[12, "open"]], { since: second }, "Account at the " + "very ".repeat(70) + "long-named bank"), "a long name").toEqual(["done"]);
+  });
+
+  it("a second decision about a request which left the list cannot reach the CEO again", () => {
+    const title = "Open the studio account";
+    writeFileSync(join(config().memory, "REQUESTS.md"), "# Requests\n\n## " + title + " (" + nov(12) + ")\n- Who: Robin\n- Status: open\n");
+    const card = { title, since: nov(12, false), text: "Ready" };
+    expect(done(card)).toBe(true);
+    for (const how of [{}, { no: true }, { question: true }]) {
+      expect(done({ ...card, ...how })).toBe("This card is out of date. Check the current request first.");
+    }
+    expect(founderInbox()).toEqual(["Done: Open the studio account\nReady"]);
+  });
+
+  it("an answer counts only for the request the founder read, also of two with the same name and day", () => {
+    const file = join(config().memory, "REQUESTS.md");
+    const bank = (name: string, status = "open") => `\n## Open the account (${nov(12)})\n- Who: Robin\n- Cost: 0 €\n- Steps: Sign at the ${name} bank.\n- Status: ${status}\n`;
+    const write = (...requests: string[]) => writeFileSync(file, "# Requests for means\n" + requests.join(""));
+    const closed = () => [...readFileSync(file, "utf8").matchAll(/^- Status: (.*)$/gm)].map((m) => m[1].split(" (")[0]);
+    const answer = (f: ReturnType<typeof forYou>[number], how = {}) => done({ title: f.title, since: f.since, version: f.version!, text: "Signed", ...how });
+    const OLD_CARD = "This card is out of date. Check the current request first.";
+    write(bank("NORTH"));
+    const [north] = forYou();
+    const told = founderMessages().length;
+    for (const now of [[bank("SOUTH")], [bank("NORTH", "waiting for Robin: sign at the SOUTH bank")], [bank("NORTH", "done")], [bank("NORTH", "done"), bank("NORTH")]]) {
+      write(...now);
+      const before = readFileSync(file, "utf8");
+      for (const how of [{}, { no: true }, { question: true }]) expect(answer(north, how)).toBe(OLD_CARD);
+      expect(readFileSync(file, "utf8")).toBe(before);
+    }
+    expect(founderMessages()).toHaveLength(told);
+    write(bank("SOUTH"), bank("NORTH ").replace("0 €", "0  €"));
+    expect(answer(forYou()[1]), "the second of two").toBe(true);
+    expect(closed()).toEqual(["open", "done"]);
+    write(bank("NORTH"), bank("NORTH"));
+    expect(answer(forYou()[1]), "word for word the same").toBe(true);
+    expect(closed()).toEqual(["open", "done"]);
+    write("\n## Another (" + nov(12) + ")\n- Who: Robin\n- Status: open\n", bank("NORTH").replace("0 €", "0  €"));
+    expect(answer(north), "elsewhere in the file and with other spaces it is the same").toBe(true);
+    expect(closed()).toEqual(["open", "done"]);
+  });
+
+  const review = (step: string) => "\n## Review (" + nov(12) + ")\n- Who: Robin\n- Steps: " + step + "\n- Status: open\n";
+
+  it.each(["swap", "replace", "remove"])("checks the request again at delivery when other edits %s the list", (change) => {
+    const file = join(config().memory, "REQUESTS.md");
+    const a = review("First"), b = review("Second");
+    writeFileSync(file, a + b);
+    const { title, since, version } = forYou()[0];
+    // Another writer changes the file while the answer goes into the inbox.
+    const inbox = ceoFiles.founderInbox;
+    Object.defineProperty(ceoFiles, "founderInbox", { configurable: true, get() {
+      writeFileSync(file, change === "swap" ? b + a : change === "replace" ? b : "");
+      return inbox;
+    } });
+    try {
+      expect(done({ title, since, version: version!, text: "First reviewed" })).toBe(true);
+    } finally {
+      Object.defineProperty(ceoFiles, "founderInbox", { configurable: true, writable: true, value: inbox });
+    }
+    expect(founderInbox()).toHaveLength(1);
+    const states = [...readFileSync(file, "utf8").matchAll(/^- Status: (\w+)/gm)].map((m) => m[1]);
+    expect(states).toEqual(change === "swap" ? ["open", "done"] : change === "replace" ? ["open"] : []);
+  });
+
+  it("identifies the request in the inbox for questions about namesakes", () => {
+    writeFileSync(join(config().memory, "REQUESTS.md"), review("First") + review("Second"));
+    for (const { title, since, version } of forYou()) {
+      expect(done({ title, since, version: version!, question: true, text: "Which one?" })).toBe(true);
+    }
+    const [one, two] = founderInbox();
+    expect(one).toContain("First");
+    expect(two).toContain("Second");
+    expect(forYou()).toHaveLength(2);
+  });
+
+  it("does not accept a request from another installation with the same text", () => {
+    const original = paths.state;
+    const { title, since, version } = forYou()[0];
+    try {
+      paths.state = join(t.tmp, "another");
+      expect(done({ title, since, version: version!, text: "Ready" })).toBe("This card is out of date. Check the current request first.");
+    } finally {
+      paths.state = original;
+    }
+    expect(forYou()).toHaveLength(2);
+  });
+
   it("only open requests for the founder show up", () => {
     const f = forYou();
     expect(f.map((x) => x.title)).toEqual(["Fiverr seller access for Example Studio", "Finish company sign-up"]);
@@ -300,6 +447,8 @@ describe("what HQ shows", () => {
       + "Proposals:\n1. What: Build a download product Why: Because.\n2. What: End the search test Why: That is why.\n");
     let b = board()!;
     expect([b.date, b.open, (b.proposals as { continue: boolean }[]).map((v) => v.continue)]).toEqual([nov(14), true, [false, false]]);
+    // whole, with the why, for the founder to read
+    expect(b.proposals).toMatchObject([{ text: "Build a download product", why: "Because." }, { text: "End the search test", why: "That is why." }]);
     toCeo(BOARD_PASSED[0] + "Build a download product");
     b = board()!;
     expect([b.open, (b.proposals as { continue: boolean }[]).map((v) => v.continue)]).toEqual([true, [true, false]]);

@@ -21,10 +21,11 @@ export function watchdogRound(): string[] {
   for (const [name, v] of Object.entries(bs)) {
     const st = unitState(name);
     const job = order(name);
-    if (!v.active || !st.order_open || st.block || st.braked || st.order_due || st.watchdog === unitToday() || !job.text) continue;
-    const last = st.last_end ?? job.since;
+    const waiting = job.new && st.folder_gone;
+    if (!v.active || (!st.order_open && !waiting) || st.block || st.braked || st.order_due || st.watchdog === unitToday() || !job.text) continue;
+    const last = waiting ? job.since : st.last_end ?? job.since;
     if (!last || (unitNow().getTime() - parseIso(last).getTime()) / 3_600_000 < watchdogSettings.hours) continue;
-    const why = st.stopped ? `the shell stopped it (${st.stopped})` : st.retry_after ? "its runtime keeps failing"
+    const why = st.folder_gone ? `the folder of its project, ${st.folder_gone}, is gone` : st.stopped ? `the shell stopped it (${st.stopped})` : st.retry_after ? "its runtime keeps failing"
       : st.continue === false ? "it said it is waiting" : "nothing started it again";
     deliver("shell", "ceo", `Watchdog: ${label(v)} has an open order since ${String(job.since).slice(0, 16).replace("T", " ")} and no `
       + `block for ${watchdogSettings.hours} hours; ${why}. Order: ${job.text.slice(0, 300)}\nCheck what it claims against the evidence `

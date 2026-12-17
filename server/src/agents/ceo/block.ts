@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isDir } from "../company/project-folder.js";
 import { plannedModel } from "../company/model-plan.js";
 import { basename, join } from "node:path";
 import { addMinutes, gitLines, isoLocal, log, outage, outageOver, parseIso, paths, secondsBetween, sleep, strftime, writeJson, writeJsonLines } from "@avs/core";
@@ -14,12 +15,14 @@ import { applyAnswer } from "./answer.js";
 import { agentEnv, fileHash, holdPaidApps, progressMark, workFolders } from "./means.js";
 import { commitMemory, ensureCeoMemory, newConversation } from "./memory.js";
 import { afterBlock, coldConversation, conversationLimit, lastBlockNote, ownInput, dropLostConversation } from "../company/conversation.js";
+import { forgetWeekTokens } from "../company/token-cap.js";
 import { blockPrompt, firstPrompt } from "./prompt.js";
 import { commitKnowledge, ensureKnowledge } from "../company/knowledge.js";
 import { announceSkills, countSkillUse, ensureSkillLibrary, ensureSkillRequests, provideSkillsTo, takeSkillRequests } from "../company/skills.js";
 import { noteFallback, switchThread, usableRuntime } from "../company/fallback.js";
 import { memoryHygiene } from "../company/memory-limits.js";
 import { refreshObserved } from "../company/observed.js";
+import { openAgentTools } from "../company/shell-tools.js";
 import { restartRequested } from "../../restart.js";
 import { ceoFiles, ceoSettings, config, founderMessages, inform, notify, save, state, takeFounderMessages, type CeoConfig } from "./settings.js";
 
@@ -37,11 +40,11 @@ function restore(msgs: FounderMessage[], mails: string[]): void {
   if (mails.length) writeJson(mailFiles.unread, [...mails, ...inbox.unread().filter((m) => !mails.includes(m))]);
 }
 
-const isDir = (p: string) => existsSync(p) && statSync(p).isDirectory();
-
 export async function runCeoBlock(kind: string, trigger: string): Promise<void> {
   const c = config();
   const st = state();
+  // the folder it builds in was there and is gone, such as one that moved: it works from its memory, and the old place stays gone
+  if (!isDir(c.work_folder)) c.memory_only = true;
   ensureCeoMemory(c, ceoSeeds);
   let blockId = strftime(unitNow(), "%Y%m%d-%H%M%S");
   while (existsSync(join(paths.logs, "ceo", blockId))) blockId += "b"; // two blocks in the same second
@@ -91,8 +94,14 @@ export async function runCeoBlock(kind: string, trigger: string): Promise<void> 
   log(`CEO block ${blockId} (${trigger})${thread ? "" : ", new conversation"}`);
   const schema = join(runDir, "ceo.schema.json");
   writeFileSync(schema, JSON.stringify(ceoAnswerSchema()));
+  await using _shellTools = await openAgentTools(c as AgentConfig, env);
   let proc;
   try {
+    // The folder may have moved while the tools opened. Keep the unread input for a fresh prompt.
+    if (!isDir(workDir(c))) {
+      restore(msgs, mails);
+      return;
+    }
     provideSkillsTo(workDir(c), "ceo");
     mkdirSync(mailFiles.files, { recursive: true, mode: 0o700 });
     // the CEO works in the browser with the founder's sign-ins and may write its profile
@@ -220,6 +229,7 @@ async function finish(c: CeoConfig, blockId: string, runDir: string, thread: str
   announceSkills("the CEO");
   takeSkillRequests("ceo", "The CEO");
   writeJson(join(runDir, "outcome.json"), { block: blockId, reason, stopped: stop, exit: code, reply: Boolean(answer), usage });
+  forgetWeekTokens();
   log(`CEO block ${blockId} finished${reason ? ` (${reason})` : ""}`);
 }
 

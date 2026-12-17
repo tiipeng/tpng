@@ -7,6 +7,8 @@ import { credentials, instance, paths, SERVICES, wantedServices } from "@avs/cor
 import { RUNTIMES } from "@avs/runtimes";
 import { ceoConfig } from "@avs/shared";
 import { ceoFiles } from "@avs/server/agents/ceo/settings";
+import { askFounder, founderTasks } from "@avs/server/agents/company/founder-tasks";
+import { askFirst, openApprovals } from "@avs/server/agents/company/freedom";
 import { setUpCompany, type TestCompany } from "@avs/server/testing/company";
 import { keyCommand, main } from "./main.js";
 import { makeDemoCompany } from "./demo.js";
@@ -379,6 +381,22 @@ describe("working in the terminal", () => {
     expect(readFileSync(join(t.tmp, "mem", "REQUESTS.md"), "utf8")).toContain("- Status: done (");
     expect(readFileSync(join(t.tmp, "mem", "REQUESTS.md"), "utf8")).toContain("in the terminal)");
     expect(await run("done", "7")).toBe(2);
+  });
+
+  it("an agent's task is answered as in HQ, and only what arrived is called done", async () => {
+    writeFileSync(join(t.tmp, "mem", "REQUESTS.md"), "# Requests\n");
+    const status = () => Object.values(founderTasks()).map((x) => x.status);
+    askFounder("sales", "Lena (Sales)", { title: "Publish the listing", why: "It asks for a human.", link: "", steps: ["Click Publish"], prepared: [], done_when: "It is live" });
+    expect(await run("done", "1", "x".repeat(4001))).toBe(1);
+    expect(out.join()).toContain("Your answer is too long, so nothing was sent");
+    expect(status()).toEqual(["open"]);
+    expect(await run("done", "1", "Published.")).toBe(0);
+    expect(out.at(-1)).toBe("Done: Publish the listing. Lena (Sales) knows.");
+    expect(status()).toEqual(["done"]);
+    askFirst("mail", "sales", "Lena (Sales)", "Mail to kim@shop.example", { to: "kim@shop.example", subject: "Date", text: "Tuesday suits us." });
+    expect(await run("done", "1")).toBe(2);
+    expect(out.join()).toContain("waits for your decision in HQ");
+    expect(openApprovals()).toHaveLength(1);
   });
 
   it("projects come in and switches are set", async () => {

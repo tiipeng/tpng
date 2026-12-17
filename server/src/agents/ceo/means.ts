@@ -6,6 +6,7 @@ import { agentSetup, BROWSER_MCP, cleanBrowserUsage, codexChromeUsage, founderCh
 import { homedir, tmpdir } from "node:os";
 import { config, tools, type CeoConfig } from "./settings.js";
 import { freedomNotes } from "../company/freedom.js";
+import { shellToolsText } from "../company/shell-tools.js";
 import { knowledgeText } from "../company/knowledge.js";
 import { skillsText } from "../company/skills.js";
 import { monthBudget } from "../units/outside.js";
@@ -56,6 +57,8 @@ export function ceoMeansText(c: CeoConfig): string {
   if (!v.all) {
     lines.push(...Object.keys(v.apps ?? {}).map((n) => `- ${n}`), ...(v.mcp ?? []).filter((n) => n !== "node_repl").map((n) => `- ${n}`));
   }
+  const own = (c.runtime || "codex") === "codex" ? shellToolsText() : null;
+  if (own) lines.push(own);
   lines.push(knowledgeText(), skillsText("ceo"));
   return lines.join("\n");
 }

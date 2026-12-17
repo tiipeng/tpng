@@ -307,12 +307,18 @@ function daysSinceCommit(folder: string): number | null {
   return last ? Math.floor((unitNow().getTime() - new Date(last).getTime()) / 86_400_000) : null;
 }
 
-export function projectStatuses(sales: Record<string, SaleRow>, since: string): ProjectStatus[] {
-  const sale = forSale();
+/** The names and folders shown in HQ, without reading every project's plan or running git. */
+export function projectFolders(sale = forSale()): Record<string, string> {
   const registry = readJson<Record<string, string>>(companyProjects.registry(), {});
   // the first product too (config/ceo.json), which the shell did not create; a company without a work folder has none
   for (const [name, folder] of Object.entries(projects())) if (folder && !Object.values(registry).includes(folder)) registry[name] = folder;
   for (const p of Object.values(sale)) if (!Object.values(registry).includes(p.folder)) registry[p.name] = p.folder;
+  return registry;
+}
+
+export function projectStatuses(sales: Record<string, SaleRow>, since: string): ProjectStatus[] {
+  const sale = forSale();
+  const registry = projectFolders(sale);
   const queued = new Set(Object.values(allIdeas()).filter((i) => i.status === "waiting").map((i) => i.project));
   const stats = readJson<Stats | null>(statsFile(), null);
   const views = outsideViews();

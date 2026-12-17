@@ -2,6 +2,8 @@ import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { paths, readJson, readJsonLines, writeJson } from "@avs/core";
 import type { Booking, Idea } from "@avs/shared";
+import { isDir } from "./company/project-folder.js";
+import { projectPath, projects } from "./plans.js";
 import { deliver } from "./units/messages.js";
 
 /**
@@ -29,9 +31,17 @@ function ident(title: string, ideas: Record<string, Idea>): string {
   return k;
 }
 
-/** Stores a new idea; returns its id, or null if the same title is already open. */
-export function addIdea(source: string, idea: Partial<Record<(typeof FIELDS)[number], unknown>>, nowTime: string): string | null {
+type Proposal = Partial<Record<(typeof FIELDS)[number], unknown>>;
+
+/** Stores a new idea, or returns null if the same title is already open. */
+export function addIdea(source: string, idea: Proposal, nowTime: string): string | null {
   const ideas = allIdeas();
+  const id = insertIdea(ideas, source, idea, nowTime);
+  if (id) saveIdeas(ideas);
+  return id;
+}
+
+function insertIdea(ideas: Record<string, Idea>, source: string, idea: Proposal, nowTime: string): string | null {
   const title = String(idea.title ?? "").trim();
   if (!title || Object.values(ideas).some((i) => i.title.toLowerCase() === title.toLowerCase() && ["new", "waiting"].includes(i.status))) {
     return null;
@@ -39,14 +49,28 @@ export function addIdea(source: string, idea: Partial<Record<(typeof FIELDS)[num
   const k = ident(title, ideas);
   const entry = Object.fromEntries(FIELDS.map((f) => [f, String(idea[f] ?? "").trim()])) as Record<string, string>;
   ideas[k] = { ...entry, source, time: nowTime, status: "new" } as Idea;
-  saveIdeas(ideas);
   return k;
 }
 
 /** The founder decides together with the CEO: the CEO is woken to assess a new idea or project. */
-export function askAssessment(from: string, id: string, title: string): void {
+export function askAssessment(from: string, id: string, title: string, onLogFailure?: "warn"): void {
   deliver("shell", "ceo", `New idea from ${from} for the founder: ${title} (id ${id}). Read it in state/ideas.json and give `
-    + "your assessment in the field idea_assessments: does it fit our means and goal, what speaks for and against it, would you run it.", true);
+    + "your assessment in the field idea_assessments: does it fit our means and goal, what speaks for and against it, would you run it.", true, onLogFailure);
+}
+
+/**
+ * The folders that are a project of the company already: the ones it runs, and the ones an idea still open brought. Once
+ * an idea is started only the company's projects count, so a project that moved may also move back.
+ */
+export const takenFolders = (): Set<string> => new Set([...Object.values(projects()),
+  ...Object.values(allIdeas()).flatMap((i) => (i.project && ["new", "waiting"].includes(i.status) ? [i.project] : []))].map(projectPath));
+
+/** A moved project keeps its original name and notes. A waiting idea already registered its own folder. */
+export function availableTitle(title: string, waitingFolder?: string): string | null {
+  const matches = Object.entries(projects()).filter(([n]) => n.toLowerCase() === title.toLowerCase());
+  if (waitingFolder) return matches.find(([, f]) => projectPath(f) === waitingFolder)?.[0] ?? null;
+  if (matches.some(([, f]) => f && isDir(projectPath(f)))) return null;
+  return matches[0]?.[0] ?? title;
 }
 
 /**
@@ -54,13 +78,35 @@ export function askAssessment(from: string, id: string, title: string): void {
  * Both wait for the CEO's assessment and the founder's "Run". Returns the id or a reason why not.
  */
 export function addProject(title: string, text: string, folder: string | null, nowTime: string): [string | null, string] {
-  if (folder !== null && Object.values(allIdeas()).some((i) => i.project === folder && i.status !== "dropped")) {
-    return [null, "This folder is already a project of the company."];
-  }
-  const id = addIdea("founder", { title, idea: text }, nowTime);
+  if (folder !== null && takenFolders().has(projectPath(folder))) return [null, "This folder is already a project of the company."];
+  const name = availableTitle(title);
+  if (!name) return [null, "The company already has a project with this name."];
+  // A previously approved intake can still be waiting for engineering when its folder moves.
+  // Keep its place in line, but register the new location only after the founder confirms it.
+  const previous = folder && projects()[name];
+  const ideas = allIdeas();
+  const pending = previous ? Object.entries(ideas).find(([, i]) => i.title === name && i.existing && i.project
+    && ["waiting", "new"].includes(i.status) && projectPath(i.project) === projectPath(previous)) : undefined;
+  const id = pending?.[0] ?? insertIdea(ideas, "founder", { title: name, idea: text }, nowTime);
   if (!id) return [null, "A project with this title is already open."];
-  if (folder !== null) putIdea(id, { project: folder, existing: true });
-  askAssessment("the founder", id, title);
+  if (folder && pending) {
+    const [, i] = pending;
+    ideas[id] = { ...i, project: folder, status: "new", idea: i.idea === text ? text : i.idea + "\n\n" + text,
+      ceo_note: undefined, ceo_note_time: undefined };
+  } else if (folder !== null) Object.assign(ideas[id], { project: folder, existing: true });
+  saveIdeas(ideas);
+  try {
+    askAssessment("the founder", id, name, "warn");
+  } catch (error) {
+    // Only undo our own entry. Other work may already have reached the file.
+    const current = allIdeas();
+    if (JSON.stringify(current[id]) === JSON.stringify(ideas[id])) {
+      if (pending) current[id] = pending[1];
+      else delete current[id];
+      saveIdeas(current);
+    }
+    throw error;
+  }
   return [id, "ok"];
 }
 

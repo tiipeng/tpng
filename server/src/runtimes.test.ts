@@ -114,6 +114,19 @@ describe("the mailbox seen from the company", () => {
     }
   });
 
+  it("a mail marked [Test] tells the CEO and the units to answer it and build nothing on it", () => {
+    // once a tried-out request became the company's first advertising clip
+    writeFileSync(join(mailFiles.mailbox, "x_m-try.json"), JSON.stringify({ id: "m-try", from: "sam@founder.example",
+      to: ["robin@team.studio.example"], created_at: new Date().toISOString() }));
+    inbox.saveContent("m-try", { subject: "[Test] Free sample", text: "We bake cakes." });
+    writeFileSync(mailFiles.unread, JSON.stringify(["m-try"]));
+    mailboxAccess.newMailboxMails = () => ["m-try"];
+    expect(inbox.situation().join("\n")).toContain("build nothing on it");
+    expect(mailboxText(settings()[1].sales, {}).join("\n")).toContain("build nothing on it");
+    inbox.saveContent("m-try", { subject: "Free sample", text: "We bake cakes." });
+    expect(inbox.situation().join("\n")).not.toContain("build nothing on it");
+  });
+
   it("new mail starts a block and is read afterwards", () => {
     saveCeo({ next_due: new Date(2099, 0, 1).toISOString() });
     const st = { next_due: new Date(2099, 0, 1).toISOString() };

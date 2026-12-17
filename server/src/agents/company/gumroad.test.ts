@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { credentials, paths } from "@avs/core";
@@ -104,5 +104,42 @@ describe("Gumroad checkout", () => {
     calls = [];
     await round();
     expect(calls.find((c) => c.method === "PUT" && c.path === "/products/prod1")!.form.price).toEqual(["2900"]);
+  });
+
+  it("in a pause puts nothing on Gumroad but still reads the sales; the product follows after the resume", async () => {
+    write(product);
+    markForSale(repo);
+    writeFileSync(join(paths.state, "PAUSE"), "Founder\n");
+    await round();
+    expect(calls.map((c) => c.path)).toEqual(["/sales"]);
+    rmSync(join(paths.state, "PAUSE"));
+    await round();
+    expect(calls.some((c) => c.method === "POST" && c.path === "/products")).toBe(true);
+  });
+
+  it("a pause during one product holds the next, even in the same round", async () => {
+    write(product);
+    markForSale(repo);
+    const other = join(t.tmp, "other");
+    mkdirSync(join(other, "deliver"), { recursive: true });
+    writeFileSync(join(other, "deliver", "guide.pdf"), "%PDF-1.4 other");
+    writeFileSync(join(other, "sale.json"), JSON.stringify({ ...product, name: "Other" }));
+    markForSale(other);
+
+    const call = gumroadApi.call;
+    gumroadApi.call = async (...args) => {
+      if (args[2] === "/products") writeFileSync(join(paths.state, "PAUSE"), "Founder\n");
+      return call(...args);
+    };
+    await round();
+    expect(calls.filter((c) => c.path === "/products").map((c) => c.form.name)).toEqual([[product.name]]);
+    expect(calls.filter((c) => c.path === "/files/presign")).toHaveLength(1);
+    expect(calls.at(-1)!.path).toBe("/sales");
+
+    gumroadApi.call = call;
+    rmSync(join(paths.state, "PAUSE"));
+    calls = [];
+    await round();
+    expect(calls.filter((c) => c.path === "/products").map((c) => c.form.name)).toEqual([["Other"]]);
   });
 });

@@ -30,7 +30,8 @@ const founderTask = z.strictObject({
     + "at most three steps, prepared (texts to paste, files with their paths, where you left an open tab) and done_when (what "
     + "you will check). Ask once for all the work ahead needs there: a right or setting one key needs, its other keys will need "
     + "too (a test key's right also on the live key), so name every key or account in the same task, not one task per key. "
-    + "It waits in HQ without a deadline; you are woken with the answer. Never for a yes, an approval "
+    + "It waits in HQ without a deadline; you are woken with the answer. When your plan changes, send your open task "
+    + "again for the same product: the new version replaces the old one in HQ. Never for a yes, an approval "
     + "or a confirmation the browser asks for before a public post, reply or comment: the CEO gives those. Otherwise null.");
 export type FounderTaskAnswer = NonNullable<z.infer<typeof founderTask>>;
 
@@ -80,7 +81,8 @@ export const ceoAnswer = z.strictObject({
   })),
   linkedin_actions: z.int().min(0),
   daily_report: z.string().nullable(),
-  orders: z.array(z.strictObject({ to: z.string(), text: z.string(), done_when: z.string() })),
+  orders: z.array(z.strictObject({ to: z.string(), text: z.string(), done_when: z.string(),
+    project: z.string().describe("The project from \"Your projects\" this order serves, by name, or \"company\" for work that serves all of them.") })),
   weekly_goals: z.array(z.strictObject({ to: z.string(), goal: z.string(), measured_by: z.string() })),
   tracks: z.array(z.strictObject({
     track: z.enum(["customers", "product"]),
@@ -90,7 +92,7 @@ export const ceoAnswer = z.strictObject({
   })),
   messages: z.array(message),
   posts: z.array(z.strictObject({ nr: z.string(), ok: z.boolean(), wish: z.string(),
-    at: z.string().nullable().describe("Local time YYYY-MM-DD HH:MM for an approved post to go online; null for now.") })),
+    at: z.string().nullable().describe("Local time YYYY-MM-DD HH:MM for an approved post. Include the UTC offset if the time occurs twice. A past time or null means now.") })),
   post_drafts: z.array(z.strictObject({ platform: z.string(), text: z.string(), source: z.string(), image: z.string().nullable(),
     video: z.string().nullable().describe("Path to an MP4 video for the post, or null. A post has an image or a video, not both."),
     made_with_ai: z.boolean().describe("true if the image or video was generated with AI."),
@@ -108,6 +110,9 @@ export const ceoAnswer = z.strictObject({
   stop_routines: z.array(z.string()),
   human_help: humanHelp,
   founder_task: founderTask,
+  brake: z.strictObject({ brake: z.string(), founder_limit: z.string() }).nullable()
+    .describe("Only when your block shows \"Deadline at risk\": brake is the one thing that most holds back its metric now, "
+      + "founder_limit the limit or decision of the founder you would need loosened for it, or \"none\". Otherwise null."),
   plan: z.strictObject({
     product: z.string(),
     goal: z.string(),
@@ -174,8 +179,14 @@ export const unitFields = {
 };
 
 /** The answer of units without a strand (the older, full format). */
+/**
+ * "asleep": nothing the unit can do moves its work until something new comes. Once a unit woke 86 times in a week for
+ * its weekly goal while it waited for the founder's video, and each time found nothing to do.
+ */
+const unitStatus = z.enum(["continue", "waiting", "asleep"]);
+
 export const unitsAnswer = z.strictObject({
-  status: z.enum(["continue", "waiting"]),
+  status: unitStatus,
   goal,
   next_wake_up_hours: wakeUpHours,
   messages: z.array(message),
@@ -196,7 +207,9 @@ export type UnitsAnswer = z.infer<typeof unitsAnswer>;
 
 /** The fields every unit with a strand answers; the role adds its own from unitFields. */
 export const frameAnswer = z.strictObject({
-  status: z.enum(["continue", "waiting"]).describe("continue: continue right away; waiting: nothing sensible left to do."),
+  status: unitStatus.describe("continue: continue right away; waiting: nothing sensible left to do now; asleep: nothing you "
+    + "can do moves your work until something new comes (the founder's delivery, a colleague's answer): no wake-up call "
+    + "wakes you until a message, an order, a mail or an answered task does."),
   goal: goal.describe("State of your order: open, done, blocked or none; proof holds the evidence or your question."),
   next_wake_up_hours: wakeUpHours.describe("Not used for engineering; answer 24."),
   messages: z.array(message).describe("Messages to ceo or a colleague (to); wake only if they must act now."),

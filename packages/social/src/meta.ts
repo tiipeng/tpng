@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { GRAPH, THREADS_GRAPH, oauth, type MetaPage } from "@avs/core";
-import { PostizError, type Comment, type OwnPost, type PostState } from "./index.js";
+import { errorAnswer, PostizError, publishing, type Comment, type OwnPost, type PostState } from "./index.js";
 
 /**
  * Posts straight to Meta, without Postiz, once the founder signed in in HQ: with Facebook for the company's Page and the
@@ -76,7 +76,7 @@ async function call(provider: "facebook" | "threads", url: string, c: Call): Pro
   if (r.status === 200 && !error) return r.body;
   if (error?.code === 190) oauth.end(provider);
   const name = provider === "threads" ? "Threads" : "Meta";
-  throw new PostizError(`${name} answers ${r.status}: ${String(error?.message ?? "no reason").slice(0, 200)}`);
+  throw errorAnswer(`${name} answers ${r.status}: ${String(error?.message ?? "no reason").slice(0, 200)}`, r.status);
 }
 
 const live = (provider: string): boolean => {
@@ -145,9 +145,9 @@ export async function metaSend(platform: string, text: string, image?: string | 
   const page = await companyPage();
   if (platform === "facebook") {
     const form = { access_token: page.token };
-    const r = image ? await call("facebook", `${GRAPH}/${page.id}/photos`, { form: { ...form, caption: text }, file: { field: "source", path: image } })
-      : video ? await call("facebook", `${VIDEO_GRAPH}/${page.id}/videos`, { form: { ...form, description: text }, file: { field: "source", path: video } })
-        : await call("facebook", `${GRAPH}/${page.id}/feed`, { form: { ...form, message: text } });
+    const r = await publishing(() => image ? call("facebook", `${GRAPH}/${page.id}/photos`, { form: { ...form, caption: text }, file: { field: "source", path: image } })
+      : video ? call("facebook", `${VIDEO_GRAPH}/${page.id}/videos`, { form: { ...form, description: text }, file: { field: "source", path: video } })
+        : call("facebook", `${GRAPH}/${page.id}/feed`, { form: { ...form, message: text } }));
     return `${PREFIX}facebook:${String(r.post_id ?? r.id)}`;
   }
   if (platform !== "instagram") throw new PostizError(`${platform} does not go through Meta`);
@@ -171,7 +171,7 @@ async function publish(provider: "facebook" | "threads", url: string, creation: 
   try {
     id = String((await call(provider, url, { form: { creation_id: creation, access_token: token } })).id);
   } catch (e) {
-    // Meta not reached: it may have published all the same, so the next look asks for the state again
+    // no clear answer: it may have published all the same, so the next look asks for the state again
     if (!(e instanceof PostizError) || e.cause) throw e;
     return ["ERROR", null, e.message];
   }

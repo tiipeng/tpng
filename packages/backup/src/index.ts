@@ -1,10 +1,10 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import {
   chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync,
-  copyFileSync,
+  closeSync, copyFileSync, openSync, readSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, extname, join, relative, sep } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { folder, instance, isoLocal, localDate, now, paths, resolvePath, strftime } from "@avs/core";
 import { inbox } from "@avs/mail";
@@ -60,13 +60,17 @@ export const backupWorld = {
   },
   /** How a problem reaches the founder; the service's backup command routes it like every other notice (HQ and messenger). */
   notify: (text: string): unknown => telegram.send("Problem: " + text),
+  /** The conversations the CEO and each role can still resume, by log folder; the service's backup command reads them from the state. */
+  conversations: (): Record<string, string[]> => ({}),
   /** Whether the installation backs up to GitHub; without an account the state copy stays on this machine. */
   remote: (): boolean => Boolean(instance.githubAccount),
 };
 
-function git(path: string, args: string[], check = true): string {
+function git(path: string, args: string[]): string {
   const p = backupWorld.run(["git", "-C", path, ...SIGN_IN, ...args]);
-  if (check && p.status) throw new Aborted(`git ${args[0]}: ${(p.stderr ?? "").trim().slice(-200)}`);
+  // A new state branch may not have its first commit yet. An interrupted check is a failure.
+  if (args[0] === "rev-parse" && p.status === 1) return "";
+  if (p.status !== 0) throw new Aborted(`git ${args[0]}: ${p.status === null ? "stopped" : `exit ${p.status}`}`);
   return p.stdout ?? "";
 }
 
@@ -184,8 +188,13 @@ export function backUpState(goal = join(folder("backups"), backupNames().branch)
     const command = ["rsync", "-a", "--delete", "--delete-excluded", "--exclude", ".git", "--exclude", "node_modules",
       "--exclude", "loop.lock", "--exclude", "service.lock", "--max-size=50m"];
     for (const root of libraries(source)) command.push("--exclude", root);
-    // hide only on the sending side, so rsync rebuilds the mailbox in the backup folder
-    if (name === "state" || name === "queue") command.push("--filter=H /mailbox");
+    if (name === "state" || name === "queue") {
+      command.push("--filter=H /mailbox"); // hide only on the sending side, so rsync rebuilds the mailbox
+      // A restored file must not inherit the old process lock or its temporary cleanup guards.
+      for (const lock of ["/approvals.json.lock", "/units/posts.json.lock"]) {
+        command.push("--exclude", lock, "--exclude", lock + ".left", "--exclude", lock + ".left.*");
+      }
+    }
     // HQ's certificate: Tailscale renews it every day, and its private key belongs in no copy
     if (name === "state") command.push("--exclude", "/hq-tls");
     const p = backupWorld.run([...command, source + "/", join(goal, name) + "/"]);
@@ -196,7 +205,7 @@ export function backUpState(goal = join(folder("backups"), backupNames().branch)
   for (const [, file] of hits) rmSync(file, { force: true });
   git(goal, ["add", "-A"]);
   if (git(goal, ["status", "--porcelain"]).trim()) git(goal, ["commit", "-q", "--no-verify", "-m", "State " + strftime(now(), "%d.%m.%Y %H:%M")]);
-  if (remote && git(goal, ["rev-parse", "--verify", "-q", "HEAD"], false).trim()) {
+  if (remote && git(goal, ["rev-parse", "--verify", "-q", "HEAD"]).trim()) {
     git(goal, ["push", "--no-verify", backupWorld.address(repo), `${BRANCH}:refs/heads/${BRANCH}`]);
   }
   return hits.map(([r, d]) => [r, d.startsWith(goal) ? relative(goal, d) : d]);
@@ -210,14 +219,58 @@ const isLink = (p: string): boolean => {
   }
 };
 
+/** The start of a file: SQLite's name for its own files and, at 18, whether the database is in WAL mode (2). */
+function header(file: string): Buffer {
+  const head = Buffer.alloc(20);
+  const fd = openSync(file, "r");
+  try {
+    readSync(fd, head, 0, head.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  return head;
+}
+
+/** A SQLite database, whatever its name; one of the usual names is enough, so that a damaged one is noticed. */
+const isDatabase = (file: string): boolean =>
+  [".sqlite3", ".sqlite", ".db"].includes(extname(file)) || header(file).toString("latin1", 0, 16) === "SQLite format 3\0";
+
+/** One of the files SQLite keeps beside a database; what is in them comes along with the database. */
+function besideDatabase(file: string): boolean {
+  const db = file.replace(/-(wal|shm|journal)$/, "");
+  return db !== file && Boolean(lstatSync(db, { throwIfNoEntry: false })?.isFile()) && isDatabase(db);
+}
+
 /** The copy step of one file; tests replace it to simulate an interruption. */
 export const dataCopy = {
   copy(source: string, staged: string): void {
     copyFileSync(source, staged);
   },
   sqlite(source: string, staged: string): void {
-    const p = spawnSync("sqlite3", ["-readonly", source, `.backup '${staged.replaceAll("'", "''")}'`], { encoding: "utf8" });
-    if (p.status !== 0 || /^Error/m.test(p.stderr ?? "")) throw new Error(`SQLite backup failed: ${(p.stderr ?? "").trim().slice(0, 200)}`);
+    // SQLite reads these before the file walk reaches them.
+    if (["-wal", "-shm", "-journal"].some((suffix) => isLink(source + suffix))) {
+      throw new Error("Project data must not contain symlinks");
+    }
+    // In WAL mode a reader needs both files beside the database, and creates a missing one there or fails. They are
+    // missing when no server has the database open, so it is read from a copy of its own; a change meanwhile is an error.
+    const wal = source + "-wal";
+    const own = staged + "-source";
+    const alone = header(source)[18] === 2 && !(existsSync(wal) && existsSync(source + "-shm"));
+    try {
+      if (alone) {
+        const state = () => [source, wal].map((f) => statSync(f, { throwIfNoEntry: false })?.mtimeMs).join();
+        const before = state();
+        dataCopy.copy(source, own);
+        if (existsSync(wal)) dataCopy.copy(wal, own + "-wal");
+        if (state() !== before) throw new Error("SQLite backup failed: the database was opened meanwhile");
+      }
+      // run in the folder of the copy, so its path needs no quoting
+      const from = alone ? [basename(own)] : ["-readonly", resolve(source)];
+      const p = spawnSync("sqlite3", [...from, `.backup '${basename(staged)}'`], { cwd: dirname(staged), encoding: "utf8" });
+      if (p.status !== 0 || /^Error/m.test(p.stderr ?? "")) throw new Error(`SQLite backup failed: ${(p.stderr ?? "").trim().slice(0, 200)}`);
+    } finally {
+      for (const end of ["", "-wal", "-shm"]) rmSync(own + end, { force: true });
+    }
   },
 };
 
@@ -237,7 +290,7 @@ export function backUpData(source = folder("data"), goal = join(folder("backups"
   let n = 0;
   for (const file of walk(source).sort()) {
     if (lstatSync(file).isSymbolicLink()) throw new Error("Project data must not contain symlinks");
-    if (!lstatSync(file).isFile() || ["-wal", "-shm", "-journal"].some((e) => file.endsWith(e))) continue;
+    if (!lstatSync(file).isFile() || besideDatabase(file)) continue;
     const rel = relative(source, file);
     const target = join(dayDir, rel);
     let parent = dayDir;
@@ -249,7 +302,7 @@ export function backUpData(source = folder("data"), goal = join(folder("backups"
     if (isLink(target)) throw new Error("Project backup file must not be a symlink");
     const staged = join(dirname(target), `.avs-backup-${process.pid}-${Math.random().toString(36).slice(2)}`);
     try {
-      if ([".sqlite3", ".sqlite", ".db"].includes(extname(file))) dataCopy.sqlite(file, staged);
+      if (isDatabase(file)) dataCopy.sqlite(file, staged);
       else dataCopy.copy(file, staged);
       chmodSync(staged, 0o600);
       renameSync(staged, target);
@@ -285,7 +338,7 @@ export const backupRun = {
   async main(): Promise<number> {
     const errors: string[] = [];
     try {
-      const packed = packOldLogs();
+      const packed = packOldLogs(30, now(), paths.logs, backupWorld.conversations());
       if (packed.length) process.stdout.write(`${isoLocal(now())} Logs packed into logs/archive: ${packed.join(", ")}\n`);
     } catch (e) {
       errors.push(String((e as Error).message).slice(0, 200));

@@ -4,8 +4,8 @@ import { isoLocal, paths, readJson, writeJson } from "@avs/core";
 import { mask } from "@avs/runtimes";
 import type { FounderTaskAnswer } from "@avs/shared";
 import { ceoFiles, notify } from "../ceo/settings.js";
-import { deliver } from "../units/messages.js";
-import { unitNow } from "../units/settings.js";
+import { deliver, tooLongBy } from "../units/messages.js";
+import { settings, unitNow } from "../units/settings.js";
 
 /**
  * Tasks for the founder: a step only a human can do that can wait, prepared by the agent so the founder only acts. It
@@ -87,6 +87,16 @@ export function askFounder(who: string, label: string, t: Omit<FounderTaskAnswer
     return `Your task "${title}" is already with the founder; it now holds your new details. Wait for the answer and do not do it yourself meanwhile.`;
   }
   const product = clean(t.product, 120) || "company";
+  // a plan changes: the agent's open task for the same product takes the new version, so HQ never shows the old one
+  const mine = fromHandoff ? undefined : Object.values(all).find((x) => x.status === "open" && x.who === who && !x.from_handoff
+    && (x.product ?? "company") === product);
+  if (mine) {
+    const before = mine.title;
+    Object.assign(mine, { title, why, link, steps, prepared, done_when: doneWhen, asks: mine.asks + 1, time });
+    save(all);
+    notify(`${label} changed its task for you: ${title}${same(before, title) ? "" : ` (before: ${before})`}. In HQ under "For you".`, "you");
+    return `Your open task "${before}" now reads "${title}"; the founder sees only the new version. Wait for the answer.`;
+  }
   const limit = fromHandoff ? null : overLimit(all, product);
   if (limit) return limit;
   let id = `${time.replace(/\D/g, "").slice(0, 12)}-${who}`;
@@ -98,20 +108,42 @@ export function askFounder(who: string, label: string, t: Omit<FounderTaskAnswer
   return `The founder has the task "${title}" in HQ, without a deadline. You are woken when they answer; until then do not do it yourself.`;
 }
 
-/** The founder's answer: closes the task and wakes the agent with it. False if the task is unknown or answered. */
-export function answerFounderTask(id: string, possible: boolean, text: string, via: string): boolean {
+export const answerTooLong = (n: number): string => `Your answer is too long, so nothing was sent and the task is still open. Characters too many: ${n}.`;
+
+/** Who reads the founder's words about a task: the agent that asked, or the CEO while that unit is switched off, since the CEO hands its work on. */
+export const readerOf = (t: FounderTask): string => (settings()[1][t.who]?.active ? t.who : "ceo");
+
+/** Brings the founder's words about a task to whoever reads them, whole or not at all. True, or why nothing was sent. */
+export function tellReader(t: FounderTask, text: string, via: string): true | string {
+  if (readerOf(t) === "ceo") {
+    const words = t.who === "ceo" ? text : `For ${t.label}, who is switched off; hand it on or act on it yourself. ${text}`;
+    appendFileSync(ceoFiles.founderInbox, JSON.stringify({ time: isoLocal(unitNow()), text: words, in_reply_to: null, via }) + "\n");
+    return true;
+  }
+  const over = tooLongBy(text);
+  if (over) return answerTooLong(over);
+  const [ok, why] = deliver("shell", t.who, text, true, "warn");
+  return ok || why;
+}
+
+/**
+ * The founder's answer: wakes the agent with it and closes the task. False if the task is unknown or answered, or why
+ * nothing was sent; the task then stays open.
+ */
+export function answerFounderTask(id: string, possible: boolean, text: string, via: string): boolean | string {
   const all = founderTasks();
   const t = all[id];
   if (!t || t.status !== "open") return false;
-  t.status = possible ? "done" : "not possible";
-  t.answered = isoLocal(unitNow(), "minutes");
-  save(all);
-  const said = text.trim() ? ` The founder wrote: ${text.trim().slice(0, 3000)}` : "";
+  const said = text.trim() ? ` The founder wrote: ${text.trim()}` : "";
   const what = possible
     ? `The founder did your task "${t.title}". Check yourself that it worked (${t.done_when}), then continue.${said}`
     : `The founder could not do your task "${t.title}". Do not try it yourself; find another way or ask the CEO.${said}`;
-  if (t.who === "ceo") appendFileSync(ceoFiles.founderInbox, JSON.stringify({ time: isoLocal(unitNow()), text: what, in_reply_to: null, via }) + "\n");
-  else deliver("shell", t.who, what, true);
+  // the answer goes first: a task closed without it would wait for nobody and be checked by nobody
+  const told = tellReader(t, what, via);
+  if (told !== true) return told;
+  t.status = possible ? "done" : "not possible";
+  t.answered = isoLocal(unitNow(), "minutes");
+  save(all);
   return true;
 }
 

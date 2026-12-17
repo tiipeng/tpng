@@ -4,7 +4,7 @@ import { plannedModel } from "../company/model-plan.js";
 import { conversationLimit, KEEP_FILES } from "../company/conversation.js";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { addDays, isoLocal, strftime, writeJson } from "@avs/core";
+import { addDays, isoLocal, resolvePath, strftime, writeJson } from "@avs/core";
 import { companyProjects } from "@avs/hosting";
 import { BROWSER_MCP, cleanBrowserUsage, codexChromeUsage, DEFAULT_RUNTIME, type AgentConfig } from "@avs/runtimes";
 import type { ChannelMessage, UnitState } from "@avs/shared";
@@ -19,7 +19,9 @@ import { accesses, browserProfile, hasGoogleAdmin, mailboxText, withAccesses } f
 import { googleAdminText } from "../company/google-admin.js";
 import { observedLines } from "../company/observed.js";
 import { freeForOwnWork, weeklyGoal, weeklyGoalText } from "./goals.js";
-import { order } from "./orders.js";
+import { order, queue } from "./orders.js";
+import { COMPANY, projectGoals, projectOf } from "../company/project-goals.js";
+import { isDir, TEAM, teamFolders } from "../company/project-folder.js";
 import { ONLY_OUTSIDE } from "./outside.js";
 import { MAILBOX_ACCESS, todayCounts, unitNow, unitSettings, unitToday, label, settings, unitState, type Unit } from "./settings.js";
 import { activityText } from "../company/activity.js";
@@ -56,7 +58,7 @@ In {folder}: ORDER.md (from the CEO, valid until the next one), LESSONS.md (proc
 
 ## Work blocks
 Every block ends with your answer in the JSON schema:
-- status: "continue" if you want to continue right away; "waiting" if nothing sensible is left to do. Then the shell wakes you on a new order, a message or a due step.
+- status: "continue" if you want to continue right away; "waiting" if nothing sensible is left to do. Then the shell wakes you on a new order, a message or a due step. "asleep" if nothing you can do moves your work until something new comes (the founder's delivery, a colleague's answer): then no wake-up call wakes you until a message, an order, a mail or an answered task does.
 - messages: to ceo or a unit ({name_list}). Short, pointing to a file or a link instead of long copies. wake: true only if the recipient must act now.
 - results: what is finished (what), with evidence (link, commit, mail id, test output). Otherwise empty. Only this counts as a result.
 - outside_actions: what you did yourself in this block that reaches the outside and reaches strangers (what, where as a link, evidence such as a screenshot, confirmation or campaign id), for example a message from the company account, a post in a community, an offer on a marketplace, a running ad, an entry. whom: "person" if a specific human reads it (reply to a request, message to someone who asked); "public" if it stands where buyers read or search (community post, marketplace offer, ad); "answer" if a human replied to us or asked us; "entry" for directory entries, sign-ups and forms. Reached humans and replies are counted, not entries. euro: what it costs or commits from the budget (ad budget, fee, subscription, credits) in euros, otherwise null; from this {founder} sees the budget used. Mails, posts and the website through their fields are counted by the shell itself. Otherwise empty. Only true things: the board checks this.
@@ -92,7 +94,8 @@ export function agentConfig(c: CeoConfig, v: Unit): AgentConfig {
     no_subagents: true, runtime: v.runtime || DEFAULT_RUNTIME, model: plannedModel(c, v.name, v.runtime || DEFAULT_RUNTIME, v.model),
     compact_tokens: conversationLimit(c, v),
     connections: withAccesses(v),
-    write_dirs: [...browserProfile(v), ...(v.projects ? companyProjects.projectFolders() : []), ensureKnowledge(), ensureSkillLibrary(), ensureSkillRequests(v.name)],
+    write_dirs: [...browserProfile(v), ...(v.projects ? companyProjects.projectFolders().map(resolvePath).filter(isDir) : []), ...teamFolders(v.name, projectGoals()).map((f) => f.folder),
+      ensureKnowledge(), ensureSkillLibrary(), ensureSkillRequests(v.name)],
   } as AgentConfig;
 }
 
@@ -104,6 +107,8 @@ export function unitMeansText(a: AgentConfig, v: Unit): string {
     lines.push(`- New products of the company live in their own project folder under ${companyProjects.root()} (git); you may write and `
       + "commit there. The shell creates the folder when the CEO writes a plan for a new product; which one is up is in the order.");
   }
+  const team = teamText(v);
+  if (team) lines.push(team);
   if (browserProfile(v).length) {
     const own = codexChromeUsage(BROWSER_MCP);
     lines.push(own ? `- The CEO gave you the own Chrome of ${a.founder} with their sign-ins: connection "${BROWSER_MCP}". ${own}`
@@ -139,7 +144,13 @@ export function publish(v: Unit): void {
   const a = order(v.name);
   if (a.text) {
     const head = `# Order from the ${a.source === "shell" ? "shell" : "CEO"} (since ${String(a.since).slice(0, 16).replace("T", " ")})`;
-    writeFileSync(join(v.memory, "ORDER.md"), `${head}\n\n${a.text}\n`);
+    const serves = a.serves ? `\n\nProject: ${a.serves === COMPANY ? "the whole company" : a.serves}` : "";
+    const project = projectOf(a);
+    const notes = projectGoals().find((p) => p.name === project)?.notes ?? [];
+    const held = notes.length ? `\n\nWhat ${config().founder} wants for this project, until they take it back:\n${notes.map((n) => `- ${n.text}`).join("\n")}` : "";
+    const waiting = queue(v.name).length;
+    const later = waiting ? `\n\n${waiting} more order${waiting > 1 ? "s" : ""} of lower-ranked projects wait${waiting > 1 ? "" : "s"} until this one ends.` : "";
+    writeFileSync(join(v.memory, "ORDER.md"), `${head}${serves}${held}\n\n${a.text}${later}\n`);
   }
   const w = weeklyGoal(v.name);
   if (w.goal) {
@@ -189,8 +200,19 @@ export function companyLines(v: Unit): string[] {
 export const hasFrame = (v: Unit): boolean => Boolean(v.strand);
 
 /** What a unit has in addition through accesses, as lines for the frame. */
+/** Where a unit keeps what it makes for a project: in the project's folder, so everything of a project is in one place. */
+function teamText(v: Unit): string | null {
+  const folders = teamFolders(v.name, projectGoals());
+  if (!folders.length) return null;
+  return "- What you make for a project (texts, pictures, videos, lists, evidence) you keep in its folder, in your own "
+    + `subfolder, where you may write: ${folders.map((f) => `${f.project}: ${f.folder}`).join("; ")}. Your own folder keeps your `
+    + `notes; move what you made for a project earlier there too. ${TEAM}/ is not committed and not served on the project's page.`;
+}
+
 function extraMeans(v: Unit): string[] {
   const lines: string[] = [];
+  const team = teamText(v);
+  if (team) lines.push(team);
   if (browserProfile(v).length) {
     const own = codexChromeUsage(BROWSER_MCP);
     lines.push(own ? `- The founder's own Chrome with their logins: connection "${BROWSER_MCP}". ${own}`
@@ -221,12 +243,14 @@ export function firstPrompt(c: CeoConfig, v: Unit, bs: Record<string, Unit>): st
     + "HANDBOOK.md and DECISIONS.md in the CEO's folder. Older notes are reference and do not bind you. " + KEEP_FILES + "\n\n";
 }
 
-/** A resumed conversation must also see role edits made since it started. */
+/** A resumed conversation must also see role edits made since it started, and projects that came or moved. */
 export function currentRole(c: CeoConfig, v: Unit): string {
   const a = agentConfig(c, v);
+  const team = teamText(v);
   const values = { founder: c.founder, product: c.product, studio: c.studio, folder: v.memory, ceo_folder: c.memory,
     work_folder: a.work_folder, block_mins: v.minutes_per_day ?? "" };
-  return "# Current role (replaces earlier versions)\n" + (roleFile(v.name, values) || "No role file is available.") + "\n" + toneSection(v.tone) + "\n";
+  return "# Current role (replaces earlier versions)\n" + (roleFile(v.name, values) || "No role file is available.") + "\n" + toneSection(v.tone) + "\n"
+    + (team ? `${team}\n\n` : "");
 }
 
 export function blockPrompt(v: Unit, st: UnitState, kind: string, trigger: string, blockId: string, messages: ChannelMessage[]): string {

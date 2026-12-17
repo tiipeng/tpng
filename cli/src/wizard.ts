@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { paths, resolvePath, wantedServices } from "@avs/core";
 import { RUNTIMES, which } from "@avs/runtimes";
 import { config } from "@avs/server";
-import { hqKey, hqSettings } from "@avs/server/hq/auth";
+import { hqKey, hqSettings, MANIFEST } from "@avs/server/hq/auth";
 import { serveSetup } from "@avs/server/hq/setup";
 import { shippedTexts, ZENTRALE_LANGUAGES } from "@avs/server/hq/views";
 import { HOMES, saveRuntime } from "./runtimes.js";
 import { writeWelcome } from "./welcome.js";
-import { differences, installService } from "./services.js";
+import { differences, SetupServices } from "./services.js";
 import {
   AI_WEEK, CHANNELS, CUSTOMERS_OWN, goalOf, JOBS, PER_WEEK, guessStart, LANGUAGES, leadOrder, RUNTIME_LABELS, startCompany, webAddress, type JobName, type StartAnswers,
   type StartGuesses,
@@ -185,22 +185,45 @@ export function startSignIn(): void {
   run.login = p;
 }
 
-/** Starts the company's services and waits for its HQ; answers the link that signs this browser in there. */
-export async function launch(wait = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<{ zentrale: string }> {
+let launching: Promise<{ zentrale: string }> | null = null;
+
+/** Two clicks during startup must share the same result and rollback. */
+export function launch(wait = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<{ zentrale: string }> {
+  return launching ??= startServices(wait).finally(() => { launching = null; });
+}
+
+async function startServices(wait: (ms: number) => Promise<unknown>): Promise<{ zentrale: string }> {
   if (!signInState()?.ready) throw new Error("Sign in first.");
   startWelcome();
   await Promise.race([welcome.writing, wait(150_000)]);
-  for (const name of wantedServices()) {
-    const r = installService(name);
-    if (!r.endsWith(" installed")) throw new Error(r);
-  }
-  run.started = true;
+  const jobs = new SetupServices();
   const base = `http://127.0.0.1:${hqSettings.port}`;
-  for (let i = 0; i < 60; i++) {
-    if (await fetch(base + "/manifest.json").then((r) => r.ok, () => false)) break;
-    await wait(500);
+  try {
+    jobs.start("hq");
+    const deadline = Date.now() + 30_000;
+    for (let i = 0; ; i++) {
+      if (i >= 60 || Date.now() >= deadline) throw new Error("HQ did not start. Check tpng services and try again.");
+      const ready = await fetch(base + "/manifest.json", { redirect: "error", signal: AbortSignal.timeout(1000) })
+        .then(async (r) => {
+          if (!r.ok) return false;
+          const manifest = await r.json();
+          return manifest !== null && typeof manifest === "object" && "name" in manifest && "start_url" in manifest
+            && manifest.name === MANIFEST.name && manifest.start_url === MANIFEST.start_url;
+        }).catch(() => false);
+      if (ready) break;
+      await wait(500);
+    }
+    // No company work until the founder can see HQ and the other services are in place.
+    for (const name of wantedServices()) if (name !== "hq" && name !== "service") jobs.start(name);
+    const zentrale = `${base}/signin?t=${encodeURIComponent(hqKey.key())}`;
+    jobs.start("service");
+    run.started = true;
+    return { zentrale };
+  } catch (e) {
+    const left = jobs.rollback();
+    if (left.length) throw new Error(`${e instanceof Error ? e.message : e} Could not restore ${left.join(", ")}.`, { cause: e });
+    throw e;
   }
-  return { zentrale: `${base}/signin?t=${encodeURIComponent(hqKey.key())}` };
 }
 
 /** Runs the setup in the browser until the company's HQ has taken over or Ctrl+C stops it. */

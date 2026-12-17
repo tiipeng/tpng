@@ -92,6 +92,9 @@ describe("HQ and the build plan", () => {
     t.config({ night_rest: false });
     const ben = Object.fromEntries(tasks().map((a) => [a.id, a])).product as { now: { text: string } };
     expect(ben.now.text).toBe("working since 10:00: I am building the sign-in by phone number.");
+    // the team says since when, for HQ's line at the top; whoever rests has no time
+    expect(team().find((p) => p.id === "product")).toMatchObject({ working: true, since: isoLocal(start) });
+    expect(team().find((p) => p.id === "sales")).toMatchObject({ working: false, since: null });
   });
 
   it("a unit with an open order waits for the colleague it asked, otherwise for the CEO", () => {

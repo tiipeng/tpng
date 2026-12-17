@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isoLocal, paths, readJsonLines } from "@avs/core";
+import { isoLocal, log, paths, readJsonLines } from "@avs/core";
 import { mask } from "@avs/runtimes";
 import type { ChannelMessage } from "@avs/shared";
 import { home, resolveUnit, settings, unitNow, unitSettings, unitToday } from "./settings.js";
@@ -28,8 +28,19 @@ export function restoreInbox(name: string, messages: ChannelMessage[] | undefine
 export const channel = (): ChannelMessage[] => (existsSync(channelPath()) ? readJsonLines<ChannelMessage>(channelPath()) : []);
 export const logChannel = (entry: ChannelMessage): void => appendFileSync(channelPath(), JSON.stringify(entry) + "\n");
 
+/** Has this sender written to this recipient as often today as one pair may? The shell has no limit. */
+export function limitReached(source: string, to: string): boolean {
+  if (source === "shell") return false;
+  const day = unitToday();
+  return channel().filter((m) => m.time.startsWith(day) && m.source === source && m.to === to).length >= unitSettings.pairLimit;
+}
+
+const TEXT_MAX = 4000;
+/** By how many characters a text is longer than a message can be. deliver cuts it there, so what may lose nothing asks first. */
+export const tooLongBy = (text: string): number => Math.max(0, mask(text.trim()).length - TEXT_MAX);
+
 /** Delivers a message. Returns [ok, note for the sender]. */
-export function deliver(source: string, toText: string, text: string, wake = false): [boolean, string] {
+export function deliver(source: string, toText: string, text: string, wake = false, onLogFailure?: "warn"): [boolean, string] {
   const [, bs] = settings();
   const asked = toText.trim();
   const to = asked.toLowerCase() === "ceo" ? "ceo" : resolveUnit(asked, bs);
@@ -38,13 +49,15 @@ export function deliver(source: string, toText: string, text: string, wake = fal
       + `${Object.entries(bs).filter(([, v]) => v.active).map(([n]) => n).join(", ")}.`];
   }
   if (to === source) return [false, "Message to yourself not delivered."];
-  const day = unitToday();
-  const entry: ChannelMessage = { time: isoLocal(unitNow()), source, to, text: mask(text.trim()).slice(0, 4000), wake: Boolean(wake) };
-  if (source !== "shell" && channel().filter((m) => m.time.startsWith(day) && m.source === source && m.to === to).length
-    >= unitSettings.pairLimit) {
+  const entry: ChannelMessage = { time: isoLocal(unitNow()), source, to, text: mask(text.trim()).slice(0, TEXT_MAX), wake: Boolean(wake) };
+  if (limitReached(source, to)) {
     return [false, `Message to ${to} not delivered: daily limit of ${unitSettings.pairLimit} messages to this recipient reached.`];
   }
   appendFileSync(inboxPath(to), JSON.stringify(entry) + "\n");
-  logChannel(entry);
+  // An accepted founder answer or assessment must not be sent again just because its log entry failed.
+  try { logChannel(entry); } catch (error) {
+    if (onLogFailure !== "warn") throw error;
+    log(`Message delivered to ${to}, but channel.jsonl could not be updated.`);
+  }
   return [true, `Message to ${to} delivered.`];
 }

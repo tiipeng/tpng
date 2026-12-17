@@ -1,6 +1,6 @@
 import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, sep } from "node:path";
-import { appendJsonLine, credentials, isoLocal, now, readJsonLines, today } from "@avs/core";
+import { appendJsonLine, credentials, folderKey, isoLocal, now, readJsonLines, today } from "@avs/core";
 import { getAddresses } from "./addresses.js";
 import { allMails, gmailSignIn, mail, mailFolder, type Mail } from "./inbox.js";
 import type { GmailAuth } from "./gmail.js";
@@ -402,6 +402,7 @@ export async function ceoMail(m: OutgoingMail, invitationAllowed = false): Promi
     text: withoutSignature(m.text, mailHooks.persons()) + "\n\n" + footer };
   if (files.length && !gmail) body.attachments = files.map(([filename, d]) => ({ filename, content: d.toString("base64") }));
   if (original?.message_id) body.headers = { "In-Reply-To": original.message_id, References: original.message_id };
+  const home = folderKey();
   let sendId: string;
   try {
     sendId = gmail ? await sending.sendGmail(body, files) : await sending.sendRaw(body);
@@ -414,7 +415,13 @@ export async function ceoMail(m: OutgoingMail, invitationAllowed = false): Promi
   else entry.subject = m.subject;
   if (invitation) entry.invitation = invitation.url;
   if (firstContact) Object.assign(entry, { first_contact: firstContact.country.trim().toUpperCase(), source: firstContact.source.trim() });
-  appendJsonLine(mailFiles.sent, entry);
+  try {
+    if (folderKey() !== home) throw new Error("another company's log"); // a copy took its place while the provider answered
+    appendJsonLine(mailFiles.sent, entry);
+  } catch {
+    // The provider accepted it. Even if logging is also down, the caller must never treat it as unsent.
+    return [true, `Mail to ${to} sent, but not noted in the sent log.`];
+  }
   if (inReplyTo) {
     const attachments = files.length > 1 ? `, with ${files.length} attachments` : files.length ? ", with 1 attachment" : "";
     return [true, `Mail reply to ${to} sent${attachments}${gmail ? ` via ${gmail.address}` : ""}.`];

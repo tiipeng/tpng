@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { promisify } from "node:util";
 import { credentials } from "@avs/core";
-import { PostizError, type Comment, type OwnPost, type PostState } from "./index.js";
+import { errorAnswer, PostizError, type Comment, type OwnPost, type PostState } from "./index.js";
 
 /**
  * Posts straight to Bluesky, without Postiz, once the founder connected the company's account in HQ with its name and an
@@ -30,6 +30,8 @@ const VIDEO_TRIES = 100; // five minutes
 interface Stored { handle: string; did: string; password: string }
 interface Session { did: string; handle: string; token: string; server: string }
 type Body = Record<string, unknown>;
+const SESSION_MS = 60 * 60_000; // Bluesky's sign-ins are limited per day; one serves many searches
+let held: { session: Session; at: number } | null = null;
 
 interface Call { json?: unknown; file?: { path: string; type: string }; token?: string }
 
@@ -68,7 +70,7 @@ async function send(url: string, c?: Call): Promise<{ status: number; body: Body
 }
 
 const refusal = (r: { status: number; body: Body }) =>
-  new PostizError(`Bluesky answers ${r.status}: ${String(r.body.message ?? r.body.error ?? "no reason").slice(0, 200)}`);
+  errorAnswer(`Bluesky answers ${r.status}: ${String(r.body.message ?? r.body.error ?? "no reason").slice(0, 200)}`, r.status);
 
 async function call(url: string, c?: Call): Promise<Body> {
   const r = await send(url, c);
@@ -97,7 +99,10 @@ function stored(): Stored | null {
 }
 
 /** Keeps the connected account in the vault. */
-export const blueskyStore = (s: Stored): boolean => credentials.store(BLUESKY_KEY, JSON.stringify({ handle: s.handle, did: s.did, password: s.password }));
+export const blueskyStore = (s: Stored): boolean => {
+  held = null; // a sign-in of the account before must not search for the new one
+  return credentials.store(BLUESKY_KEY, JSON.stringify({ handle: s.handle, did: s.did, password: s.password }));
+};
 
 /** The company's Bluesky account as HQ shows it, or null when none is connected. */
 export const blueskyAccount = (): string | null => {
@@ -164,7 +169,7 @@ function newRecord(text: string): Body {
   return { $type: POST, text, createdAt: new Date().toISOString(), ...(found.length ? { facets: found } : {}) };
 }
 
-/** Puts a post online under a key of our own; lost when Bluesky's answer did not arrive and it may be online all the same. */
+/** Puts a post online under a key of our own; lost when no clear answer came and it may be online all the same. */
 async function put(s: Session, record: Body): Promise<{ id: string; lost: boolean }> {
   const rkey = newKey();
   const id = `${BLUESKY_PREFIX}${s.did}/${rkey}`;
@@ -247,6 +252,33 @@ export async function blueskyTalk(since: Date, most: number): Promise<OwnPost[]>
   }
   return out;
 }
+
+/** A post found by a search, in the words an agent reads. */
+export interface FoundPost { author: string; name: string; text: string; time: string; link: string; replies: number; likes: number; reposts: number }
+
+export const BLUESKY_SEARCH_MAX = 50;
+
+/** Searches all of Bluesky as the company's account: Bluesky answers searches only to a signed-in account. */
+export async function blueskySearch(query: string, o: { limit?: number; sort?: "latest" | "top"; since?: string; lang?: string } = {}): Promise<FoundPost[]> {
+  const q = new URLSearchParams({ q: query, limit: String(Math.max(1, Math.min(BLUESKY_SEARCH_MAX, o.limit ?? 25))), sort: o.sort ?? "latest" });
+  if (o.since) q.set("since", new Date(o.since).toISOString());
+  if (o.lang) q.set("lang", o.lang);
+  for (let fresh = false; ; fresh = true) {
+    if (fresh || !held || Date.now() - held.at > SESSION_MS) held = { session: await signIn(), at: Date.now() };
+    const r = await send(`${held.session.server}/xrpc/app.bsky.feed.searchPosts?${q}`, { token: held.session.token });
+    // an expired sign-in is answered with 400 or 401; once more with a new one
+    if (!fresh && (r.status === 401 || /expired/i.test(String(r.body.error ?? "")))) continue;
+    if (r.status !== 200) throw refusal(r);
+    return ((r.body.posts ?? []) as (View & { author: { displayName?: string } })[]).map((p) => ({ author: "@" + p.author.handle,
+      name: p.author.displayName ?? "", text: p.record.text ?? "", time: p.record.createdAt ?? p.indexedAt, link: linkOf(p),
+      replies: p.replyCount ?? 0, likes: p.likeCount ?? 0, reposts: (p.repostCount ?? 0) + (p.quoteCount ?? 0) }));
+  }
+}
+
+/** Forgets the held sign-in; for tests and after the founder connects another account. */
+export const forgetBlueskySession = (): void => {
+  held = null;
+};
 
 /** Answers a comment from the company's account. */
 export async function blueskyReply(uri: string, text: string): Promise<void> {

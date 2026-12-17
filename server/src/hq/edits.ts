@@ -2,26 +2,29 @@ import { randomBytes } from "node:crypto";
 import { ACTION_NAMES, ACTIONS, LEVELS, PRESETS, type Action, type Level } from "../agents/company/freedom.js";
 import { forgetWeekTokens } from "../agents/company/token-cap.js";
 import { setCompanyChannel } from "../agents/company/social.js";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { expandHome, folder, isoLocal, parseIso, strftime, today, writeJson } from "@avs/core";
+import { expandHome, folder, git, gitLines, isoLocal, log, parseIso, strftime, today, writeJson } from "@avs/core";
 import { mailFiles, outreach } from "@avs/mail";
 import { RUNTIMES } from "@avs/runtimes";
 import type { RuntimeName } from "@avs/shared";
 import { ceoFiles, config, save as saveCeo, state as ceoState } from "../agents/ceo/settings.js";
 import { addProject, allIdeas, putIdea } from "../agents/ideas.js";
-import { answerFounderTask, founderTasks } from "../agents/company/founder-tasks.js";
+import { answerFounderTask, answerTooLong, founderTasks, readerOf, tellReader } from "../agents/company/founder-tasks.js";
 import { keepConfigHistory } from "../agents/company/history.js";
+import { projectFolders } from "../agents/company/products.js";
 import { stopRoutine } from "../agents/company/routines.js";
+import { addNote, dropNote, projectGoals, setPaused, setRank, setRepo } from "../agents/company/project-goals.js";
+import { githubOf } from "../agents/company/project-folder.js";
 import { accesses, distributable } from "../agents/units/accesses.js";
-import { deliver } from "../agents/units/messages.js";
+import { deliver, limitReached } from "../agents/units/messages.js";
 import { runIdea } from "../agents/units/orders.js";
 import { setFounderWeeklyGoal } from "../agents/units/goals.js";
 import { home, label, resolveUnit, saveUnit, settings as unitSettingsOf, unitNow, unitSettings, unitState } from "../agents/units/settings.js";
 import { allowedFolder } from "./intake.js";
 import { short } from "./text.js";
 import { ACTIVITY, isActivity } from "../agents/company/activity.js";
-import { BUDGET, goalText, LIMIT_LINE, limitsSection, pictures, raw, ZENTRALE_LANGUAGES } from "./views.js";
+import { BUDGET, goalText, LIMIT_LINE, limitsSection, openRequests, pictures, raw, taskItems, ZENTRALE_LANGUAGES } from "./views.js";
 import { TONES } from "../agents/company/tone.js";
 import { MODEL_PLANS } from "../agents/company/model-plan.js";
 
@@ -40,6 +43,7 @@ const REASONING_LEVELS = ["low", "medium", "high"];
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/;
 const IMAGE_BYTES = 6_000_000;
+const ANSWER_MAX = 4000;
 
 type Json = unknown;
 const same = (a: Json, b: Json) => JSON.stringify(a) === JSON.stringify(b);
@@ -580,69 +584,80 @@ export function storeImage(dataUrl: Json): string | null {
   return path;
 }
 
-/** Sets the status of the request with this title in REQUESTS.md, so it leaves "For you". Only the status line changes. */
-function checkOff(title: string, status: string): boolean {
+/** The answer is already in the CEO's inbox. Another writer can have moved or replaced the request in the meantime. */
+function checkOff(version: string, status: string): void {
   const path = join(config().memory, "REQUESTS.md");
-  if (!existsSync(path)) return false;
-  const parts = readFileSync(path, "utf8").split("\n## ");
-  for (let i = 1; i < parts.length; i++) {
-    const head = parts[i].split("\n", 1)[0];
-    if (head.replace(/\s*\(.*\)\s*$/, "").trim() === title) {
-      const updated = parts[i].replace(/^- Status: .*$/m, () => "- Status: " + status);
-      if (updated !== parts[i]) {
-        parts[i] = updated;
-        replaceFile(path, parts.join("\n## "));
-        return true;
-      }
-    }
+  try {
+    const parts = readFileSync(path, "utf8").split("\n## ");
+    const match = openRequests(parts).find(({ item }) => item.version === version);
+    if (!match) return;
+    parts[match.nr] = parts[match.nr].replace(/^- Status: .*$/m, () => "- Status: " + status);
+    replaceFile(path, parts.join("\n## "));
+  } catch {
+    log("Founder answer delivered, but the status in REQUESTS.md could not be updated.");
   }
-  return false;
 }
 
-export function done(data: Record<string, Json>): boolean {
+const OUT_OF_DATE = "This card is out of date. Check the current request first.";
+
+/** The founder's answer to what waits for them. True, false if it cannot be one, or why nothing was sent; it then still waits. */
+export function done(data: Record<string, Json>): boolean | string {
   const title = String(data.title ?? "").trim().slice(0, 300);
   if (!title) return false;
   const no = data.no === true;
   if (data.task) return taskDone(String(data.task), no, data);
+  // whole or not at all: whoever reads a cut answer cannot see that its end is missing
+  const text = String(data.text ?? "").trim();
+  if (text.length > ANSWER_MAX) return answerTooLong(text.length - ANSWER_MAX);
+  // the card the founder answered; a page from before these changes does not say its day or its version
+  const name = String(data.title).trim();
+  const named = openRequests().filter(({ item }) => item.title === name);
+  const meant = named.filter(({ item }) => (data.since === undefined || item.since === data.since)
+    && (data.version === undefined || item.version === data.version));
+  if ((data.since !== undefined || data.version !== undefined) && meant.length === 0) return OUT_OF_DATE;
+  // A title alone would leave the CEO guessing which request the answer belongs to.
+  const selected = named.length > 1 && meant.length === 1 ? meant[0] : null;
+  const reference = selected ? "\nREQUESTS.md, section " + selected.nr + " when answered: "
+    + short(selected.item.parts.filter(([k]) => k !== "Status").map(([, v]) => v).join(" / ") || selected.item.since) : "";
   // a question about the task: it goes to the CEO and the task stays open
   if (data.question === true) {
-    const text = String(data.text ?? "").trim().slice(0, 4000);
-    if (!text) return false;
-    toCeo(`Question about "${title}": ${text}`, data.via === "cli" ? "cli" : "zentrale");
+    const path = text && data.image ? storeImage(data.image) : "";
+    if (!text || path === null) return false;
+    toCeo(`Question about "${title}": ${text}${reference}${path && `\nImage: ${path}`}`, data.via === "cli" ? "cli" : "zentrale");
     return true;
   }
   const parts = [`${no ? "Not possible" : "Done"}: ${title}`];
-  if (String(data.text ?? "").trim()) parts.push(String(data.text).trim().slice(0, 4000));
+  if (text) parts.push(text);
   if (data.image) {
     const path = storeImage(data.image);
     if (!path) return false;
     parts.push(`Image: ${path}`);
   }
   const via = data.via === "cli" ? "cli" : "zentrale";
-  toCeo(parts.join("\n"), via);
-  checkOff(title, `${no ? "not possible" : "done"} (${strftime(unitNow(), "%d.%m.%Y")}, ${config().founder || "Founder"} ${via === "cli" ? "in the terminal" : "in HQ"})`);
+  if (meant.length > 1) parts.push(`(${meant.length} open requests have this name, so HQ closed none of them. Find out which one is meant and set its status in REQUESTS.md.)`);
+  toCeo(parts.join("\n") + reference, via);
+  if (meant.length === 1) checkOff(meant[0].item.version!, `${no ? "not possible" : "done"} (${strftime(unitNow(), "%d.%m.%Y")}, ${config().founder || "Founder"} ${via === "cli" ? "in the terminal" : "in HQ"})`);
   return true;
 }
 
 /** The founder's answer to an agent's prepared task: a question keeps it open, done or not possible closes it. */
-function taskDone(id: string, no: boolean, data: Record<string, Json>): boolean {
+function taskDone(id: string, no: boolean, data: Record<string, Json>): boolean | string {
   const t = founderTasks()[id];
-  if (!t || t.status !== "open") return false;
+  if (!t || t.status !== "open") return data.version === undefined ? false : OUT_OF_DATE;
+  // the agent changed the task or put another one in its place while the founder answered the one on the card
+  if (String(data.title).trim() !== t.title || (data.version !== undefined && data.version !== taskItems().find((f) => f.task === id)?.version)) return OUT_OF_DATE;
   const via = data.via === "cli" ? "cli" : "zentrale";
-  const parts = [String(data.text ?? "").trim().slice(0, 4000)].filter(Boolean);
-  if (data.image) {
-    const path = storeImage(data.image);
-    if (!path) return false;
-    parts.push(`Image: ${path}`);
-  }
-  if (data.question === true) {
-    if (!parts.length) return false;
-    const text = `Question about your task "${t.title}": ${parts.join("\n")}`;
-    if (t.who === "ceo") toCeo(text, via);
-    else deliver("shell", t.who, text, true);
-    return true;
-  }
-  return answerFounderTask(id, !no, parts.join("\n"), via);
+  const parts = [String(data.text ?? "").trim()].filter(Boolean);
+  // a unit's inbox takes less than that, with what it is told around the answer: tellReader says by how much
+  if (readerOf(t) === "ceo" && parts.join().length > ANSWER_MAX) return answerTooLong(parts.join().length - ANSWER_MAX);
+  const path = data.image ? storeImage(data.image) : "";
+  if (path === null) return false;
+  if (path) parts.push(`Image: ${path}`);
+  if (data.question === true && !parts.length) return false;
+  const sent = data.question === true ? tellReader(t, `Question about your task "${t.title}": ${parts.join("\n")}`, via)
+    : answerFounderTask(id, !no, parts.join("\n"), via);
+  if (typeof sent === "string" && path) rmSync(path, { force: true }); // nobody was told about it, and the founder still has it
+  return sent;
 }
 
 /**
@@ -651,9 +666,11 @@ function taskDone(id: string, no: boolean, data: Record<string, Json>): boolean 
  * folder. The CEO assesses it, then the founder runs it. True, or the reason it was refused.
  */
 export function newProject(data: Record<string, Json>): true | string {
-  const title = String(data.title ?? "").trim().slice(0, 120);
-  const text = String(data.text ?? "").trim().slice(0, 4000);
+  const title = String(data.title ?? "").trim();
+  const text = String(data.text ?? "").trim();
   if (title.length < 2 || !text) return "A name and what it is are needed.";
+  if (title.length > 120) return `The name is too long, so the project was not taken in. Characters too many: ${title.length - 120}.`;
+  if (text.length > 4000) return `The description is too long, so the project was not taken in. Characters too many: ${text.length - 4000}.`;
   let f: string | null = null;
   if (data.folder) {
     const given = expandHome(String(data.folder).trim());
@@ -698,4 +715,96 @@ export function freshConversation(who: string): string | null {
   delete st.thread;
   saveUnit(who, st);
   return `${label(bs[who])} starts a fresh conversation in its next block.`;
+}
+
+/** The founder gives a project its rank; rank 1 comes first in every unit's queue. */
+export function setProjectRank(data: Record<string, Json>): true | null {
+  const name = String(data.name ?? "");
+  if (!number(data.rank, 1, 1000) || !setRank(name, data.rank as number)) return null;
+  forInformation(`Projects in the founder's order now: ${projectGoals().map((p) => `${p.rank}. ${p.name}`).join(", ")}.`);
+  return true;
+}
+
+/**
+ * The founder links a project to its repository on GitHub, or removes the link with an empty one. A folder without a
+ * remote gets it as origin, so whoever may push knows where to; one with its own origin keeps it.
+ */
+export function setProjectRepo(data: Record<string, Json>): true | null {
+  const name = String(data.name ?? "");
+  const given = String(data.repo ?? "").trim();
+  const repo = given ? githubOf(given) : null;
+  if ((given && !repo) || !setRepo(name, repo)) return null;
+  const f = projectGoals().find((p) => p.name === name)?.folder;
+  if (repo && f && existsSync(join(f, ".git")) && !gitLines(f, "remote").length) git(f, "remote", "add", "origin", repo + ".git");
+  forInformation(repo ? `The founder linked ${name} to its repository ${repo}.` : `The founder removed the repository link of ${name}.`);
+  return true;
+}
+
+/**
+ * The founder tells the people working on a project something directly, not only through the CEO: it reaches each of
+ * them and wakes them, and the CEO learns what was said, since it gives the orders. Kept, it holds for the project from
+ * now on: it stands in the order of everyone who works on it and in the CEO's list of projects. While one of them cannot
+ * get it, nobody does, so sending it again to the others never reaches anyone twice. The page also says what it showed on
+ * the click (folder, readers): a role can have gone to someone else since, and the name to another folder. A page from
+ * before that says neither, and its note is taken as it was. True, or the reason.
+ */
+export function projectNote(data: Record<string, Json>): true | string {
+  const name = String(data.name ?? "");
+  const text = String(data.text ?? "").trim().slice(0, 2000);
+  const keep = data.keep === true;
+  const [, bs] = unitSettingsOf();
+  const to = [...new Set(Array.isArray(data.to) ? data.to.map(String) : [])];
+  if (!projectGoals().some((p) => p.name === name)) return "There is no such project.";
+  if (data.folder !== undefined || data.readers !== undefined) {
+    const folders = projectFolders();
+    if (typeof data.folder !== "string" || folders[name] !== data.folder || Object.values(folders).filter((f) => f === data.folder).length !== 1) {
+      return "This project cannot be identified. Check its name and folder before sending.";
+    }
+    const readers = data.readers;
+    if (!Array.isArray(readers) || readers.length !== to.length || to.some((id) => !readers.some((r) => r?.id === id))) {
+      return "This card is out of date. Check the current request first.";
+    }
+  }
+  if (text.length < 2) return "Write what they should know.";
+  if (!to.length && !keep) return "Choose who should read it.";
+  const names = (who: string[]) => who.map((u) => bs[u]?.person ?? u).join(", ");
+  const seen = (Array.isArray(data.readers) ? data.readers : []) as { id: string; name: string; title?: string }[];
+  const changed = seen.filter(({ id, name, title }) => !bs[id] || (bs[id].person || bs[id].title) !== name || bs[id].title !== title);
+  if (changed.length) {
+    return `The assignment for ${changed.map((r) => (r.title ? `${r.name} (${r.title})` : r.name)).join(", ")} changed or is no longer available. `
+      + "Check the recipients before sending.";
+  }
+  const off = to.filter((u) => !bs[u]?.active);
+  if (off.length) return `Nothing was sent. Switched off: ${names(off)}.`;
+  const full = to.filter((u) => limitReached("founder", u));
+  if (full.length) return `Nothing was sent. Already at the limit of ${unitSettings.pairLimit} messages from you today: ${names(full)}.`;
+  const founder = config().founder;
+  for (const u of to) {
+    const [ok, why] = deliver("founder", u, `${founder} writes to you about ${name}: ${text}\n`
+      + (keep ? `This holds for ${name} from now on; it stands in your ORDER.md whenever you work on it. ` : "")
+      + `It comes from ${founder}, so it goes before your order where the two differ; tell the CEO what it changes for your work.`, true);
+    if (!ok) return why;
+  }
+  if (keep) addNote(name, text, isoLocal(unitNow()));
+  const who = to.map((u) => label(bs[u])).join(", ");
+  deliver("shell", "ceo", (who ? `${founder} wrote to ${who} about ${name}: ${text}` : `${founder} added a note to ${name}: ${text}`)
+    + (keep ? `\nIt holds for ${name} from now on, until ${founder} takes it back.` : "") + "\nKeep your orders for it in line with this.");
+  return true;
+}
+
+/** The founder takes back a note they kept for a project. */
+export function dropProjectNote(data: Record<string, Json>): true | null {
+  const name = String(data.name ?? "");
+  const note = projectGoals().find((p) => p.name === name)?.notes.find((n) => n.time === String(data.time ?? ""));
+  if (!note || !dropNote(name, note.time)) return null;
+  deliver("shell", "ceo", `${config().founder} took back their note for ${name}: ${note.text}`);
+  return true;
+}
+
+/** The founder pauses a project, or lets it go on: a paused project gets no orders. */
+export function setProjectPaused(data: Record<string, Json>): true | null {
+  const name = String(data.name ?? "");
+  if (typeof data.paused !== "boolean" || !setPaused(name, data.paused)) return null;
+  forInformation(data.paused ? `${name} is paused: give it no orders until the founder lets it go on.` : `${name} goes on again.`);
+  return true;
 }

@@ -46,6 +46,9 @@ describe("the agents' browser helpers", () => {
     expect(text).toContain("--tmpfs '/home/sam' --tmpfs '/home/sam/t/secrets' --ro-bind-try '/home/sam/t/units'");
     expect(text).toContain("flock -n 9");
     expect(text).toContain(`exec 9>'/home/sam/t/browser/it'\\''s.lock'`);
+    // a block's copy of the sign-ins starts without the lock, and the cage lets it in
+    expect(text).toContain(`case "$a" in --user-data-dir='/home/sam/t/browser/it'\\''s.copies'/*) copy=1;; esac`);
+    expect(text).toContain(`--bind-try '/home/sam/t/browser/it'\\''s.copies' '/home/sam/t/browser/it'\\''s.copies'`);
     expect(browserScript(cage, false)).not.toContain("--no-sandbox"); // without the cage Chromium keeps its own sandbox
   });
 

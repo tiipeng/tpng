@@ -12,6 +12,8 @@ import { join } from "node:path";
 export const BROWSER_SCRIPT = "company-browser.sh";
 /** The script's exit code when someone else uses the profile. */
 export const PROFILE_BUSY = 21;
+/** Next to the profile: the copies of its sign-ins a block gets while another one uses the profile. */
+export const profileCopies = (profile: string) => profile + ".copies";
 
 const PLACES: Record<string, string[]> = {
   linux: ["chrome-linux64/chrome", "chrome-linux/chrome"],
@@ -47,16 +49,20 @@ const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
  * no other program sees it): the founder then drives an ordinary window.
  */
 export function browserScript(c: Cage, caged: boolean): string {
+  const copies = profileCopies(c.profile);
   const lines = ["#!/bin/sh", "# Written by tpng; changes are overwritten when the service starts.",
-    `exec 9>${q(c.profile + ".lock")}`,
-    `flock -n 9 || { echo "the browser is in use" >&2; exit ${PROFILE_BUSY}; }`,
+    // a copy of the sign-ins belongs to one block alone and needs no lock
+    "copy=", `for a do case "$a" in --user-data-dir=${q(copies)}/*) copy=1;; esac; done`,
+    `if [ -z "$copy" ]; then`,
+    `  exec 9>${q(c.profile + ".lock")}`,
+    `  flock -n 9 || { echo "the browser is in use" >&2; exit ${PROFILE_BUSY}; }`,
     // whoever holds the lock is alone: what a crash left behind would only block the start
-    `rm -f ${["SingletonLock", "SingletonSocket", "SingletonCookie"].map((n) => q(join(c.profile, n))).join(" ")}`];
+    `  rm -f ${["SingletonLock", "SingletonSocket", "SingletonCookie"].map((n) => q(join(c.profile, n))).join(" ")}`, "fi"];
   if (!caged) return [...lines, `[ "$TPNG_SCREEN" = 1 ] && set -- --headless=new "$@"`, `exec ${q(c.chromium)} "$@"`, ""].join("\n");
   const browser = join(c.chromium, "..", "..", "..");
   const cage = (tmp: string) => ["--ro-bind / /", "--dev /dev", "--proc /proc", "--tmpfs /run", "--ro-bind-try /run/systemd/resolve /run/systemd/resolve", tmp,
     ...c.hidden.map((p) => `--tmpfs ${q(p)}`), ...c.readable.map((p) => `--ro-bind-try ${q(p)} ${q(p)}`),
-    `--bind ${q(c.profile)} ${q(c.profile)}`, `--ro-bind ${q(browser)} ${q(browser)}`, "--unshare-pid --unshare-ipc --die-with-parent --new-session"].join(" ");
+    `--bind ${q(c.profile)} ${q(c.profile)}`, `--bind-try ${q(copies)} ${q(copies)}`, `--ro-bind ${q(browser)} ${q(browser)}`, "--unshare-pid --unshare-ipc --die-with-parent --new-session"].join(" ");
   const screen = 'Xvfb :9 -screen 0 1400x1000x24 -nolisten tcp -nolisten local >/dev/null 2>&1 3<&- 4>&- 9>&- & '
     + 'n=0; while [ ! -e /tmp/.X11-unix/X9 ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done; DISPLAY=:9 exec "$0" "$@"';
   return [...lines,

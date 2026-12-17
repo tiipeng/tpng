@@ -238,8 +238,16 @@ define({ name: "done", group: "Your work", usage: "done <nr> [answer] [--no]", h
   const [nr, ...answer] = a.filter((x) => x !== "--no");
   const f = forYou()[Number(nr) - 1];
   if (!f) return usage(ctx, "done <nr> [answer] [--no]   (the number from /todo)");
-  done({ title: f.title, text: answer.join(" "), no, via: "cli" });
-  ctx.print(`${no ? "Not possible" : "Done"}: ${f.title}. The CEO knows.`);
+  if (f.approval || f.browser) {
+    ctx.print(`${f.title}: this one waits for your decision in HQ (tpng hq).`);
+    return 2;
+  }
+  const r = done({ title: f.title, task: f.task, since: f.since, text: answer.join(" "), no, via: "cli" });
+  if (r !== true) {
+    ctx.print(r || "That did not work.");
+    return 1;
+  }
+  ctx.print(`${no ? "Not possible" : "Done"}: ${f.title}. ${f.to ?? f.from ?? "The CEO"} knows.`);
   return 0;
 } });
 

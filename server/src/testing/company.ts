@@ -80,7 +80,7 @@ setTimeout(() => {
 export function answer(fields: Record<string, unknown> = {}): Record<string, unknown> {
   return { status: "waiting", message: null, attachments: [], next_wake_up_hours: 12, mails: [], website: null, metrics: [], decisions: [],
     means_requests: [], linkedin_actions: 0, daily_report: null, orders: [], weekly_goals: [], tracks: [], messages: [], posts: [], post_drafts: [], comment_replies: [],
-    accesses: [], hires: [], releases: [], idea_assessments: [], proposals: [], routines: [], stop_routines: [], human_help: null, founder_task: null, plan: null, ...fields };
+    accesses: [], hires: [], releases: [], idea_assessments: [], proposals: [], routines: [], stop_routines: [], human_help: null, founder_task: null, brake: null, plan: null, ...fields };
 }
 
 /** The answer of a unit's block with every field of the older format. */
@@ -127,6 +127,7 @@ export function setUpCompany(withUnits = false): TestCompany {
   outgoingCheck.ask = async () => "OK";
   const savedFiles = mailFiles.files;
   const savedValues = instance.values;
+  const savedVault = process.env.TPNG_SECRETS_DIR;
   const example = JSON.parse(readFileSync(ceoFiles.config, "utf8"));
   const cfg = { ...example, active: true, work_folder: join(tmp, "repo"), more_folders: [], memory: join(tmp, "mem"), test_keys: {},
     docker: false, ceo_does_not_build: false, units: {}, deadlines: [], founder_run_minutes: 0, conversation_reset: null, night_rest: false,
@@ -170,6 +171,8 @@ export function setUpCompany(withUnits = false): TestCompany {
       }
       mailFiles.files = savedFiles;
       instance.values = savedValues;
+      if (savedVault === undefined) delete process.env.TPNG_SECRETS_DIR;
+      else process.env.TPNG_SECRETS_DIR = savedVault;
       rmSync(tmp, { recursive: true, force: true });
     },
   };
@@ -177,7 +180,7 @@ export function setUpCompany(withUnits = false): TestCompany {
   configRepo.folder = () => join(tmp, "config"); // never a repository in the example company
   doneCheck.check = async () => ({ done: true, missing: "" }); // the fake runtime answers only the planned steps
   Object.assign(ceoFiles, { config: join(tmp, "ceo.json"), state: join(tmp, "ceo_state.json"), founderInbox: join(tmp, "founder_inbox.jsonl"),
-    founderArchive: join(tmp, "founder_archive.jsonl"), metrics: join(tmp, "metrics.json") });
+    founderArchive: join(tmp, "founder_archive.jsonl"), metrics: join(tmp, "metrics.json"), projects: join(tmp, "project_goals.json") });
   Object.assign(ceoSettings, { enabled: true, poll: 0.1, quietSeconds: 0 });
   cpSync(unitSettings.roles, join(tmp, "unit-roles"), { recursive: true }); // role changes never reach the example company
   unitSettings.roles = join(tmp, "unit-roles");
@@ -198,6 +201,7 @@ export function setUpCompany(withUnits = false): TestCompany {
   credentials.get = () => null;
   credentials.has = (name) => credentials.get(name) !== null; // nor whether a real entry exists
   credentials.exists = (service) => service in company.keys;
+  process.env.TPNG_SECRETS_DIR = join(tmp, "secrets"); // a key the shell makes itself never lands in the example company
   telegram.send = (text: string) => {
     company.sent.push(text);
     return 1;
@@ -227,7 +231,7 @@ export function setUpCompany(withUnits = false): TestCompany {
     tools: join(tmp, "tools"), mail_files: join(tmp, "mail_files"), data: join(tmp, "data"), backups: join(tmp, "backups"),
     knowledge: join(tmp, "knowledge"), learned_skills: join(tmp, "learned_skills"), archive: join(tmp, "archive"),
     signed_in_browser: join(tmp, "browser"), skill_requests: join(tmp, "skills-asked"), added_skills: join(tmp, "skills-added"),
-    from_founder: join(tmp, "from-founder") } };
+    from_founder: join(tmp, "from-founder"), company_projects: join(tmp, "projects") } };
   skillFiles.choices = () => join(tmp, "skills.json"); // never the example company's config
   if (withUnits) {
     mkdirSync(join(tmp, "site"));

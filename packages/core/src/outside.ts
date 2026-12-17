@@ -17,3 +17,11 @@ export function outside(what: string, text: string): string[] {
   const defuse = (s: string) => s.replace(MARKER, "[marker removed]");
   return [`<<outside ${id}>>`, defuse(what).replace(/\s*\n\s*/g, " "), defuse(text), `<</outside ${id}>>`];
 }
+
+/**
+ * A mail subject or a message marked "[Test]": the founder or development trying the company out. Agents answer it as
+ * usual and build nothing on it; once a tried-out request became the company's first advertising clip.
+ */
+export const isTest = (text: unknown): boolean => /\[test\]/i.test(String(text ?? ""));
+export const TEST_NOTE = "Marked [Test]: the founder or development is trying the company out. Answer it as usual, but build "
+  + "nothing on it: no order, post, plan, task, story or knowledge comes from it.";

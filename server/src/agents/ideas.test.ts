@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CeoAnswer } from "@avs/shared";
@@ -83,6 +83,25 @@ describe("ideas", () => {
     const [first, second] = await Promise.all([runIdea(k), runIdea(k)]);
     expect([first, second].filter(Boolean)).toHaveLength(1);
     expect(readdirSync(join(t.tmp, "projects")).filter((f) => !f.startsWith("."))).toHaveLength(1);
+  });
+
+  it("a research idea cannot replace an active project by name", async () => {
+    const k = addIdea("ventures", { ...IDEA, title: config().product }, new Date().toISOString())!;
+    expect(await runIdea(k)).toBeNull();
+    expect(allIdeas()[k].project).toBeUndefined();
+  });
+
+  it("a missing folder in the queue returns to the founder without blocking the next project", async () => {
+    buildProduct("product", join(t.tmp, "repo"));
+    saveUnit("product", { ...unitState("product"), order_open: true });
+    const first = addIdea("ventures", IDEA, "2031-01-01T10:00:00+07:00")!;
+    const second = addIdea("ventures", { ...IDEA, title: "Book club" }, "2031-01-01T11:00:00+07:00")!;
+    for (const k of [first, second]) expect(await runIdea(k)).toContain("building right now");
+    renameSync(allIdeas()[first].project!, join(t.tmp, "moved"));
+    expect(await nextIdea()).toContain("Book club");
+    expect(allIdeas()[first].status).toBe("new");
+    expect(allIdeas()[second].status).toBe("started");
+    expect(order("requirements").project).toBe(allIdeas()[second].project);
   });
 
   it("an idea waits while engineering builds and starts afterwards", async () => {

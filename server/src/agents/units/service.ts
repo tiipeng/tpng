@@ -16,6 +16,7 @@ import { digestIfDue } from "./overview.js";
 import { saveUnit, settings, unitNow, unitSettings, unitState } from "./settings.js";
 import { keepConfigHistory } from "../company/history.js";
 import { projectRound, watchdogRound } from "../company/watchdog.js";
+import { cockpitRound } from "../company/cockpit.js";
 import { beat } from "../../oversight/liveness.js";
 import { curate } from "../company/skills.js";
 import { handoffRound } from "../company/handoff.js";
@@ -99,6 +100,7 @@ export function companyRound(): void {
     // not at night: the CEO on call would wake for it
     const still = nightRest(config(), unitNow(), ceoState()) ? [] : projectRound();
     if (still.length) log(`Project watch: reported to the CEO: ${still.join(", ")}`);
+    cockpitRound();
   }
 }
 

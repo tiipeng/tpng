@@ -20,6 +20,8 @@ import { offerPost, postDecision } from "../units/posts.js";
 import { answerComments } from "../company/comments.js";
 import { askFirst, freedom, holdMail, refused } from "../company/freedom.js";
 import { setWeeklyGoal } from "../units/goals.js";
+import { brakeText } from "../company/deadlines.js";
+import { projectMetrics } from "../company/project-goals.js";
 import { askFounder } from "../company/founder-tasks.js";
 import { assignCompanyKey } from "../../hq/keys.js";
 import { askForBrowserHelp, askForHelp, statusAfterHelp } from "../company/handoff.js";
@@ -41,10 +43,10 @@ export const ceoActions = {
 
 const norm = (s: string) => s.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
 
-/** The metrics GOAL.md names, written in backticks like `paying_customers`. */
+/** The metrics GOAL.md names, written in backticks like `paying_customers`, and those the projects' deadlines name. */
 export function goalMetrics(): Set<string> {
   const text = existsSync(ceoFiles.goal) ? readFileSync(ceoFiles.goal, "utf8") : "";
-  return new Set([...text.matchAll(/`([a-z][a-z0-9_]*)`/g)].map((m) => m[1]));
+  return new Set([...[...text.matchAll(/`([a-z][a-z0-9_]*)`/g)].map((m) => m[1]), ...projectMetrics()]);
 }
 
 /** True if a quote in „…“ or "…" (at least 10 characters) comes verbatim from a founder message. */
@@ -214,9 +216,9 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
     acted += text.startsWith("Key not assigned") ? 0 : 1;
   }
   for (const job of a.orders ?? []) {
-    const text = assign(job.to, `${job.text}\n\nDone when: ${job.done_when}`);
+    const text = assign(job.to, `${job.text}\n\nDone when: ${job.done_when}`, { serves: job.project });
     note.push(text);
-    acted += text.startsWith("Your order is with") ? 1 : 0;
+    acted += /^Your order is with|waits in its queue/.test(text) ? 1 : 0;
   }
   for (const m of a.messages ?? []) {
     const [ok, text] = deliver("ceo", m.to, m.text, m.wake);
@@ -251,6 +253,11 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
       parts.push(founderWords.say(`I need from you: ${m.what}\nWhat for: ${m.what_for}\nCost: ${m.cost}\nYour steps: ${m.steps}`));
     }
   }
+  const brake = a.brake ? brakeText(a.brake, st.brake_at) : null;
+  if (brake) {
+    parts.push(founderWords.say(brake));
+    st.brake_at = isoLocal(unitNow());
+  }
   if (a.daily_report) {
     parts.push("Daily report\n" + a.daily_report.trim());
     st.last_report_day = today();
@@ -262,7 +269,7 @@ export async function applyAnswer(c: CeoConfig, st: CeoState, a: CeoAnswer, _blo
     const files = founderFiles(c, [...new Set([...(a.attachments ?? []), ...linked])].slice(0, 5));
     archive([{ time: isoLocal(unitNow()), source: "ceo", text, ...(files.length ? { files } : {}) }]);
     // Telegram only when the founder wrote or must act; everything else waits in the CEO chat of HQ
-    const needed = (a.means_requests ?? []).some((m) => m.who !== "development");
+    const needed = Boolean(brake) || (a.means_requests ?? []).some((m) => m.who !== "development");
     if (kind === "founder" || needed) {
       notify(text, "you");
       if (files.length && credentials.has("telegram-bot")) await sendFiles(files);

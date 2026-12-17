@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { runsOf } from "./api.js";
 import { t } from "./i18n.js";
 import { useUi, type Sheet } from "./state.js";
-import { withFiles as pieces } from "./text.js";
+import { MESSAGE_MAX, withFiles as pieces } from "./text.js";
 import type { Run, RuntimeChoice } from "./types.js";
 
 // Small building blocks shared by the screens.
@@ -32,6 +32,7 @@ export const ICONS = {
   back: "M15 6l-6 6l6 6",
   globe: "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17M3.5 12h17M12 3.5c-2.3 2.4-3.4 5.2-3.4 8.5s1.1 6.1 3.4 8.5M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5",
   browser: "M3.5 5.5h17v13h-17zM3.5 9h17M6.5 7.25h.01M9 7.25h.01",
+  company: "M4.5 20V5.5h9V20M13.5 9.5h6V20M3 20h18M7.5 8.5h3M7.5 12h3M7.5 15.5h3M16.5 13h.01M16.5 16.5h.01",
   folder: "M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2.5h7.5A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z",
 };
 
@@ -39,6 +40,39 @@ export const LEVELS: [string, string][] = [["low", "Low"], ["medium", "Medium"],
 
 export function Icon({ d, className = "ic" }: { d: string; className?: string }) {
   return <svg className={className} viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+}
+
+/** A page as a sheet from below; the grabber line drags it down to close, as on an iPhone. On a wide screen it sits in the middle. */
+export function BottomSheet({ label, close, children }: { label: string; close: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const from = useRef<number | null>(null);
+  const move = (y: number) => {
+    if (from.current !== null && box.current) box.current.style.transform = `translateY(${Math.max(0, y - from.current)}px)`;
+  };
+  const drop = (y: number) => {
+    if (from.current === null) return;
+    const moved = y - from.current;
+    from.current = null;
+    if (moved > 120) close();
+    else if (box.current) box.current.style.transform = "";
+  };
+  return (
+    <div className="overlay" onClick={close}>
+      <div ref={box} className="dsheet psheet" role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()}>
+        <div className="dhead grabline"
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button")) return;
+            from.current = e.clientY;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => move(e.clientY)} onPointerUp={(e) => drop(e.clientY)} onPointerCancel={() => drop(0)}>
+          <span className="grab" aria-hidden="true" />
+          <button className="textbtn" onClick={close}>{t("Close")}</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 /** A person's picture, or their initials, with a dot for working, idle or paused. */
@@ -74,7 +108,7 @@ export function Runs({ id }: { id: string }) {
   }, [id, situation.now]);
   return (
     <div className="sect">
-      <div className="sh"><h2 className="h2" style={{ fontSize: 17 }}>{t("Recent blocks")}</h2><span className="lbl">{t("when, why, how it ended")}</span></div>
+      <div className="sh"><h2 className="h2" style={{ fontSize: "var(--fs-head)" }}>{t("Recent blocks")}</h2><span className="lbl">{t("when, why, how it ended")}</span></div>
       <div className="list" style={{ background: "var(--bg)" }}>
         {runs && runs.length ? runs.map((r) => (
           <div className="li" key={r.id}>
@@ -228,13 +262,23 @@ export function ExpandRow({ id, children }: { id: string; children: ReactNode })
 
 export const isOpen = (sheet: Sheet | null, kind: string, id: string | number): boolean => Boolean(sheet && sheet.kind === kind && sheet.id === id);
 
+/** Why a message to the CEO cannot go out yet, and how much has to go; only the reason is read aloud, not every new number. */
+export function TooLong({ text }: { text: string }) {
+  return (
+    <div className="toolong">
+      <p className="lbl" role="status">{t("This message is too long to send. HQ takes at most {max} characters at once, including the paths of attached files.", { max: MESSAGE_MAX })}</p>
+      <b>{t("Characters too many: {n}", { n: text.length - MESSAGE_MAX })}</b>
+    </div>
+  );
+}
+
 /** A form for a text the founder changes: a limit, a role, "about you". Delete needs a second tap. */
 export function TextSheet({ save }: { save: (sheet: Sheet & { kind: "role" | "doc" | "limit" }) => Promise<boolean> }) {
   const { sheet, setSheet } = useUi();
   if (!sheet || sheet.kind === "done" || sheet.kind === "project" || sheet.kind === "goal" || sheet.kind === "newrole") return null;
   const sh = sheet;
   const finish = async (s: typeof sh) => {
-    if (await save(s)) setSheet(null);
+    if (await save(s)) setSheet((now) => now === sh ? null : now);
   };
   return (
     <form className="sheet" onSubmit={(e) => { e.preventDefault(); void finish(sh); }}>

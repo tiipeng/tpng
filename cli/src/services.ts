@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { instance, paths, SERVICES, serviceLabel } from "@avs/core";
+import { folder, instance, paths, SERVICES, serviceLabel } from "@avs/core";
 import { parsePlist, toPlist, type PlistValue } from "./plist.js";
 
 /**
@@ -107,6 +107,10 @@ export function installService(name: string): string {
   mkdirSync(paths.logs, { recursive: true });
   writeFileSync(plistPath(label), toPlist(service(name)));
   launchd.run(["bootout", `${domain()}/${label}`]);
+  return bootstrap(label);
+}
+
+function bootstrap(label: string): string {
   // bootout returns before the old process has ended; until then launchd refuses the new one (error 5)
   let r = launchd.run(["bootstrap", domain(), plistPath(label)]);
   for (let i = 0; r.status !== 0 && i < 20; i++) {
@@ -117,6 +121,51 @@ export function installService(name: string): string {
 }
 
 export const loaded = (label: string): boolean => launchd.run(["list", label]).status === 0;
+
+/** Only jobs started by this setup attempt belong to its rollback. */
+export class SetupServices {
+  private readonly jobs = new Map<string, { created: boolean; started: boolean }>();
+
+  start(name: string): void {
+    const label = serviceLabel(name);
+    const file = plistPath(label);
+    const existing = existsSync(file);
+    const active = loaded(label);
+    if ((existing || active) && differences(name).length) throw new Error(`${label} is already in use. Check it with tpng services.`);
+    if (active) return;
+    mkdirSync(launchd.agents, { recursive: true });
+    mkdirSync(paths.logs, { recursive: true });
+    if (!existing) writeFileSync(file, toPlist(service(name)), { flag: "wx" });
+    const job = { created: !existing, started: false };
+    this.jobs.set(name, job);
+    const result = bootstrap(label);
+    if (result !== `${label} installed`) throw new Error(result);
+    job.started = true;
+  }
+
+  rollback(): string[] {
+    const left: string[] = [];
+    let archive: string | undefined;
+    for (const [name, job] of [...this.jobs].reverse()) {
+      const label = serviceLabel(name);
+      try {
+        if (differences(name).length) { left.push(label); continue; }
+        if (loaded(label) && (!job.started || launchd.run(["bootout", `${domain()}/${label}`]).status !== 0)) {
+          left.push(label);
+          continue;
+        }
+        if (job.created) {
+          mkdirSync(folder("archive"), { recursive: true });
+          archive ??= mkdtempSync(join(folder("archive"), "setup-services-"));
+          renameSync(plistPath(label), join(archive, label + ".plist"));
+        }
+      } catch {
+        left.push(label);
+      }
+    }
+    return left;
+  }
+}
 
 /** The old services that are still loaded or installed on this machine. */
 export const oldServices = (): string[] =>

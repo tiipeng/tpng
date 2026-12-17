@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { isoLocal, log, now, paths, readJson, strftime, writeJson } from "@avs/core";
+import { isoLocal, log, now, paths, readJson, resolvePath, strftime, writeJson } from "@avs/core";
 import { companyProjects, hasOwnAddresses, isCompanyProject, projectAddress, projectContact, projectPages } from "@avs/hosting";
 import { sender } from "@avs/mail";
 import { config } from "./ceo/settings.js";
+import { TEAM } from "./company/project-folder.js";
 
 /**
  * The CEO's plans: per product milestones up to the goal, which it writes itself and works through in order. No fixed
@@ -109,7 +110,13 @@ export function shortName(product: string): string {
   return name.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";
 }
 
-const real = (p: string) => (existsSync(p) ? realpathSync(p) : resolve(p));
+/** Compare a project's folder by its real location, including paths relative to the installation. */
+export function projectPath(folder: string): string {
+  if (!folder) return "";
+  const p = resolvePath(folder);
+  return existsSync(p) ? realpathSync(p) : resolve(p);
+}
+
 const exists = (p: string) => {
   try {
     lstatSync(p);
@@ -129,9 +136,9 @@ export async function createProject(product: string, goal: string): Promise<stri
   const base = root();
   mkdirSync(base, { recursive: true });
   const name = shortName(product);
-  const busy = new Set(Object.values(projects()).map(real));
+  const busy = new Set(Object.values(projects()).map(projectPath));
   let folder = join(base, name);
-  for (let n = 2; exists(folder) || busy.has(real(folder)); n++) folder = join(base, `${name}-${n}`);
+  for (let n = 2; exists(folder) || busy.has(projectPath(folder)); n++) folder = join(base, `${name}-${n}`);
   const tmp = mkdtempSync(join(base, ".new-"));
   try {
     const draft = join(tmp, name);
@@ -140,36 +147,42 @@ export async function createProject(product: string, goal: string): Promise<stri
     writeFileSync(join(draft, "README.md"), `# ${product}\n\nGoal: ${goal}\n\nCreated by the shell on ${strftime(now(), "%d.%m.%Y")} when `
       + "the CEO wrote the plan. " + (hasOwnAddresses() ? `Public at ${projectAddress(folder)}: whatever is committed here under `
       + `public/ appears there. Contact address: ${projectContact(folder)}.\n` : "The company has no domain of its own yet, so no "
-      + "address of its own either.\n"));
+      + "address of its own either.\n") + `\nPlans and briefs go in docs/. The team keeps the files it makes for the project in ${TEAM}/<unit>/; `
+      + "that folder is not committed.\n");
     gitOk(["-C", draft, "add", "README.md"]);
     gitOk(["-C", draft, "-c", "user.name=Shell", "-c", "user.email=shell@localhost", "commit", "-q", "-m", "Project created"]);
     renameSync(draft, folder);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+  // Reserve the name before yielding to address creation: a founder can press Run in the meantime.
+  const data = readJson<Record<string, string>>(companyProjects.registry(), {});
+  data[product] = folder;
+  writeJson(companyProjects.registry(), data);
   if (hasOwnAddresses()) try {
     if (!(await projectAddresses.createDns(basename(folder)))) log(`Project ${product}: address ${projectAddress(folder)} not created`);
     if (!(await projectAddresses.createMailRoute(basename(folder)))) log(`Project ${product}: contact address ${projectContact(folder)} not created`);
   } catch (e) {
     log(`Project ${product}: address not created (${(e as Error).name})`); // the address is a bonus, the project is created anyway
   }
-  const data = readJson<Record<string, string>>(companyProjects.registry(), {});
-  data[product] = folder;
-  writeJson(companyProjects.registry(), data);
   return folder;
 }
 
 /** Takes over a plan from the CEO's answer. Returns [notes for the CEO, text for the founder or null]. */
 export async function takeOver(next: NewPlan): Promise<[string[], string | null]> {
   const named = next.product.trim();
-  // a product called by its folder's name is that product, not a new one beside it
-  const product = named in projects() ? named : Object.entries(projects()).find(([, f]) => f && basename(f) === named)?.[0] ?? named;
+  // a product called by its folder's name or in another case is that product, not a new one beside it
+  const known = Object.entries(projects());
+  const itself = named in projects() ? named : known.find(([n]) => n.toLowerCase() === named.toLowerCase())?.[0];
+  const called = itself ? [] : known.filter(([, f]) => f && basename(f) === named).map(([n]) => n);
+  const product = itself ?? called[0] ?? named;
   const all = plans();
   const old = all[product];
   const oldStatus = new Map((old?.milestones ?? []).map((m) => [m.nr, m.status]));
   const errors: string[] = [];
   const nrs = next.milestones.map((m) => m.nr);
   if (!product) errors.push("The plan names no product.");
+  if (called.length > 1) errors.push(`Several products have a folder called ${named}: ${called.join(", ")}. Name one of them.`);
   if (!next.milestones.length) errors.push("The plan has no milestones.");
   if (new Set(nrs).size !== nrs.length) errors.push("Every number may appear only once in the plan.");
   for (const m of next.milestones) {

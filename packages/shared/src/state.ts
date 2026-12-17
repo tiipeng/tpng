@@ -64,6 +64,8 @@ export const unitState = z.looseObject({
   order_due: iso.optional(),
   /** Wake-up calls in a row that brought nothing: each one lengthens the pause to the next. */
   empty_wakes: z.number().optional(),
+  /** The unit said nothing it can do moves its work: no wake-up call until something new wakes it. */
+  asleep: z.boolean().optional(),
   mailbox_until: iso.optional(),
   due_woken: z.string().optional(),
   braked: z.boolean().optional(),
@@ -85,6 +87,8 @@ export const ceoState = z.looseObject({
   challenged: z.string().optional(),
   week_planned: iso.optional(),
   goals_checked: z.string().optional(),
+  /** When the CEO last named the brake on a deadline at risk. */
+  brake_at: iso.optional(),
 });
 export type CeoState = z.infer<typeof ceoState>;
 
@@ -98,6 +102,8 @@ export const unitOrder = z.looseObject({
   plan_for: z.string().optional(),
   acceptance: z.boolean().optional(),
   project: z.string().optional(),
+  /** The project this order serves (its name or "company"); its rank decides whether it waits behind an open order. */
+  serves: z.string().optional(),
 });
 /** An order file is empty ({}) when the unit has never had an order. */
 export const unitOrderFile = z.union([unitOrder, z.looseObject({})]);
@@ -129,6 +135,8 @@ export const post = z.looseObject({
   wish: z.string().optional(),
   postiz_id: z.string().optional(),
   handed_over: iso.optional(),
+  /** Approved and on its way to the platform since then; gone as soon as the shell hears how that ended. */
+  sending: iso.optional(),
   link: z.string().nullable().optional(),
   /** An approved post goes online at this time (status "scheduled"). */
   at: iso.optional(),

@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { folder, now, paths, readJson, resolvePath, today, writeJson } from "@avs/core";
 import type { UnitConfig, UnitState } from "@avs/shared";
 import { active as ceoActive, config, type CeoConfig } from "../ceo/settings.js";
-import { order } from "./orders.js";
+import { isDir } from "../company/project-folder.js";
+import { hasOrder, order } from "./orders.js";
 
 /**
  * Units: one agent conversation per unit with its role file (config/units/<name>.md), its own folder and only the
@@ -73,8 +74,12 @@ export function settings(): [CeoConfig, Record<string, Unit>] {
   for (const [name, v] of raw) {
     const m = { ...DEFAULTS, ...v, name } as Unit;
     m.memory = resolvePath(m.memory || join(folder("units"), name));
-    const project = order(name).project; // the project comes with the order, not from the configuration
-    if (project || m.work_folder) m.work_folder = resolvePath((project || m.work_folder) as string);
+    const job = order(name); // the project comes with the order, not from the configuration
+    const [project, own] = [job.project, m.work_folder].map((f) => (f ? resolvePath(f) : undefined));
+    // a folder that was there and is gone, such as one that moved, must not come back empty: once its order is over the
+    // unit works in its own folder again, and without that one in its memory
+    m.work_folder = project && (isDir(project) || hasOrder(name)) ? project
+      : own && isDir(own) ? own : undefined;
     out[name] = m;
   }
   return [c, out];

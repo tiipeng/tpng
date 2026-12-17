@@ -2,7 +2,8 @@ import { readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { folder, paths } from "@avs/core";
-import { allIdeas } from "../agents/ideas.js";
+import { takenFolders } from "../agents/ideas.js";
+import { projectPath } from "../agents/plans.js";
 
 // Which folders an existing project may come from.
 
@@ -11,9 +12,12 @@ export const intake = { home: (): string => homedir() };
 
 const inside = (p: string, root: string) => p === root || p.startsWith(root + sep);
 
-/** May this folder come into the company: in the founder's home folder, outside the installation and this code. */
+/** May this folder come into the company: in the company's projects folder, or in the founder's home folder outside the installation; never this code. */
 export function allowedFolder(f: string): boolean {
-  return inside(f, intake.home()) && f !== intake.home() && !inside(f, paths.root) && !inside(f, paths.code) && !inside(paths.code, f);
+  // the company's projects folder lies inside the installation by default; the folders in it may come in
+  const own = folder("company_projects");
+  const elsewhere = inside(f, intake.home()) && f !== intake.home() && !inside(f, paths.root);
+  return ((inside(f, own) && f !== own) || elsewhere) && !inside(f, paths.code) && !inside(paths.code, f);
 }
 
 /**
@@ -22,14 +26,14 @@ export function allowedFolder(f: string): boolean {
  */
 export function projectFolders(): string[] {
   const base = folder("company_projects");
-  const taken = new Set(Object.values(allIdeas()).filter((i) => i.status !== "dropped").map((i) => i.project));
+  const taken = takenFolders();
   let names: string[];
   try {
     names = readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name);
   } catch {
     return [];
   }
-  return names.map((n) => join(base, n)).filter((f) => allowedFolder(f) && !taken.has(f)).sort();
+  return names.map((n) => join(base, n)).filter((f) => allowedFolder(f) && !taken.has(projectPath(f))).sort();
 }
 
 export interface FolderList {
@@ -58,8 +62,8 @@ export function browseFolders(asked?: string | null): FolderList | null {
   } catch {
     return null;
   }
-  const taken = new Set(Object.values(allIdeas()).filter((i) => i.status !== "dropped").map((i) => i.project));
-  const ok = (f: string) => allowedFolder(f) && !taken.has(f);
+  const taken = takenFolders();
+  const ok = (f: string) => allowedFolder(f) && !taken.has(projectPath(f));
   let names: string[];
   try {
     names = readdirSync(at, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name);

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync,
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { credentials, folder, instance, isoLocal, paths, today } from "@avs/core";
+import { addDays, credentials, folder, instance, isoLocal, localDate, now, paths, today } from "@avs/core";
 import { mailFiles, mailHooks } from "@avs/mail";
 import { classify, CLEAN_BROWSER_CONFIG, cleanBrowserWorld, codexCommand, meansArgs, rules } from "@avs/runtimes";
 import type { CeoAnswer, CeoState } from "@avs/shared";
@@ -57,6 +57,29 @@ describe("what reaches the founder", () => {
 });
 
 describe("the CEO staffs its company", () => {
+  it("a deadline in its last week with its metric short makes the CEO name the brake, and the founder reads it", async () => {
+    // once a week before a deadline, with 0 buyer conversations, the CEO reported that nothing was needed from it
+    const until = localDate(addDays(now(), 5));
+    t.config({ deadlines: [{ what: "first buyer talk (`qualified_conversations` at least 1)", until, metric: "qualified_conversations" },
+      { what: "first sale (`paying_customers` at least 1)", until: "2099-01-01", metric: "paying_customers" }] });
+    const st: CeoState = {};
+    const prompt = blockPrompt(config(), st, "wake_up", [], [], "b1");
+    expect(prompt).toContain("## Deadline at risk");
+    expect(prompt).toContain("first buyer talk: in 5 days");
+    expect(prompt).toContain("qualified_conversations 0 of 1");
+    expect(prompt.split("## Deadline at risk")[1].split("\n\n")[0], "a deadline far away is not at risk").not.toContain("first sale");
+    await apply(st, answer({ brake: { brake: "Only German posts reach almost nobody.", founder_limit: "Allow English posts." } }));
+    expect(t.sent.at(-1)).toContain("Biggest brake: Only German posts reach almost nobody.");
+    expect(t.sent.at(-1)).toContain("It would need from you: Allow English posts.");
+    expect(blockPrompt(config(), st, "wake_up", [], [], "b2"), "asked again only after two days").not.toContain("## Deadline at risk");
+  });
+
+  it("a founder's message marked [Test] is answered and built on by nothing", () => {
+    const msg = (text: string) => ({ time: "2026-01-05T10:00:00+01:00", text, in_reply_to: null });
+    expect(blockPrompt(config(), {}, "founder", [msg("[Test] I tried the free sample myself")], [], "b1")).toContain("build nothing on it");
+    expect(blockPrompt(config(), {}, "founder", [msg("Film the clip")], [], "b2")).not.toContain("build nothing on it");
+  });
+
   it("starts alone, sees the prepared roles, brings one in and lets it go; the founder reads both", async () => {
     t.units = { sales: { active: false, person: "Ava", title: "Sales", memory: join(t.tmp, "u_sales"), wake: "regular" } };
     t.config({ units: t.units });

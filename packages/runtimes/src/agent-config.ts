@@ -13,6 +13,8 @@ export type AgentConfig = CeoConfig & {
   no_subagents?: boolean;
   connections: Connections;
   chromeSessionUrl?: string;
+  /** The block's endpoint for the shell's own tools (shell-tools.ts), if it has one. */
+  shellToolsUrl?: string;
   write_dirs?: string[];
   docker_host?: string;
   /**

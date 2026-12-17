@@ -19,7 +19,7 @@ function Glance({ label, value, of, part, note }: { label: string; value: string
 }
 
 export function Money() {
-  const { situation: L, go } = useUi();
+  const { situation: L } = useUi();
   const b = L.budget;
   const S = L.sales;
   const F = L.finance ?? { months: [], running_costs: [] };
@@ -31,10 +31,7 @@ export function Money() {
           <p className="eyebrow">{new Date(L.now).toLocaleDateString(locale(), { month: "long", year: "numeric" }) + " · " + t("only you change the budget")}</p>
           <h1 className="h1">{t("Money")}</h1>
         </div>
-        <button className="pillbtn" onClick={() => {
-          go("settings");
-          setTimeout(() => document.getElementById("ai")?.scrollIntoView({ behavior: "smooth" }), 300);
-        }}>{t("Budget and AI settings")}</button>
+        <button className="pillbtn" onClick={() => { location.hash = "settings/ai"; window.scrollTo(0, 0); }}>{t("Budget and AI settings")}</button>
       </header>
       <div className="stats2">
         <Glance label={t("Spent this month")} value={euro(b.spent)} of={b.month ? t("of {amount}", { amount: euro(b.month) }) : undefined}

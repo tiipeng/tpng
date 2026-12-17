@@ -14,6 +14,7 @@ import { noteVersion } from "./update.js";
 import { wire } from "./wiring.js";
 import { beat } from "./oversight/liveness.js";
 import { restartRound } from "./restart.js";
+import { settleCutOff } from "./agents/company/freedom.js";
 
 /**
  * The permanent service: starts the Telegram bot, the CEO and the units and keeps them running.
@@ -54,6 +55,7 @@ export async function serve(): Promise<number> {
   setInterval(() => {
     if (restartRound(seen)) process.exit(0); // launchd keeps the service alive and starts the new code
   }, 5000);
+  setInterval(settleCutOff, 60_000);
   for (const p of createFolders()) log(`Folder created: ${p}`); // an update may bring a new one
   wire();
   // the helpers the agents' instructions name, with Playwright and Chromium; HQ shows whether that Chromium runs

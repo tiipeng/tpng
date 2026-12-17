@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { folder, isoLocal, log, paths, readJson, readJsonLines, resolvePath, today, writeJson } from "@avs/core";
+import { companyProjects } from "@avs/hosting";
 import type { AgentConfig } from "@avs/runtimes";
 import { ceoConfig, type CeoState, type FounderMessage } from "@avs/shared";
 import { telegram } from "@avs/telegram";
@@ -13,6 +14,8 @@ export const ceoFiles = {
   founderInbox: join(paths.state, "founder_inbox.jsonl"),
   founderArchive: join(paths.state, "founder_archive.jsonl"),
   metrics: join(paths.state, "metrics.json"),
+  /** The founder's goals per project: rank, goal, deadlines (config/projects.json). */
+  projects: join(paths.config, "projects.json"),
 };
 
 export const ceoSettings = {
@@ -47,6 +50,13 @@ export type CeoConfig = AgentConfig;
 /** The CEO's configuration with absolute folders. */
 export function config(): CeoConfig {
   const c = ceoConfig.parse(JSON.parse(readFileSync(ceoFiles.config, "utf8"))) as CeoConfig;
+  // the first product's folder stands in this file; once the founder brought it in again from a new place, the CEO and
+  // whoever works in it are there
+  const moved = c.work_folder && readJson<Record<string, string>>(companyProjects.registry(), {})[c.product];
+  if (typeof moved === "string" && moved) {
+    for (const u of Object.values(c.units ?? {})) if (typeof u === "object" && u.work_folder && resolvePath(u.work_folder) === resolvePath(c.work_folder)) u.work_folder = moved;
+    c.work_folder = moved;
+  }
   c.work_folder = c.work_folder ? resolvePath(c.work_folder) : c.work_folder; // empty stays empty, never the installation root
   c.more_folders = (c.more_folders ?? []).map(resolvePath);
   c.memory = resolvePath(c.memory || "ceo");

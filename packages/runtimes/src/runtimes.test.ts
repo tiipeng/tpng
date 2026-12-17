@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { credentials, instance, paths } from "@avs/core";
 import { agentSetup, browserMcpArgs, closedPaths, closedSkills, CHROME_TOKEN, codexAccount, ensureKeychainRule, GeminiWatch, jsonIn, meansArgs, RUNTIMES, runtimeError, runtimeOf,
   rules, SANDBOX_EXEC, seatbeltProfile, type AgentConfig } from "./index.js";
@@ -290,6 +290,7 @@ describe("Gemini CLI", () => {
 
   it.runIf(process.platform === "darwin" && existsSync(SANDBOX_EXEC))("its sandbox lets it write only in its folders and keeps the keychain closed", () => {
     const tmp = realpathSync(mkdtempSync(join(homedir(), ".avs-sandbox-test-")));
+    onTestFinished(() => rmSync(tmp, { recursive: true, force: true })); // it lies in the user's home: gone also when the test fails
     const [work, outside] = [join(tmp, "work"), join(tmp, "outside")];
     for (const d of [work, outside]) mkdirSync(d);
     writeFileSync(join(tmp, "test.sb"), seatbeltProfile([work], [join(tmp, "secret")]));
@@ -298,6 +299,5 @@ describe("Gemini CLI", () => {
     expect(existsSync(join(work, "a"))).toBe(true);
     expect(existsSync(join(outside, "b"))).toBe(false);
     expect(p.stdout).not.toContain("KEYCHAIN");
-    rmSync(tmp, { recursive: true, force: true });
   });
 });

@@ -7,18 +7,58 @@ import { mask } from "@avs/runtimes";
 import type { UnitAnswer, UnitOrder, UnitState } from "@avs/shared";
 import * as buildplan from "../buildplan.js";
 import { config, inform } from "../ceo/settings.js";
-import { allIdeas, ideaText, putIdea } from "../ideas.js";
-import { createProject } from "../plans.js";
+import { allIdeas, availableTitle, ideaText, putIdea } from "../ideas.js";
+import { createProject, projectPath, projects } from "../plans.js";
 import { deliver, logChannel } from "./messages.js";
 import { home, label, resolveUnit, settings, unitNow, unitState, type Unit } from "./settings.js";
+import { isDir } from "../company/project-folder.js";
 import { markForSale } from "../company/products.js";
 import { requestBoard } from "../../oversight/board.js";
+import { COMPANY, isPaused, projectGoals, projectOf, rankOf, resolveProject } from "../company/project-goals.js";
 
 /** Orders: the CEO's and the shell's, one per unit; the build plan and the requirements engineer drive products. */
 
 const orderPath = (name: string) => join(home(), name + "_order.json");
 export const order = (name: string): Partial<UnitOrder> => readJson<Partial<UnitOrder>>(orderPath(name), {});
 export const writeOrder = (name: string, job: Partial<UnitOrder>): void => writeJson(orderPath(name), job);
+/** Whether the unit still has its order to do: not begun yet, or begun and not over. */
+export const hasOrder = (name: string): boolean => Boolean(order(name).new || unitState(name).order_open);
+
+/** Build orders carry the path, CEO orders the name. A company-wide order needs no project folder. */
+export function missingOrderFolder(job: Partial<UnitOrder>): string | undefined {
+  const place = job.project || (job.serves && job.serves !== COMPANY ? projects()[job.serves] : undefined);
+  if (!place) return undefined;
+  const path = resolvePath(place);
+  return isDir(path) ? undefined : path;
+}
+
+/** Orders that wait for the unit's open one: an order for a lower-ranked project never replaces one for a higher-ranked. */
+const queuePath = (name: string) => join(home(), name + "_queue.json");
+export const queue = (name: string): Partial<UnitOrder>[] => readJson<Partial<UnitOrder>[]>(queuePath(name), []);
+const writeQueue = (name: string, q: Partial<UnitOrder>[]): void => writeJson(queuePath(name), q);
+const servesText = (p: string | undefined) => (p && p !== COMPANY ? `${p} (rank ${rankOf(p)})` : "the company");
+
+/** The order to start a unit on: it becomes the unit's open order and wakes it. */
+function start(name: string, job: Partial<UnitOrder>): void {
+  writeOrder(name, { ...job, since: isoLocal(unitNow(), "minutes"), new: true });
+  const project = projectOf(job);
+  logChannel({ time: isoLocal(unitNow()), source: job.source ?? "ceo", to: name, text: "Order: " + mask(job.text ?? "").slice(0, 4000), wake: true,
+    ...(project ? { project } : {}) });
+}
+
+/**
+ * When a unit's order ends, the best-ranked order from its queue starts (the oldest of equal rank). Returns a sentence
+ * for the CEO, or null when the queue is empty.
+ */
+export function startQueued(name: string): string | null {
+  const q = queue(name);
+  if (!q.length) return null;
+  const best = q.reduce((b, j, i) => (rankOf(j.serves) < rankOf(q[b].serves) ? i : b), 0);
+  const [next] = q.splice(best, 1);
+  writeQueue(name, q);
+  start(name, next);
+  return `Next from its queue: the order for ${servesText(next.serves)}${q.length ? ` (${q.length} more waiting)` : ""}.`;
+}
 
 const GOAL_STATES: Record<string, string> = { open: "active", later: "later", done: "complete", blocked: "blocked" };
 
@@ -35,6 +75,8 @@ export interface OrderKind {
   plan_for?: string;
   acceptance?: boolean;
   project?: string;
+  /** The project the CEO's order serves (name, folder name or "company"); checked and ranked. */
+  serves?: string;
 }
 
 /**
@@ -52,16 +94,44 @@ export function assign(nameText: string, text: string, kind: OrderKind = {}): st
       + `${Object.entries(bs).filter(([, v]) => v.active).map(([n]) => n).join(", ")}.`;
   }
   const old = order(name);
-  if (source === "ceo" && (old.buildplan || old.plan_for || old.acceptance) && unitState(name).order_open) {
-    deliver("ceo", name, text, true);
+  if (source === "ceo" && hasOrder(name) && (old.buildplan || old.plan_for || old.acceptance || (old.project && missingOrderFolder(old)))) {
+    const [sent, reason] = deliver("ceo", name, text, true);
+    if (!sent) return reason;
     return `${label(bs[name])} builds by the build plan; your order went to ${bs[name].person} as a message.`;
+  }
+  let serves: string | undefined;
+  if (source === "ceo" && kind.serves !== undefined) {
+    const p = resolveProject(kind.serves);
+    if (!p) {
+      return `Your order to ${label(bs[name])} was not handed over: "${kind.serves}" is none of your projects `
+        + `(${projectGoals().map((g) => g.name).join(", ")}). Name one of them, or "company" for work that serves all.`;
+    }
+    if (p !== COMPANY && isPaused(p)) return `Your order to ${label(bs[name])} was not handed over: the founder paused ${p}.`;
+    serves = p;
   }
   const job: Partial<UnitOrder> = { text: text.trim(), since: isoLocal(unitNow(), "minutes"), new: true };
   if (source !== "ceo") Object.assign(job, { source, report_to: kind.report_to ?? null });
   if (kind.build) job.buildplan = true;
   for (const k of ["plan_for", "acceptance", "project"] as const) if (kind[k]) Object.assign(job, { [k]: kind[k] });
-  writeOrder(name, job);
-  logChannel({ time: isoLocal(unitNow()), source, to: name, text: "Order: " + mask(text.trim()).slice(0, 4000), wake: true });
+  if (serves) job.serves = serves;
+  const open = Boolean(old.text) && Boolean(old.new || unitState(name).order_open);
+  if (serves && open && old.serves && old.serves !== serves) {
+    if (rankOf(serves) > rankOf(old.serves)) {
+      writeQueue(name, [...queue(name), job]);
+      logChannel({ time: isoLocal(unitNow()), source, to: name, text: "Queued order: " + mask(text.trim()).slice(0, 4000), wake: false, project: serves });
+      return `${label(bs[name])} is working on an order for ${servesText(old.serves)}; your order for ${servesText(serves)} waits `
+        + "in its queue and starts when that one ends.";
+    }
+    if (rankOf(serves) < rankOf(old.serves)) {
+      // the better-ranked order comes first; the one it pushes aside waits and goes on afterwards
+      writeQueue(name, [{ ...old, text: `${old.text}\n\n(Pushed aside for an order of a higher-ranked project; go on where you stopped.)` },
+        ...queue(name)]);
+      start(name, job);
+      return `Your order is with ${label(bs[name])}; it starts shortly. Its order for ${servesText(old.serves)} waits in its queue `
+        + "and goes on afterwards.";
+    }
+  }
+  start(name, job);
   return `Your order is with ${label(bs[name])}; it starts shortly.`;
 }
 
@@ -164,10 +234,21 @@ const starting = new Set<string>();
 async function startIdea(k: string, builder: string, free: boolean): Promise<string | null> {
   let i = allIdeas()[k];
   if (!i || !["new", "waiting"].includes(i.status)) return null;
-  if (i.existing && i.project) {
+  // Projects can change between the proposal and Run. Never replace another project's folder.
+  const folder = i.project && projectPath(i.project);
+  const title = availableTitle(i.title, i.status === "waiting" ? folder : undefined);
+  const taken = folder && i.status === "new" && Object.values(projects()).some((f) => projectPath(f) === folder);
+  if (!title || taken || (folder && !isDir(folder))) {
+    if (i.status === "waiting") putIdea(k, { status: "new" });
+    return null;
+  }
+  if (title !== i.title) i = putIdea(k, { title });
+  if (i.existing && i.project && i.status === "new") {
     // an existing project: it joins the company's projects as it is
     const registry = readJson<Record<string, string>>(companyProjects.registry(), {});
+    const before = projects()[i.title];
     if (!Object.values(registry).includes(i.project)) writeJson(companyProjects.registry(), { ...registry, [i.title]: i.project });
+    if (before) moveOrders(before, i.project);
   } else if (!i.project) {
     const project = await createProject(i.title, i.idea.slice(0, 300));
     mkdirSync(join(project, "docs"), { recursive: true });
@@ -185,9 +266,12 @@ async function startIdea(k: string, builder: string, free: boolean): Promise<str
     putIdea(k, { status: "started" });
     return `"${i.title}" is a project (${basename(i.project as string)}); the CEO plans and builds it.`;
   }
-  const busy = [builder, p ? p.name : null].some((n) => n && n in bs && unitState(n).order_open
-    && (order(n).buildplan || order(n).plan_for));
-  if (busy && !free) {
+  const busy = [builder, p?.name ?? ""].filter((n) => n in bs && hasOrder(n)).map(order);
+  if (busy.some((job) => job.project === i.project || job.serves === i.title)) {
+    putIdea(k, { status: "started" });
+    return `"${i.title}" goes on at its new place, ${i.project}.`;
+  }
+  if (!free && busy.some((job) => job.buildplan || job.plan_for || job.acceptance)) {
     putIdea(k, { status: "waiting" });
     return `Engineering is building right now; "${i.title}" starts as soon as the current product is done.`;
   }
@@ -199,11 +283,25 @@ async function startIdea(k: string, builder: string, free: boolean): Promise<str
   return `"${i.title}" is a project (${basename(i.project as string)}); ${p ? label(p) : builder} starts.`;
 }
 
+/** A project that moved: the shell's orders name its folder, and work in the old one would bring that back empty. */
+function moveOrders(before: string, now: string): void {
+  for (const n of Object.keys(settings()[1])) {
+    const job = order(n);
+    if (job.project && hasOrder(n) && projectPath(job.project) === projectPath(before)) {
+      writeOrder(n, { ...job, project: now, text: job.text?.replaceAll(job.project, () => now) });
+    }
+  }
+}
+
 /** Starts the oldest waiting idea when engineering has become free. */
 export async function nextIdea(): Promise<string | null> {
   const waiting = Object.entries(allIdeas()).filter(([, i]) => i.status === "waiting").map(([k, i]) => [i.time, k]).sort();
   // free: the call comes when the product has just been finished; the state is not saved yet at that point
-  return waiting.length ? runIdea(waiting[0][1], "product", true) : null;
+  for (const [, k] of waiting) {
+    const started = await runIdea(k, "product", true);
+    if (started || allIdeas()[k]?.status === "waiting") return started;
+  }
+  return null;
 }
 
 /** True while the reviewer still has this milestone's review as its order. */

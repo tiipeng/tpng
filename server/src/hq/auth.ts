@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { credentials, instance } from "@avs/core";
 import { hqAccess, tailnet, tailnetAddress } from "./tailnet.js";
+import { passkeys } from "./passkeys.js";
 
 /**
  * Sign-in to HQ: a link the bot sends on /hq. HQ puts the key for it into the vault itself
@@ -39,25 +40,47 @@ export const hqAddress = (): string => instance.values.hq_url || `http://localho
 
 /** The answer to /hq in Telegram: the sign-in link. It only goes to the founder's chat. */
 export function hqLinkText(): string {
+  const withPasskey = passkeys().length ? `\nWith your passkey just open ${hqAddress()}.` : "";
+  if (hqAccess() === "tailscale" && instance.values.hq_url) {
+    const self = tailnet.self();
+    return `HQ: ${hqAddress()}/signin?t=${hqKey.key()}\nThe link signs in this device. Don't pass it on.` + withPasskey
+      + (self ? `\nOn your devices with Tailscale also ${tailnetAddress(self)}, without a link.` : "");
+  }
   if (hqAccess() === "tailscale") {
     const self = tailnet.self();
     return self ? `HQ: ${tailnetAddress(self)}\nIt opens on your devices with Tailscale; no link or password needed.`
       : "HQ is in your Tailscale network, but Tailscale does not run on the Mac right now.";
   }
-  return `HQ: ${hqAddress()}/signin?t=${hqKey.key()}\nThe link signs in this device. Don't pass it on.`;
+  return `HQ: ${hqAddress()}/signin?t=${hqKey.key()}\nThe link signs in this device. Don't pass it on.` + withPasskey;
 }
 
-/** The page for a device without a sign-in, in the founder's language. */
-export const signInPage = (say: (text: string) => string): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+/** The page for a device without a sign-in, in the founder's language: with a passkey first when HQ has one. The
+ * challenge is fetched before the tap, because Safari only asks for Face ID straight from a tap. */
+export const signInPage = (say: (text: string) => string, passkey = false): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icon.jpg">
 <title>HQ</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F5F5F7;color:#1D1D1F;
 font:15px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}form{width:min(360px,calc(100% - 32px));display:flex;flex-direction:column;
 gap:12px}h1{font-size:28px;margin:0}p{margin:0;color:#6E6E73}input{font:inherit;font-size:16px;padding:12px 14px;border:0;border-radius:12px;
-background:#fff}button{font:inherit;font-weight:600;padding:12px;border:0;border-radius:12px;background:#0071E3;color:#fff}</style></head>
-<body><form id="f"><h1>HQ</h1><p>${say("This device is not signed in yet. Type tpng hq in the terminal of the computer tpng runs on, or send /hq to your Telegram bot. Open the link you get, or paste it here.")}</p>
-<label for="l" style="position:absolute;left:-9999px">${say("Sign-in link")}</label><input id="l" placeholder="${say("Paste sign-in link")}" autocomplete="off"><button>${say("Sign in")}</button></form><script>
+background:#fff}button{font:inherit;font-weight:600;padding:12px;border:0;border-radius:12px;background:#0071E3;color:#fff}
+button.alt{background:#fff;color:#0071E3}#m{color:#B3261E;min-height:1.4em}
+:root{color-scheme:light dark}@media (prefers-color-scheme:dark){body{background:#000;color:#F5F5F7}p{color:#98989D}
+input{background:#1C1C1E;color:#F5F5F7}button.alt{background:#1C1C1E;color:#409CFF}#m{color:#FF6961}}</style></head>
+<body><form id="f"><h1>HQ</h1>${passkey ? `<button type="button" id="pk">${say("Sign in with passkey")}</button><p id="m" role="status"></p>
+<p>${say("Or with a sign-in link: send /hq to your Telegram bot, or type tpng hq in the terminal of the computer tpng runs on.")}</p>`
+  : `<p>${say("This device is not signed in yet. Type tpng hq in the terminal of the computer tpng runs on, or send /hq to your Telegram bot. Open the link you get, or paste it here.")}</p>`}
+<label for="l" style="position:absolute;left:-9999px">${say("Sign-in link")}</label><input id="l" placeholder="${say("Paste sign-in link")}" autocomplete="off"><button${passkey ? ' class="alt"' : ""}>${say("Sign in")}</button></form><script>
 document.getElementById('f').onsubmit=function(e){e.preventDefault();var v=document.getElementById('l').value.trim(),m=v.match(/[?&]t=([^&#\\s]+)/);
-location.href='/signin?t='+encodeURIComponent(m?decodeURIComponent(m[1]):v);};</script></body></html>`;
+location.href='/signin?t='+encodeURIComponent(m?decodeURIComponent(m[1]):v);};${passkey ? `
+var o=null,pk=document.getElementById('pk'),msg=document.getElementById('m');
+function u(s){s=s.replace(/-/g,'+').replace(/_/g,'/');var b=atob(s),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a.buffer;}
+function e(x){var a=new Uint8Array(x),s='';for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');}
+function load(){fetch('/passkey/start',{method:'POST',headers:{'X-HQ':'1'}}).then(function(r){return r.ok?r.json():null;}).then(function(x){o=x;});}
+load();setInterval(load,240000);
+pk.onclick=function(){if(!o||!window.PublicKeyCredential){msg.textContent=${JSON.stringify(say("Passkeys do not work in this browser. Use the link."))};return;}
+var p=o;o=null;p.challenge=u(p.challenge);msg.textContent='';
+navigator.credentials.get({publicKey:p}).then(function(c){return fetch('/passkey/signin',{method:'POST',headers:{'X-HQ':'1','Content-Type':'application/json'},
+body:JSON.stringify({id:c.id,clientDataJSON:e(c.response.clientDataJSON),authenticatorData:e(c.response.authenticatorData),signature:e(c.response.signature)})});})
+.then(function(r){if(r.ok)location.href='/';else throw 0;}).catch(function(){msg.textContent=${JSON.stringify(say("That did not work. Try again, or use the link."))};load();});};` : ""}</script></body></html>`;
 
 export const SERVICE_WORKER = `self.addEventListener('push', (e) => {
   let d = {};

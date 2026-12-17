@@ -69,7 +69,7 @@ Code, comments and commit messages in English. Everything people read - messages
 
 ## Ending a block
 Every block ends with your answer in the JSON schema:
-- status: "continue" to continue right away; "waiting" if there is nothing sensible left to do.
+- status: "continue" to continue right away; "waiting" if there is nothing sensible left to do; "asleep" if nothing you can do moves your work until something new comes (the founder's delivery, a colleague's answer): then no wake-up call wakes you until a message, an order, a mail or an answered task does.
 - goal: the state of your order. state "open" while you work on it; "later" (what is left cannot be done before a certain time; next_wake_up_hours says in how many hours, at most 24, then again; the order stays open and the shell wakes you then); "done" when it is done (proof names the evidence for each point); "blocked" only if someone else must remove the obstacle (proof holds your question); "none" if you have no order.
 - messages: to "ceo" or a colleague. Short, pointing to a file or link instead of long copies. wake true only if the recipient must act now.
 - results: what is finished (what) with evidence (evidence: commit, test output, link, screenshot path). Only this counts as a result.

@@ -8,6 +8,8 @@ export default defineConfig({
   test: {
     include: ["packages/*/src/**/*.test.ts", "server/src/**/*.test.ts", "cli/src/**/*.test.ts", "ui/src/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],
+    // HQ's stylesheet is read as text by the test of its dark appearance
+    css: { include: [/ui\/src\/styles\.css/] },
     pool: "forks",
     // always the invented example company, never the installation of whoever runs the tests
     env: { AVS_HOME: "", AVS_FOUNDER: "",

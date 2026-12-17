@@ -37,7 +37,9 @@ company finds them.
   has waited 15 minutes (not at night), so work handed from one unit to the next never waits for a wake-up call. A unit blocked on a colleague's answer
   to a request it opened for its order keeps the order open and is woken by the answer; only other obstacles wake the CEO.
   When what is left of an order has to wait for a certain time, the unit answers goal `later` and the shell wakes it then.
-  Wake-up calls in a row that bring nothing come less and less often, up to eight hours apart.
+  Wake-up calls in a row that bring nothing come less and less often, up to eight hours apart. A unit that answers
+  `asleep` (nothing it can do moves its work until something new comes) gets no wake-up call until a message, an order,
+  a mail or an answered task wakes it.
 - **Conversation length** (`server/src/agents/company/conversation.ts`): a resumed conversation sends its whole history
   with every model call, so cost per step grows with it. When a block's calls carried more than `conversation_tokens` on
   average (ceo.json for everyone, 80k by default, a role's own value in its config, 0 for never; both in HQ),
@@ -51,6 +53,21 @@ company finds them.
   likewise in at most two rounds, after which the shell counts it as accepted. An accepted product is for sale.
 - **Ideas and projects** (`server/src/agents/ideas.ts`): research hands in ideas, the founder brings in new or existing
   projects; the CEO assesses each, the founder runs it, requirements takes it in.
+- **Projects with their own goals** (`server/src/agents/company/project-goals.ts`): `config/projects.json` gives every
+  project (by name) its rank, goal, deadlines with metrics and whether it is paused; the founder sets rank and pause in
+  HQ (Work). The first product owns the deadlines of `ceo.json`; a project the founder has not ranked comes after the
+  ranked ones. Every CEO order names its project (or `company`, which serves all); an order for no project or a paused
+  one is not handed over. An order for a lower-ranked project never replaces a unit's open order for a higher one: it
+  waits in the unit's queue (`<unit>_queue.json`), and when the open order ends the best-ranked one starts; a
+  better-ranked order pushes the open one into the queue. The CEO's block lists the projects in rank order with goal,
+  deadlines and orders of the week; HQ shows the same per project.
+- **Health of the project folders** (`server/src/agents/company/cockpit.ts`): once a day Cockpit, a separate read-only
+  tool (`cockpit` in `instance.json`, else `tools/cockpit/bin/cockpit.mjs` of the installation), reads the project
+  folders: work only on this machine, uncommitted changes, keys in git, merge conflicts. A new serious finding goes to
+  the CEO once; HQ shows the findings per project. Without Cockpit nothing runs.
+- **Deadlines at risk** (`server/src/agents/company/deadlines.ts`): in the last week before a deadline of any project
+  whose metric is still short, the CEO's block asks for the biggest brake and the founder's limit it would need loosened;
+  the answer (`brake`) goes to the founder, at most every two days.
 - **Board** (`server/src/oversight/board.ts`): once a day another model reads the whole company and writes to the
   founder and the CEO, and once more when a product is done, before it goes to customers.
 - **Maintenance round** (`server/src/oversight/maintenance.ts`): Codex repairs the shell with a test. It is checked every
@@ -63,7 +80,13 @@ company finds them.
 `server/src/service.ts` is the permanent service. It runs two loops, the CEO's and the units', which ask the scheduler
 (`server/src/scheduler/rules.ts`) every few seconds whether someone is up. Per role there is one ordered list of named
 rules; the first rule that returns an occasion wins, a rule can also say "not now". A new occasion is a new rule in the
-right place. `state/PAUSE` stops everything; at night only urgent things run. The founder sets how busy the company is
+right place. At night only urgent things run.
+
+When the founder pauses the company (`state/PAUSE`), the agents stop. Scheduled posts and products for Gumroad wait.
+A post or product already on its way can still go out, as can a completed agent response or an action the founder
+approves by hand. Sales are still read. On resume, all overdue posts are due at once.
+
+The founder sets how busy the company is
 (`activity` in `config/ceo.json`, in HQ under Settings, `server/src/agents/company/activity.ts`): agents with a
 wake-up call choose their pause after a block themselves ("calm"), or work again at the latest two hours ("active") or
 half an hour ("full") after it; a wake-up call that ends "waiting" lets that agent rest until its own time or until
@@ -74,8 +97,10 @@ priority with the company mailbox; the others read it in their next block and le
 A restart from outside could cut off a block that began a moment after the check.
 
 Short network gaps (Telegram, the mailboxes) are logged only once they last ten minutes (`outage` in
-`packages/core/src/log.ts`). The nightly backup packs the block logs of every month that ended more than 30 days ago into
-`logs/archive/<month>.tar.gz` and drops folders of an earlier layout from its copy; HQ's certificate stays out.
+`packages/core/src/log.ts`). The nightly backup packs block logs from months that ended more than 30 days ago
+into `logs/archive/<month>.tar.gz`. For each Codex conversation with newer blocks or a resumable session, the last
+older block with a token count stays in place. HQ and the weekly cap use that count to measure the next block.
+The backup omits folders from an earlier layout and HQ's certificate.
 
 Beside the blocks the units' loop writes a sign of life, keeps the history of `config/` in git, runs the watchdog for
 open orders that do not move and for projects nobody moves (being built without a commit for two days, or for sale
@@ -101,10 +126,14 @@ day.
    The founder sets the company's freedom per kind of outward action (`freedom` in ceo.json: mail, contact, post,
    publish, spend; each "self", "ask" or "never", `server/src/agents/company/freedom.ts`). A first contact is held by
    the stricter of mail and contact. Presets (careful, balanced, free) set freedom and activity at once. A post that shows the founder (`shows_founder`) always waits for their yes. An action that has to ask waits as an
-   approval under "For you" in HQ and on Telegram ("yes f3"); the shell carries it out only after the yes.
+   approval under "For you" in HQ and on Telegram ("yes f3"); the shell carries it out only after the yes, and at most
+   once: HQ and the service are two processes, so it is marked as begun in `state/approvals.json` before anything goes
+   out. Cut off on the way (a restart, a crash) it becomes "unclear": the founder and whoever asked hear it, nobody repeats it.
    Without a phone or a bot it comes as a mail to the connected mailbox; a waiting mail without attachments is decided by
    answering that notice with Yes or No, checked by a code only HQ's key makes (`server/src/hq/mail-answer.ts`).
-   Against prompt injection: text from outside (mails in the CEO's and the units' blocks) stands between markers with
+   A mail subject or a founder's message marked `[Test]` is shown to the agents as a test: they answer it and build
+  nothing on it (`isTest` in `packages/core/src/outside.ts`).
+  Against prompt injection: text from outside (mails in the CEO's and the units' blocks) stands between markers with
    a random id that a mail cannot forge or close (`packages/core/src/outside.ts`), and every prompt says it is data.
    A mail or post the company may send on its own is checked before it goes out
    (`server/src/agents/company/outgoing.ts`): a key, an internal file or path, or other people's addresses hold it, and
@@ -119,7 +148,8 @@ day.
    minutes (`server/src/agents/company/handoff.ts`), or a prepared task without a deadline
    (`server/src/agents/company/founder-tasks.ts`): the agent does everything else first and hands over the link, at most
    three steps, what it prepared and how it will check the result. The task waits in HQ under "For you"; the
-   founder's answer wakes the agent, which checks the result itself. A live link the founder did not take within
+   founder's answer wakes the agent, which checks the result itself. Sent again for the same product, an agent's open
+   task takes the new version, so a changed plan never leaves the old one in HQ. A live link the founder did not take within
    its 15 minutes becomes such a task. Every task names the product it serves (its project folder name) or
    "company": a product gets one task at most, and one company task is open at a time, so a way that needs the
    founder again and again is refused and the agent looks for one the company can go alone.
@@ -136,7 +166,7 @@ day.
 | What | Where |
 |---|---|
 | Shell code | `server/src`, `packages/*/src`, `cli/src`; tests next to the code |
-| HQ | `ui/` (React), served with its API by `server/src/hq/`: views, each answering one question (Home: what matters today and what needs me; CEO; Team with a page per person; Flow; Work: projects and ideas; Money: budget, AI and sales; Connections: the connected accounts with what was last done through each (from outside.jsonl, sent mails and sales), the apps and tools the CEO hands out, the rest to connect by kind, and per account how to connect it, who on the team may use it and the freedom of its kind of action, `server/src/hq/connections.ts`; connecting and disconnecting happen there too, `server/src/hq/connect.ts`: a sign-in at the provider where it offers one (Google or Microsoft for the company's mailbox, Facebook and Threads for posts), a key pasted once otherwise; Home asks for what the work still lacks (Instagram for whoever posts, a mailbox for whoever answers mail), `ui/src/connect.ts`; Settings: freedom, AI, rhythm, keys, limits); ⌘K searches views, people and projects and writes to the CEO |
+| HQ | `ui/` (React), served with its API by `server/src/hq/`: views, each answering one question, on a phone in four tabs (Today, CEO, Work, Company with Team, Flow and Money) with the settings behind the founder's picture, and a line at the top while someone works (Today: the morning briefing of what matters and what needs me, the goal as a ring; CEO; Team, where a person opens as a sheet over any view; Flow; Work: projects, ideas and what was published; Money: budget, AI and sales; Connections, with the team's tools: the connected accounts with what was last done through each (from outside.jsonl, sent mails and sales), the apps and tools the CEO hands out, the rest to connect by kind, and per account how to connect it, who on the team may use it and the freedom of its kind of action, `server/src/hq/connections.ts`; connecting and disconnecting happen there too, `server/src/hq/connect.ts`: a sign-in at the provider where it offers one (Google or Microsoft for the company's mailbox, Facebook and Threads for posts), a key pasted once otherwise; Home asks for what the work still lacks (Instagram for whoever posts, a mailbox for whoever answers mail), `ui/src/connect.ts`; Settings: a short list whose points are pages of their own, freedom, AI, rhythm, keys, limits); ⌘K searches views, people and projects and writes to the CEO |
 | Binding to person, machine, accounts | `config/instance.json` |
 | Fresh stylesheets and scripts on the website | `staging()` in `packages/hosting/src/website.ts` sets every local `.css`/`.js` link in the published pages to `?v=` plus a hash of its content, so a long asset cache never keeps an old copy; the work folder stays unchanged |
 | The website's live team line | `GET /public/team` behind the tunnel, only with `public_team: true` in `config/website.json`: name, role, since when someone works (ISO time) and why as a category (`cause`: mail, founder, ceo, colleague or own; `from`: the team member it came from), no text; open to the website's domain; `paused` says the founder paused the company |
@@ -148,6 +178,7 @@ day.
 | HQ's words in the founder's language | shipped per language in `server/src/hq/locales/` (German today), chosen by `language` in `config/ceo.json`; `config/zentrale-texts.json` (`{locale, texts: {English: own}}`) changes or adds words; otherwise HQ is English; the same words turn the shell's notices to the founder (HQ's updates and Telegram) into that language line by line when they are written, with the AI employee's name for "CEO" (`server/src/hq/translate.ts`, wired as `founderWords.say`); what customers read follows `public_language` |
 | Prohibitions and reporting duties | `config/oversight.json` |
 | Goal, limits, budget | `config/GOAL.md` |
+| Goals and rank per project | `config/projects.json` |
 | Team, runtimes, models | `config/ceo.json`; roles in `config/units/` |
 | The shell's state | `state/` (CEO, units, orders, requests, routines, ideas, ledger, mailbox) |
 | Logs and blocks | `logs/` |

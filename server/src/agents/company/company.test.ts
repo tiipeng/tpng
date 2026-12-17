@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import type { CeoAnswer } from "@avs/shared";
 import { answer, setUpCompany, unitAnswer, type TestCompany } from "../../testing/company.js";
 import { applyAnswer } from "../ceo/answer.js";
 import { allIdeas } from "../ideas.js";
+import { projects, takeOver } from "../plans.js";
 import { newProject } from "../../hq/edits.js";
 import { browseFolders, intake, projectFolders } from "../../hq/intake.js";
 
@@ -18,7 +19,7 @@ import { config, messenger, state } from "../ceo/settings.js";
 import { apply, unitDue } from "../units/block.js";
 import { first, UNIT } from "../../scheduler/rules.js";
 import { setWeeklyGoal } from "../units/goals.js";
-import { readInbox } from "../units/messages.js";
+import { inboxPath, readInbox } from "../units/messages.js";
 import { assign, order, runIdea } from "../units/orders.js";
 import { companyLines } from "../units/prompts.js";
 import { saveUnit, settings, unitNow, unitState } from "../units/settings.js";
@@ -252,6 +253,27 @@ describe("projects come into the company", () => {
     expect(newProject({ title: "Other", text: "z", folder: join(t.tmp, "missing") })).toContain("There is no folder");
   });
 
+  it("a project comes in whole or not at all", () => {
+    const path = "\nFile: /somewhere/offer.pdf";
+    expect(newProject({ title: "Menus", text: "x".repeat(4001 - path.length) + path }))
+      .toBe("The description is too long, so the project was not taken in. Characters too many: 1.");
+    expect(newProject({ title: "Menus", text: "x".repeat(3999) + "👍" })).toContain("Characters too many: 1.");
+    expect(newProject({ title: "M".repeat(121), text: "y" })).toBe("The name is too long, so the project was not taken in. Characters too many: 1.");
+    expect([allIdeas(), readInbox("ceo")]).toEqual([{}, []]);
+    const text = "x".repeat(4000 - path.length) + path;
+    expect(newProject({ title: "M".repeat(120), text: `  ${text}\n` })).toBe(true);
+    expect(Object.values(allIdeas())).toMatchObject([{ title: "M".repeat(120), idea: text }]);
+  });
+
+  it("a project the CEO could not be asked about is not taken in, so it can be sent again", () => {
+    mkdirSync(inboxPath("ceo"), { recursive: true }); // nothing can be written there, as with a full disk
+    expect(() => newProject({ title: "Menus", text: "For tourists." })).toThrow();
+    expect(allIdeas()).toEqual({});
+    rmdirSync(inboxPath("ceo"));
+    expect(newProject({ title: "Menus", text: "For tourists." })).toBe(true);
+    expect(readInbox("ceo").at(-1)?.text).toContain("(id menus)");
+  });
+
   it("the folder browser walks the home folder of the company's computer, and nothing outside it", () => {
     intake.home = () => t.tmp;
     const home = t.tmp;
@@ -276,15 +298,81 @@ describe("projects come into the company", () => {
 
   it("a bare folder name is a folder in the company's projects folder, and the form offers those folders", () => {
     intake.home = () => t.tmp;
-    const base = join(t.tmp, "company-projects");
+    // as installed: the projects folder lies in the installation, beside the company's other folders
+    const savedRoot = paths.root;
+    paths.root = t.tmp;
+    const base = join(t.tmp, "projects");
     for (const n of ["club-app", "menu", ".hidden"]) mkdirSync(join(base, n), { recursive: true });
+    mkdirSync(join(t.tmp, "units"), { recursive: true });
     const saved = instance.values;
     instance.values = { ...saved, folders: { ...saved.folders, company_projects: base } };
     try {
+      for (const folder of [base, join(t.tmp, "units")]) {
+        expect(newProject({ title: "Other", text: "z", folder }), folder).toContain("cannot be a project");
+      }
       expect(projectFolders()).toEqual([join(base, "club-app"), join(base, "menu")]);
       expect(newProject({ title: "Club app", text: "The club app I started.", folder: "club-app" })).toBe(true);
       expect(Object.values(allIdeas())[0].project).toBe(join(base, "club-app"));
       expect(projectFolders(), "a folder that is a project already is not offered").toEqual([join(base, "menu")]);
+    } finally {
+      paths.root = savedRoot;
+      instance.values = saved;
+      intake.home = savedIntake;
+    }
+  });
+
+  it("relative entries and aliases of the same project folder are already taken", () => {
+    paths.root = t.tmp;
+    const base = join(t.tmp, "projects");
+    for (const name of ["app", "book", "menu"]) mkdirSync(join(base, name), { recursive: true });
+    t.config({ work_folder: "projects/app/" });
+    writeJson(join(t.tmp, "projects.json"), { Book: "projects/book" });
+    symlinkSync(join(base, "book"), join(base, "alias"));
+    expect(projectFolders()).toEqual([join(base, "menu")]);
+    for (const folder of ["app", "book", "alias"]) {
+      expect(newProject({ title: "Other", text: "Again", folder })).toBe("This folder is already a project of the company.");
+    }
+    expect(newProject({ title: "book", text: "Another", folder: "menu" })).toBe("The company already has a project with this name.");
+  });
+
+  it("Run cannot replace a project the CEO started after intake", async () => {
+    paths.root = t.tmp;
+    mkdirSync(join(t.tmp, "projects", "draft"), { recursive: true });
+    expect(newProject({ title: "Books", text: "Draft", folder: "draft" })).toBe(true);
+    instance.values = { ...instance.values, domain: "example.test" };
+    const plan = takeOver({ product: "Books", goal: "Read", milestones: [
+      { nr: 1, what: "Write", done_when: "Ready", who: "Jonas", status: "open", evidence: "" }] });
+    expect(await runIdea("books"), "while its address is being created").toBeNull();
+    await plan;
+    expect(await runIdea("books")).toBeNull();
+    expect(projects().Books).toBe(join(t.tmp, "projects", "books"));
+    expect(allIdeas().books.status).toBe("new");
+  });
+
+  it("a project the company runs already does not come in a second time, by its folder or by its name", async () => {
+    // only projects that came from an idea counted as taken, not the ones the CEO started with a plan
+    intake.home = () => t.tmp;
+    const base = join(t.tmp, "projects");
+    mkdirSync(join(base, "menu"), { recursive: true });
+    const saved = instance.values;
+    instance.values = { ...saved, folders: { ...saved.folders, company_projects: base } };
+    try {
+      await takeOver({ product: "Clip series", goal: "Ten clips online", milestones: [
+        { nr: 1, what: "Film", done_when: "online", who: "Jonas", status: "open", evidence: "" }] });
+      const clips = join(base, "clip-series");
+      expect(projects()["Clip series"]).toBe(clips);
+      expect(projectFolders()).toEqual([join(base, "menu")]);
+      expect(browseFolders(base)!.folders.map((f) => [f.name, f.allowed])).toEqual([["clip-series", false], ["menu", true]]);
+      for (const folder of ["clip-series", config().work_folder]) {
+        expect(newProject({ title: "Clips again", text: "Take it in.", folder }), folder).toBe("This folder is already a project of the company.");
+      }
+      expect(newProject({ title: "clip series", text: "Another one.", folder: "menu" })).toBe("The company already has a project with this name.");
+      renameSync(clips, join(base, "clips-moved"));
+      expect(newProject({ title: "clip series", text: "It moved.", folder: "clips-moved" }), "a project whose folder is gone comes in again").toBe(true);
+      await runIdea("clip-series");
+      expect(projects()["Clip series"]).toBe(join(base, "clips-moved"));
+      expect(projects()["clip series"]).toBeUndefined();
+      expect(newProject({ title: "Menu translator", text: "Menus for tourists.", folder: "menu" })).toBe(true);
     } finally {
       instance.values = saved;
       intake.home = savedIntake;
@@ -312,12 +400,14 @@ describe("what HQ shows about projects, knowledge and blocks", () => {
     writeFileSync(join(club, "docs", "STORIES.md"), "# Build plan\nAccepted: no\n\n## M1 Core\nReviewed: yes (today)\n### S-001 A\nStatus: done\n"
       + "## M2 More\nReviewed: no\n### S-002 B\nStatus: todo\n");
     writeFileSync(join(t.tmp, "projects.json"), JSON.stringify({ "Club app": club, "My app": app }));
-    const [c, a] = projectsView() as Record<string, unknown>[];
+    const view = projectsView() as Record<string, unknown>[];
+    const [c, a] = ["Club app", "My app"].map((n) => view.find((p) => p.name === n)!);
     expect(c).toMatchObject({ name: "Club app", phase: "building", step: "being built", done: 1, stories: 2, reviewed: 1, milestones: 2, for_sale: null });
     expect(String(c.page)).toContain("https://club.");
     expect(a).toMatchObject({ name: "My app", phase: "building", step: "brief being written", page: null, plan: null });
     // the first product, which the founder named when setting up, is a project too, though the shell did not create it
-    expect(projectsView().map((p) => p.folder)).toEqual([club, app, config().work_folder]);
+    // in the founder's order: the first product comes first until the founder ranks them
+    expect(projectsView().map((p) => [p.folder, p.rank])).toEqual([[config().work_folder, 1], [club, 2], [app, 3]]);
     markForSale(club);
     expect(projectsView()[0]).toMatchObject({ phase: "selling", step: "for sale" });
     expect((projectsView()[0] as { for_sale: string | null }).for_sale).toBeTruthy();

@@ -27,8 +27,11 @@ export const livenessSettings = {
 
 /** What the watch does to the machine; tests replace it. */
 export const livenessWorld = {
-  /** Is the company service set up at all? Stopped on purpose, the watch leaves it alone. */
-  loaded: (): boolean => serviceControl.status("service").loaded,
+  /** Leave a deliberately stopped service alone. Give a new process time for its first heartbeat. */
+  loaded: (): boolean => {
+    const service = serviceControl.status("service");
+    return service.loaded && minutesSince(service.started) > livenessSettings.staleMinutes;
+  },
   restart: (): boolean => serviceControl.restart("service"),
 };
 
@@ -104,9 +107,10 @@ export function watchRound(): string[] {
     const ok = livenessWorld.restart();
     mem.restarted = isoLocal(unitNow());
     const since = Number.isFinite(beatAge) ? `for ${Math.round(beatAge)} minutes` : "at all";
-    notify(ok ? `The company service had shown no sign of life ${since}; I restarted it.`
-      : `The company service has shown no sign of life ${since}, and restarting it did not work.`, "problem");
-    done.push(`restart (${ok ? "ok" : "failed"})`);
+    // A successful signal does not prove that a replacement has started.
+    const action = ok ? "I requested a restart." : "I could not request a restart.";
+    notify(`The company service has shown no sign of life ${since}. ${action}`, "problem");
+    done.push(`restart (${ok ? "requested" : "failed"})`);
   }
 
   // 2. every recent block failed: the runtime is probably logged out or unreachable

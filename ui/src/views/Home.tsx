@@ -8,8 +8,9 @@ import { barHeight, dayMonth, dayName, euro, longDate } from "../text.js";
 import type { Connection, Person } from "../types.js";
 import { needsYou, NeedsList } from "./Decisions.js";
 
-// Home answers one question: what matters today and what needs me. The CEO's word on the day, what waits for the
-// founder, how far the goal is, who works and what happened, the week and the money in a glance.
+// Today is the founder's morning briefing: the CEO's word on the day, the goal as a ring, what waits for the founder
+// with its answer right there, what is still to connect in one line, the office with who works and what happened,
+// then the week and the money in a glance.
 
 /** The ISO week of a date, for the line under the title. */
 function isoWeek(iso: string): number {
@@ -105,6 +106,7 @@ function ToConnect() {
   const [consent, setConsent] = useState<{ need: Need; way: Connection } | null>(null);
   const today = L.now.slice(0, 10);
   const [later, setLater] = useState(() => localStorage.getItem(LATER) === today);
+  const [shown, setShown] = useState(false);
   const ceo = L.team.find((p) => p.id === "ceo");
   const lead = ceo && ceo.name !== "CEO" ? ceo.name : null;
   useEffect(() => {
@@ -117,12 +119,22 @@ function ToConnect() {
   }, [later, L.signed_out, lead]);
   if (later || L.signed_out || !needs.length) return null;
   if (consent) return <MailboxConsent need={consent.need} way={consent.way} freedom={freedom} back={() => setConsent(null)} />;
+  const title = needs.length === 1 ? t("One connection is still missing") : t("{n} connections are still missing", { n: needs.length });
+  if (!shown) {
+    return (
+      <button className="card slimrow" aria-expanded={false} onClick={() => setShown(true)}>
+        <span className="slimic"><Icon d={ICONS.connections} /></span>
+        <span className="lit"><b>{title}</b><span>{needs.map((n) => (n.kind === "social" ? "Instagram" : t("Your mailbox"))).join(" · ")}</span></span>
+        <Icon d={ICONS.chevron} className="ic chev" />
+      </button>
+    );
+  }
   const open = (c: Connection) => { location.hash = "connections/" + c.id; };
   const choose = (need: Need, way: Connection) => (way.connect?.kind === "signin" && way.connect.app ? setConsent({ need, way }) : open(way));
   return (
     <section className="card connectcard">
       <div>
-        <h2 className="h2">{needs.length === 1 ? t("One connection is still missing") : t("{n} connections are still missing", { n: needs.length })}</h2>
+        <h2 className="h2">{title}</h2>
         <p className="lbl">{t("You connect them yourself; the AI never sees your password.")}</p>
       </div>
       {needs.map((n) => (
@@ -148,13 +160,31 @@ function ToConnect() {
             : t("Gmail, Outlook, Microsoft 365, IONOS, Strato, GMX, WEB.DE and every other mailbox with IMAP.")}</span>
         </div>
       ))}
-      <button type="button" className="textbtn" onClick={() => { localStorage.setItem(LATER, today); setLater(true); }}>
-        {t("Later")}</button>
+      <div className="row">
+        <button type="button" className="textbtn" onClick={() => { localStorage.setItem(LATER, today); setLater(true); }}>{t("Later")}</button>
+        <button type="button" className="textbtn" aria-expanded={true} onClick={() => setShown(false)}>{t("Less")}</button>
+      </div>
     </section>
   );
 }
 
-/** The next deadline as a countdown, and the way to it: the product's progress, then the deadlines in order. */
+/** The days a full ring stands for: the ring empties over the last month before a deadline. */
+const RING_DAYS = 30;
+
+/** The days left to a deadline as a ring; an overdue one is a full ring in red. */
+function Ring({ days }: { days: number }) {
+  const r = 27;
+  const round = 2 * Math.PI * r;
+  const part = days < 0 ? 1 : Math.min(1, days / RING_DAYS);
+  return (
+    <svg className="ring" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r={r} className="ringbg" />
+      {part > 0 && <circle cx="32" cy="32" r={r} className="ringfg" strokeDasharray={`${part * round} ${round}`} transform="rotate(-90 32 32)" />}
+    </svg>
+  );
+}
+
+/** The next deadline as a ring with the days left, and the way to it: the product's progress, then the deadlines in order. */
 function Goal() {
   const { situation: L, go } = useUi();
   const next = L.deadlines[0];
@@ -164,9 +194,12 @@ function Goal() {
       <div className="cardhead"><h2 className="h2">{t("The goal")}</h2>{building && <button className="textbtn" onClick={() => go("work")}>{building.name}</button>}</div>
       {next ? (
         <div className="countdown">
-          <span className={"cdnum" + (next.days < 0 ? " late" : "")}>{Math.abs(next.days)}</span>
-          <span className="cdtext">{next.days < 0 ? (next.days === -1 ? t("day overdue") : t("days overdue")) : next.days === 1 ? t("day") : t("days")}
-            <small>{t(next.what) + " · " + next.until}</small></span>
+          <span className={"ringbox" + (next.days < 0 ? " late" : next.days <= 7 ? " soon" : "")}>
+            <Ring days={next.days} />
+            <span className="ringnum"><b>{Math.abs(next.days)}</b><small>{Math.abs(next.days) === 1 ? t("day") : t("days")}</small></span>
+          </span>
+          <span className="cdtext">{t(next.what)}
+            <small>{next.days < 0 ? t("overdue since {date}", { date: next.until }) : t("by {date}", { date: next.until })}</small></span>
         </div>
       ) : <p className="lbl">{t("No deadline set. The CEO sets them with you in GOAL.md.")}</p>}
       <ol className="steps">
@@ -191,7 +224,7 @@ function Goal() {
 interface Moment { t: string; who: Person; text: string; kind: "now" | "done" | "order" }
 
 /** Today in the office: who is there, who works, and the day as a timeline. */
-function Office() {
+export function Office() {
   const { situation: L, openPerson, go } = useUi();
   const people = L.team.filter((p) => p.active);
   const byId = new Map(L.team.map((p) => [p.id, p]));
@@ -209,7 +242,8 @@ function Office() {
   }
   moments.sort((a, b) => b.t.localeCompare(a.t));
   const shown = moments.slice(0, 7);
-  const caption = L.signed_out ? t("No AI is signed in yet") : L.paused ? t("Paused, everyone is asleep")
+  const caption = L.service_down ? t("The company service is not responding.")
+    : L.signed_out ? t("No AI is signed in yet") : L.paused ? t("Paused, everyone is asleep")
     : people.some((p) => p.working) ? t("{names} at work", { names: people.filter((p) => p.working).map((p) => p.name).join(", ") })
     // what really wakes the team next: the next wake-up call, otherwise a message from the founder
     // the founder wrote and the CEO has not answered yet: it reads the message within the next minutes
@@ -321,23 +355,21 @@ export function Home() {
           <p className="eyebrow">{longDate(L.now) + " · " + t("week {n}", { n: isoWeek(L.now) })}</p>
           <h1 className="h1">{t("Today")}</h1>
         </div>
-        <span className="livestamp"><i className={"dot" + (L.paused ? " off" : "")} />{L.paused ? t("Paused") : t("Live · {time}", { time: L.now.slice(11, 16) })}</span>
       </header>
       <Brief />
-      <ToConnect />
-      <div className="split">
+      {/* on a phone the goal comes before what needs the founder */}
+      <div className="split goalfirst">
         <section id="needs" className="sect main2">
           <div className="sh"><h2 className="h2">{t("Needs you")}</h2><span className="lbl">{needs ? String(needs) : ""}</span></div>
           <NeedsList />
         </section>
         <div className="aside2"><Goal /></div>
       </div>
+      <ToConnect />
+      <Office />
       <div className="split">
-        <div className="main2"><Office /></div>
-        <div className="aside2">
-          <Week />
-          <MoneyGlance />
-        </div>
+        <div className="main2"><Week /></div>
+        <div className="aside2"><MoneyGlance /></div>
       </div>
       <Replies />
       {!L.team.length && <Empty>{t("No team yet")}</Empty>}

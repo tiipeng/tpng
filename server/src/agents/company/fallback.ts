@@ -2,9 +2,9 @@ import { join } from "node:path";
 import { isoLocal, log, paths, readJson, writeJson } from "@avs/core";
 import { RUNTIMES, type Runtime } from "@avs/runtimes";
 import type { CeoConfig } from "@avs/shared";
-import { inform, notify } from "../ceo/settings.js";
+import { config, inform, notify, state } from "../ceo/settings.js";
 import { quota } from "../units/quota.js";
-import { unitNow } from "../units/settings.js";
+import { unitNow, unitState } from "../units/settings.js";
 
 /**
  * The fallback runtime: when the preferred runtime cannot work (Codex' weekly quota is used up, or it is not signed in,
@@ -60,6 +60,22 @@ export function switchThread(st: { thread?: string | null; threads?: Record<stri
   st.threads = { ...(st.threads ?? {}), [before]: st.thread ?? null };
   st.thread = st.threads[runtime] ?? null;
   st.runtime_used = runtime;
+}
+
+// Include parked fallback conversations as well as the current one. A retired role cannot resume a thread.
+export function conversationsGoingOn(): Record<string, string[]> {
+  const of = (st: Parameters<typeof switchThread>[0]): string[] => [st.thread,
+    ...Object.entries(st.threads ?? {}).filter(([runtime]) => runtime !== st.runtime_used).map(([, t]) => t)].filter((t): t is string => Boolean(t));
+  try {
+    const out: Record<string, string[]> = { ceo: of(state()) };
+    for (const [name, v] of Object.entries(config().units ?? {})) {
+      if (!name.startsWith("_") && v && typeof v === "object" && !v.retired) out[name] = of(unitState(name));
+    }
+    return out;
+  } catch {
+    // Parsing errors can include private fragments of the file in the nightly notification.
+    throw new Error("Could not read the conversation state. No months were packed.");
+  }
 }
 
 const file = () => join(paths.state, "fallback.json");

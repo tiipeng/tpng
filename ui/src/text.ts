@@ -3,6 +3,9 @@ import type { Build, Money } from "./types.js";
 
 // Pure helpers for the screens: file references in texts, Markdown without marks, numbers and dates.
 
+/** The longest message to the CEO that HQ takes (MESSAGE_MAX in server/src/hq/app.ts); the page says so before it sends one. */
+export const MESSAGE_MAX = 4000;
+
 /** The short weekday of an ISO date in the installation's language: "Mo", "Tu" … */
 export const dayName = (iso: string): string =>
   new Date(iso).toLocaleDateString(locale(), { weekday: "short" }).replace(/\.$/, "").slice(0, 2);

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { addDays, isoLocal, localDate, strftime, supervised } from "@avs/core";
 import { configFiles, founderFiles } from "@avs/shared";
@@ -73,10 +73,10 @@ export type StageName = keyof typeof STAGES;
  * has the customer mails leads, because every mail wakes the lead and would otherwise cost a second block to pass on.
  */
 export const JOBS = {
-  social: { label: "Social media", text: "plans and writes posts and puts them online after your yes", person: "Jonas", unit: "marketing",
+  social: { label: "Social media", text: "plans and writes posts for your channels", person: "Jonas", unit: "marketing",
     picture: "otter", fields: ["posts"], duties: ["{n} posts a week on {channels}", "picture ideas and texts that fit your business",
       "reads comments and suggests replies"], freedom: { post: "Publishing posts" },
-    counts: "posts you approve, and the time you save", first: "first 3 post drafts waiting for the founder's yes" },
+    counts: "finished post drafts and the time you save", first: "first 3 post drafts waiting for the founder's yes" },
   mails: { label: "Customer mails", text: "answers enquiries and keeps reply templates", person: "Lena", unit: "sales", picture: "fox",
     fields: ["mails"], duties: ["reads new customer mails and prepares replies", "keeps templates for the most frequent questions",
       "tells you what only you can answer"], freedom: { mail: "Sending replies" },
@@ -346,7 +346,8 @@ function jobGoal(a: StartAnswers): string {
   const [first, second] = a.jobs ?? [];
   const d = a.detail ?? {};
   const work = {
-    social: `Take over the social media of ${a.company}: ${d.per_week ?? 3} posts a week on ${channelsOf(d)}, written and prepared so that ${a.founder} only has to approve them.`,
+    social: `Take over the social media of ${a.company}: prepare ${d.per_week ?? 3} posts a week on ${channelsOf(d)}.`
+      + (a.freedom?.post === "never" ? " Do not publish them." : a.freedom?.post === "self" ? "" : ` Wait for ${a.founder} to approve them before publication.`),
     mails: `Take over the customer mails of ${a.company}: read them, prepare replies and keep reply templates, so that ${a.founder} only answers what only they can.`,
     offers: `Take over the quotes and invoices of ${a.company}: write quotes from ${a.founder}'s notes and follow up open invoices.`,
     other: `Take over this work for ${a.company}: ${(d.describe ?? "").trim().replace(/[.!?]?$/, ".") || "what " + a.founder + " describes."}`,
@@ -357,7 +358,11 @@ function jobGoal(a: StartAnswers): string {
 /** The deadlines of the first weeks: [what, until (YYYY-MM-DD), metric]. */
 export function deadlinesOf(a: StartAnswers, start: Date): { what: string; until: string; metric?: string }[] {
   // an employee's first result comes the next day; it needs no metric, the founder sees it
-  if (a.jobs?.length) return [{ what: JOBS[a.jobs[0]].first, until: localDate(addDays(start, 1)) }];
+  if (a.jobs?.length) {
+    const first = a.jobs[0];
+    const what = first === "social" && (a.freedom?.post ?? "ask") !== "ask" ? "first 3 post drafts" : JOBS[first].first;
+    return [{ what, until: localDate(addDays(start, 1)) }];
+  }
   const t = TEMPLATES[a.template];
   return STAGES[a.stage ?? "launched"].deadlines.map(([days, what, metric]) => ({ what,
     until: localDate(addDays(start, days === "contact" ? t.contact : days === "sale" ? t.sale : days)), metric }));
@@ -487,11 +492,17 @@ ${rules ? `\nRules the founder set, never to be broken:\n\n${rules}\n` : ""}`;
  * The example's invented accounts, connectors and keys are cleared, so nothing of the example company leaks in.
  */
 export function startCompany(home: string, answers: StartAnswers, now: Date = new Date(), place?: Placement): string[] | null {
+  const config = join(home, "config");
+  const root = resolve(home, "..");
+  const founder = join(root, "founder");
+  // A partial restore can lack config/. Never replace the founder's files or start a new team on the old state.
+  const prior = [join(founder, "FOUNDER.md"), join(founder, "sender.json"), join(home, "state", "ceo.json")];
+  if (!existsSync(config) && prior.some((file) => lstatSync(file, { throwIfNoEntry: false }))) {
+    throw new Error("Existing company files found without config/. Restore the original configuration or start in a new installation folder.");
+  }
   const a = leadOrder(answers);
   const created = init(home);
   if (!created) return null;
-  const config = join(home, "config");
-  const root = resolve(home, "..");
   const read = (f: string) => JSON.parse(readFileSync(f, "utf8")) as Record<string, unknown>;
   const write = (f: string, v: unknown) => writeFileSync(f, JSON.stringify(v, null, 1) + "\n");
   const name = slug(a.company);
@@ -566,7 +577,6 @@ export function startCompany(home: string, answers: StartAnswers, now: Date = ne
   }
   writeFileSync(join(config, "HANDBOOK.md"), handbookOf(a, units, readFileSync(join(config, "HANDBOOK.md"), "utf8")));
 
-  const founder = join(root, "founder");
   // in the founder's own language: HQ shows the file to them as "About you"
   const [leads, decides] = ABOUT_FOUNDER[a.language] ?? ABOUT_FOUNDER.English;
   writeFileSync(join(founder, "FOUNDER.md"), `# ${a.founder}\n\n${leads.replace("{company}", a.company)}${a.style ? `\n\n${decides} ${a.style}` : ""}\n`);

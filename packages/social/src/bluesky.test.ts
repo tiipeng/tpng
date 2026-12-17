@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { credentials } from "@avs/core";
-import { blueskyApi, facets, newKey } from "./bluesky.js";
+import { blueskyApi, blueskySearch, facets, forgetBlueskySession, newKey } from "./bluesky.js";
 import { mediaProblem, postStates, replyTo, sendOut, talk } from "./index.js";
 
 describe("posting on Bluesky", () => {
@@ -30,6 +30,7 @@ describe("posting on Bluesky", () => {
     });
   });
   afterEach(() => {
+    forgetBlueskySession();
     vi.restoreAllMocks();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -103,6 +104,26 @@ describe("posting on Bluesky", () => {
     answers.createRecord = new TypeError("fetch failed");
     answers.getRecord = { status: 400, body: { error: "RecordNotFound" } };
     await expect(replyTo("bluesky", "at://x", "again")).rejects.toThrow("not reachable");
+  });
+
+  it("searches all of Bluesky signed in, on the account's own server, with one sign-in for many searches", async () => {
+    answers.searchPosts = { body: { posts: [{ uri: "at://did:plc:ann/app.bsky.feed.post/k1", cid: "c", author: { did: "did:plc:ann", handle: "ann.example",
+      displayName: "Ann" }, record: { text: "Who makes soap by hand?", createdAt: "2031-01-02T10:00:00Z" }, indexedAt: "2031-01-02T10:00:01Z", replyCount: 2,
+      likeCount: 3, repostCount: 1, quoteCount: 1 }] } };
+    const found = await blueskySearch("soap", { limit: 500, since: "2031-01-01", lang: "de" });
+    expect(found).toEqual([{ author: "@ann.example", name: "Ann", text: "Who makes soap by hand?", time: "2031-01-02T10:00:00Z",
+      link: "https://bsky.app/profile/did:plc:ann/post/k1", replies: 2, likes: 3, reposts: 2 }]);
+    const search = calls.find((c) => c.url.includes("searchPosts"))!;
+    expect(search.url).toMatch(/^https:\/\/soap\.host\.example\/xrpc\/app\.bsky\.feed\.searchPosts\?/);
+    expect(new URL(search.url).searchParams.get("limit")).toBe("50");
+    expect(new URL(search.url).searchParams.get("since")).toBe("2031-01-01T00:00:00.000Z");
+    expect(search.token).toBe("jwt-1");
+    await blueskySearch("candles");
+    expect(calls.filter((c) => c.url.includes("createSession"))).toHaveLength(1);
+    // an expired sign-in is renewed once; a second refusal is reported
+    answers.searchPosts = { status: 400, body: { error: "ExpiredToken" } };
+    await expect(blueskySearch("soap")).rejects.toThrow("Bluesky answers 400: ExpiredToken");
+    expect(calls.filter((c) => c.url.includes("createSession"))).toHaveLength(2);
   });
 
   it("marks links and hashtags by their place in bytes", () => {

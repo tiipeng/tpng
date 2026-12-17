@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, sep } from "node:path";
 import { serve } from "@hono/node-server";
@@ -29,6 +30,8 @@ export interface SetupSteps {
  */
 export function setupApp(key: string, steps: SetupSteps): Hono {
   const app = new Hono();
+  // Another setup can reuse this port. Scope drafts to this run without exposing the sign-in key.
+  const runId = randomUUID();
   const signedIn = (c: Context) => {
     const z = getCookie(c, "z");
     return Boolean(z) && same(z as string, tokenMark(key));
@@ -55,8 +58,15 @@ export function setupApp(key: string, steps: SetupSteps): Hono {
     if (!path.startsWith(hqPage.folder + sep) || !existsSync(path) || !statSync(path).isFile()) return reply(c, 404);
     return reply(c, 200, readFileSync(path), MIME[extname(path)] ?? "application/octet-stream");
   });
-  app.get("/setup/state", (c) => answer(c, () => steps.state()));
-  app.post("*", async (c, next) => (fromPage(c) ? next() : reply(c, 401)));
+  app.get("/setup/state", (c) => {
+    c.header("X-Setup-Run", runId);
+    return answer(c, () => steps.state());
+  });
+  app.post("*", async (c, next) => {
+    if (!fromPage(c)) return reply(c, 401);
+    const run = c.req.header("X-Setup-Run");
+    return run !== undefined && run !== runId ? reply(c, 409) : next();
+  });
   app.post("/setup/company", async (c) => {
     const body = await c.req.json().catch(() => null);
     return answer(c, () => steps.company(body));

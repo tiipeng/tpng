@@ -2,11 +2,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { credentials, log, paths, readJson, writeJson } from "@avs/core";
 import type { CeoConfig } from "@avs/shared";
 import { BROWSER_SCRIPT, chromiumPath } from "@avs/tools";
 import { MIN_COMPACT_TOKENS, runtimeHome, runtimeSettings, TOOL_OUTPUT_TOKENS, type AgentConfig } from "./agent-config.js";
 import { CHROME_BLOCK_TOKEN, chromeSessionArgs } from "./chrome-session.js";
+import { SHELL_TOOLS_TOKEN, shellToolsArgs } from "./shell-tools.js";
 import { codexChromeArgs, codexChromeFolders, ensureBrowserApprovals } from "./codex-chrome.js";
 import { agentHomes, agentSetup, closedPaths, companyTools, readEvents, tools, which } from "./environment.js";
 import { codexParse, type Usage } from "./events.js";
@@ -137,7 +139,8 @@ export function browserMcpArgs(profile: string): string[] {
     args = [cli, "--extension", "--browser", "chrome", "--background"];
     more.push("-c", `mcp_servers.${BROWSER_MCP}.env_vars=${JSON.stringify([CHROME_TOKEN])}`);
   } else {
-    args = [cli, "--user-data-dir", profile, "--headless"];
+    // through the lease: a block that finds the profile in use gets a copy of its sign-ins instead of a refusal
+    args = [fileURLToPath(new URL("./browser-lease.js", import.meta.url)), cli, "--user-data-dir", profile, "--headless"];
     const shell = join(tools(), "browsers", "chromium_headless_shell-1248", "chrome-headless-shell-mac-arm64",
       "chrome-headless-shell"); // the same version the profile was created with
     const own = [shell, join(tools(), BROWSER_SCRIPT)].find((f) => existsSync(f)) ?? chromiumPath(tools()); // as HQ opens it for the founder
@@ -270,11 +273,12 @@ export function codexCommand(c: AgentConfig, thread: string | null, runDir: stri
     // the shell gives Codex only selected variables; test keys are often called …_KEY and should arrive
     "-c", 'shell_environment_policy.inherit="all"',
     "-c", "shell_environment_policy.ignore_default_excludes=true",
-    "-c", `shell_environment_policy.exclude=${JSON.stringify([CHROME_TOKEN, CHROME_BLOCK_TOKEN])}`,
+    "-c", `shell_environment_policy.exclude=${JSON.stringify([CHROME_TOKEN, CHROME_BLOCK_TOKEN, SHELL_TOOLS_TOKEN])}`,
     "-c", `model_reasoning_effort="${c.reasoning ?? "high"}"`,
     // Codex' own goals stay off: with an open goal every resume fails on the fixed answer format
     "-c", "features.goals=false",
     "--output-schema", schema, "-o", join(runDir, "answer.json"), ...meansArgs(c)];
+  args.push(...shellToolsArgs(c));
   if (c.model) args.push("-m", c.model);
   if (c.no_subagents) args.push("-c", "features.multi_agent=false");
   // every call sends the whole context again: summing up at the company's limit keeps each call small, and a tool's

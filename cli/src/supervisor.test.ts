@@ -81,6 +81,38 @@ describe("tpng serve", () => {
     expect(names().filter((n) => n === "backup")).toHaveLength(1);
   });
 
+  it("retries a failed spawn after the throttle even when there was no exit event", async () => {
+    const start = supervisorWorld.start;
+    const failed = new EventEmitter();
+    supervisorWorld.start = () => failed as ChildProcess;
+    const s = new Supervisor(["service"], () => undefined);
+    s.tick();
+    failed.emit("error", new Error("missing program"));
+    failed.emit("close", -2, null);
+    expect(readJson<SupervisorState | null>(supervisorFile(), null)?.services.service.exit).toBe(1);
+    supervisorWorld.start = start;
+    s.tick();
+    expect(names()).toEqual([]);
+    later(1);
+    s.tick();
+    expect(names()).toEqual(["service"]);
+    await s.stop(10);
+    expect(existsSync(supervisorFile())).toBe(false);
+  });
+
+  it("still starts HQ when opening another service's log fails", async () => {
+    const start = supervisorWorld.start;
+    supervisorWorld.start = (name) => {
+      if (name === "service") throw new Error("cannot open log");
+      return start(name);
+    };
+    const s = new Supervisor(["service", "hq"], () => undefined);
+    s.tick();
+    expect(names()).toEqual(["hq"]);
+    expect(readJson<SupervisorState | null>(supervisorFile(), null)?.services.service.exit).toBe(1);
+    await s.stop(10);
+  });
+
   it("tells the installation what runs, restarts a service on request and ends them all on stop", async () => {
     vi.stubEnv("TPNG_SUPERVISOR", "1");
     const s = new Supervisor(["service", "hq"], () => undefined);

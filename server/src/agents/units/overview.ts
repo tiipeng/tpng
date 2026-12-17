@@ -34,6 +34,7 @@ export function oneLine(name: string, v: Unit): string {
   if (st.block) parts.push(`working since ${st.block.start.slice(11, 16)}`);
   else if (st.stopped) parts.push(`stopped until you give a new order: it tried ${st.stopped}`);
   else if (st.braked) parts.push("paused because of the quota");
+  else if (st.folder_gone) parts.push(`waiting until the folder of its project, ${st.folder_gone}, is back or brought in again from its new place`);
   else if (freeForOwnWork(v, st)) parts.push("working on its own toward the weekly goal");
   else if (!a.text) parts.push("waiting for its first order");
   else parts.push("waiting");

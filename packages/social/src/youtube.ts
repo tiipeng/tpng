@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { oauth } from "@avs/core";
-import { PostizError, type OwnPost, type PostState } from "./index.js";
+import { errorAnswer, PostizError, publishing, type OwnPost, type PostState } from "./index.js";
 
 /**
  * Videos straight to the company's YouTube channel, without Postiz, once the founder signed in with YouTube in HQ and
@@ -33,7 +33,7 @@ export const youtubeApi = {
   },
 };
 
-async function call(url: string, c: Omit<Call, "token">, lost = "YouTube is not reachable"): Promise<{ body: Body; location: string | null }> {
+async function access(): Promise<string> {
   let token: string | undefined;
   try {
     token = (await oauth.access("youtube"))?.token;
@@ -41,14 +41,19 @@ async function call(url: string, c: Omit<Call, "token">, lost = "YouTube is not 
     throw new PostizError((e as Error).message, { cause: e });
   }
   if (!token) throw new PostizError("YouTube is not connected; the founder signs in with YouTube in HQ under Connections");
+  return token;
+}
+
+async function call(url: string, c: Partial<Call>): Promise<{ body: Body; location: string | null }> {
+  const token = c.token ?? await access();
   let r: Awaited<ReturnType<typeof youtubeApi.send>>;
   try {
     r = await youtubeApi.send(url, { ...c, token });
   } catch (e) {
-    throw new PostizError(`${lost} (${(e as Error).name})`, { cause: e });
+    throw new PostizError(`YouTube is not reachable (${(e as Error).name})`, { cause: e });
   }
   if (r.status === 200 || r.status === 201) return r;
-  throw new PostizError(`YouTube answers ${r.status}: ${String((r.body.error as { message?: unknown } | undefined)?.message ?? "no reason").replace(/<[^>]+>/g, "").slice(0, 200)}`);
+  throw errorAnswer(`YouTube answers ${r.status}: ${String((r.body.error as { message?: unknown } | undefined)?.message ?? "no reason").replace(/<[^>]+>/g, "").slice(0, 200)}`, r.status);
 }
 
 /** The company's YouTube channel as HQ shows it, or null when nobody signed in. */
@@ -76,9 +81,13 @@ export async function youtubeSend(text: string, video: string, aiMade: boolean):
     json: { snippet: { title: titleOf(text), description: description(text) },
       status: { privacyStatus: "public", selfDeclaredMadeForKids: false, containsSyntheticMedia: aiMade } } });
   if (!start.location?.startsWith("https://www.googleapis.com/")) throw new PostizError("YouTube named no address for the upload");
-  const done = await call(start.location, { file: video }, "YouTube's answer to the upload got lost; look at the channel before sending the video again");
-  if (typeof done.body.id !== "string") throw new PostizError("YouTube named no video; look at the channel before sending it again");
-  return YOUTUBE_PREFIX + done.body.id;
+  const address = start.location;
+  const token = await access(); // before the upload: a sign-in that ended has sent nothing
+  return publishing(async () => {
+    const done = await call(address, { file: video, token });
+    if (typeof done.body.id !== "string") throw new TypeError("YouTube named no video");
+    return YOUTUBE_PREFIX + done.body.id;
+  }, "YouTube's answer to the upload got lost; look at the channel before sending the video again");
 }
 
 interface Video { id: string; snippet?: { title?: string; publishedAt?: string }; status?: { uploadStatus?: string; privacyStatus?: string; rejectionReason?: string; failureReason?: string };

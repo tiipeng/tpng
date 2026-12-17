@@ -104,6 +104,8 @@ export interface ServiceStatus {
   /** Set up: loaded in launchd, or run by a living supervisor. */
   loaded: boolean;
   running: boolean;
+  /** Start of the current process when the foreground supervisor knows it. */
+  started?: string;
   /** How the last run ended, if known. */
   lastExit: number | null;
 }
@@ -115,7 +117,8 @@ export const serviceControl = {
       const s = readJson<SupervisorState | null>(supervisorFile(), null);
       const own = s && alive(s.pid) ? s.services[name] : undefined;
       if (!own) return { loaded: false, running: false, lastExit: null };
-      return { loaded: true, running: alive(own.pid), lastExit: own.exit ?? null };
+      return { loaded: true, running: alive(own.pid), lastExit: own.exit ?? null,
+        ...(own.pid && own.started ? { started: own.started } : {}) };
     }
     const r = spawnSync("launchctl", ["list", serviceLabel(name)], { encoding: "utf8" });
     if (r.status !== 0) return { loaded: false, running: false, lastExit: null };

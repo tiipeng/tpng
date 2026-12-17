@@ -3,8 +3,8 @@ import { Avatar, Empty, ExpandRow, Icon, ICONS, LongText, Runs, isOpen, LEVELS, 
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { threadOf } from "../api.js";
 import { useUi } from "../state.js";
-import { Board, Chat, KnowledgeArea, PublishedArea } from "./TeamAreas.js";
-import { PersonToolsTab, TeamTools } from "./Tools.js";
+import { Board, Chat, KnowledgeArea } from "./TeamAreas.js";
+import { PersonToolsTab } from "./Tools.js";
 import { working } from "./Decisions.js";
 import { buildLine } from "../text.js";
 import type { Person, Task, Thread, UnitFile } from "../types.js";
@@ -25,7 +25,7 @@ function ThreadView({ id }: { id: string }) {
   }, [id, situation.now]);
   return (
     <div className="sect">
-      <div className="sh"><h2 className="h2" style={{ fontSize: 17 }}>{t("Current work")}</h2><span className="lbl">{thread?.open ? t("order open") : ""}</span></div>
+      <div className="sh"><h2 className="h2" style={{ fontSize: "var(--fs-head)" }}>{t("Current work")}</h2><span className="lbl">{thread?.open ? t("order open") : ""}</span></div>
       <div className="list funk" style={inner}>
         {thread && thread.items.length ? thread.items.map((i, n) => (
           <div className="li" key={n}>
@@ -47,7 +47,7 @@ function WeeklyGoal({ a }: { a: UnitFile }) {
   if (!w) {
     return (
       <div className="sect">
-        <div className="sh"><h2 className="h2" style={{ fontSize: 17 }}>{t("Weekly goal")}</h2></div>
+        <div className="sh"><h2 className="h2" style={{ fontSize: "var(--fs-head)" }}>{t("Weekly goal")}</h2></div>
         <div className="list" style={inner}><Empty>{t("{name} works on orders from the CEO, not on a weekly goal", { name: a.name })}</Empty></div>
       </div>
     );
@@ -57,7 +57,7 @@ function WeeklyGoal({ a }: { a: UnitFile }) {
   return (
     <div className="sect">
       <div className="sh">
-        <h2 className="h2" style={{ fontSize: 17 }}>{t("Weekly goal")}</h2>
+        <h2 className="h2" style={{ fontSize: "var(--fs-head)" }}>{t("Weekly goal")}</h2>
         <span className="lbl">{w.goal ? `${by}, ${w.since}${w.old ? ", " + t("older than a week") : ""}` : t("none set")}</span>
       </div>
       <div className="list" style={inner}>
@@ -65,7 +65,7 @@ function WeeklyGoal({ a }: { a: UnitFile }) {
           <form className="sheet" onSubmit={async (e) => {
             e.preventDefault();
             if (await post("/weekly_goal", { unit: a.id, goal: editing.goal, measured_by: editing.measured_by })) {
-              setSheet(null);
+              setSheet((now) => now === editing ? null : now);
               await loadFile(a.id, true);
             }
           }}>
@@ -106,7 +106,7 @@ function Name({ a }: { a: UnitFile }) {
   if (edit === null) {
     return (
       <div className="lit">
-        <b style={{ fontSize: 20 }}>{a.name}</b>
+        <b style={{ fontSize: "var(--fs-t3)" }}>{a.name}</b>
         <span className="lbl">{t(a.title)} · <button className="textbtn rename" onClick={() => { setFailed(false); setEdit(a.name); }}>{t("Rename")}</button></span>
       </div>
     );
@@ -212,7 +212,7 @@ function NewRoleSheet() {
     <form className="sheet card" onSubmit={async (e) => {
       e.preventDefault();
       if (missing.length) return;
-      if (await post("/role", { title: sh.title, person: sh.person, text: sh.text, fields: sh.fields })) setSheet(null);
+      if (await post("/role", { title: sh.title, person: sh.person, text: sh.text, fields: sh.fields })) setSheet((now) => now === sh ? null : now);
     }}>
       <label className="vh" htmlFor="roletitle">{t("Title")}</label>
       <input type="text" id="roletitle" placeholder={t("Title, for example Customer care")} maxLength={60} value={sh.title} enterKeyHint="next"
@@ -239,7 +239,8 @@ function NewRoleSheet() {
 
 const ROLE_FIELDS: [string, string][] = [["mails", "May send mails"], ["posts", "May draft posts"], ["website", "May publish the website"]];
 
-const AREAS: [string, string][] = [["people", "People"], ["tools", "Tools"], ["board", "Board"], ["channel", "Channel"], ["knowledge", "Knowledge"], ["published", "Published"]];
+// the tools are under Connections, what went out is under Work
+const AREAS: [string, string][] = [["people", "People"], ["board", "Board"], ["channel", "Channel"], ["knowledge", "Knowledge"]];
 
 function remembered(): string {
   try {
@@ -293,8 +294,8 @@ function People() {
   );
 }
 
-/** A person's own page: their work, their tools, their look and voice, and how they work. */
-function PersonPage({ p }: { p: Person }) {
+/** A person's own page, shown as a sheet: their work, their tools, their look and voice, and how they work. */
+export function PersonPage({ p }: { p: Person }) {
   const { situation: L, files, loadFile, post, go, openFile, open, sheet, setSheet } = useUi();
   const [tab, setTab] = useState("overview");
   const task = L.tasks.find((x) => x.id === p.id);
@@ -303,7 +304,6 @@ function PersonPage({ p }: { p: Person }) {
     const s = L.settings;
     return (
       <>
-        <nav className="crumbs" aria-label={t("Breadcrumb")}><button onClick={() => go("team")}>{t("Team")}</button><span aria-hidden="true">/</span><b>CEO</b></nav>
         <section className="card hero">
           <Avatar p={p} />
           <div className="herotext"><h1>CEO</h1><span className="lbl">{t("Strategy, handbook, lessons and your profile")}</span></div>
@@ -321,7 +321,6 @@ function PersonPage({ p }: { p: Person }) {
   };
   return (
     <>
-      <nav className="crumbs" aria-label={t("Breadcrumb")}><button onClick={() => go("team")}>{t("Team")}</button><span aria-hidden="true">/</span><b>{p.name}</b></nav>
       <section className={"card hero" + (live ? " live" : "")}>
         <Avatar p={p} />
         <div className="herotext">
@@ -429,10 +428,8 @@ function PersonPage({ p }: { p: Person }) {
 }
 
 export function Team() {
-  const { situation: L, sel } = useUi();
-  const person = L.team.find((p) => p.id === sel);
+  const { situation: L } = useUi();
   const [area, setArea] = useState(remembered);
-  if (person) return <PersonPage p={person} />;
   const show = (a: string) => {
     setArea(a);
     try {
@@ -454,7 +451,6 @@ export function Team() {
             <button key={k} className={area === k ? "on" : ""} aria-pressed={area === k} onClick={() => show(k)}>
               {t(label)}
               {k === "channel" && L.channel.length > 0 && <span className="n">{L.channel.length}</span>}
-              {k === "published" && L.posts.length > 0 && <span className="n">{L.posts.length}</span>}
             </button>
           ))}
         </nav>
@@ -462,9 +458,7 @@ export function Team() {
       {area === "people" && <People />}
       {area === "board" && <Board sel={undefined} />}
       {area === "channel" && <Chat sel={undefined} />}
-      {area === "tools" && <TeamTools />}
       {area === "knowledge" && <KnowledgeArea sel={undefined} />}
-      {area === "published" && <PublishedArea />}
     </>
   );
 }

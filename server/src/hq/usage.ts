@@ -2,7 +2,8 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, s
 import { basename, join } from "node:path";
 import { addDays, isoLocal, parseIso, paths, readJson, strftime } from "@avs/core";
 import { companyProjects } from "@avs/hosting";
-import { settings as unitSettingsOf } from "../agents/units/settings.js";
+import type { UnitConfig } from "@avs/shared";
+import { config } from "../agents/ceo/settings.js";
 import { dayTime, short } from "./text.js";
 
 // Token use of the CEO's and the units' blocks, from their outcome.json and event logs, for HQ.
@@ -100,11 +101,20 @@ export interface UsageBlock {
   steps: number;
 }
 
+/** Every unit in the configuration, also one the founder removed: its blocks were used, and the weekly cap counts them. */
+function everyUnit(): Record<string, UnitConfig> {
+  const units: Record<string, UnitConfig> = {};
+  for (const [name, unit] of Object.entries(config().units ?? {})) {
+    if (!name.startsWith("_") && typeof unit === "object") units[name] = unit;
+  }
+  return units;
+}
+
 /** The own use of every finished block of the CEO and the units that started on or after the day `since` (YYYYMMDD). */
 export function usageBlocks(since: string): UsageBlock[] {
   const root = companyProjects.root();
   const out: UsageBlock[] = [];
-  for (const who of ["ceo", ...Object.keys(unitSettingsOf()[1])]) {
+  for (const who of ["ceo", ...Object.keys(everyUnit())]) {
     const dir = join(paths.logs, who);
     if (!existsSync(dir)) continue;
     for (const [id, own] of ownUses(dir)) {
@@ -162,7 +172,7 @@ export function usageView(days: number): Record<string, unknown> {
   const n = [1, 7, 30].includes(days) ? days : 7;
   const since = strftime(addDays(new Date(), -(n - 1)), "%Y%m%d");
   const blocks = usageBlocks(since);
-  const [, units] = unitSettingsOf();
+  const units = everyUnit();
   const nameOf = (who: string): string => (who === "ceo" ? "CEO" : units[who]?.person || units[who]?.title || who);
   const products = new Map(Object.entries(readJson<Record<string, string>>(companyProjects.registry(), {})).map(([name, f]) => [basename(f), name]));
   const projectName = (p: string | null): string | null => (p ? products.get(p) ?? p : null);

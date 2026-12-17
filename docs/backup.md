@@ -21,14 +21,30 @@ reported, never a value. The founder hears from the backup only when something d
 
 ## Restoring
 
-Clone the state branch and copy its folders back while the services are stopped:
+Stop the company, HQ and the watch before copying anything. On a Mac, `tpng services --remove` stops the services
+and archives their launchd files. On a server, stop `tpng serve` and keep it from restarting during the restore.
+Check that the services have stopped. Keep a separate copy of the current company folder.
+
+Clone the backup branch into an empty directory. Replace the example branch, repository and paths with your own.
+The copy below updates existing files and leaves any extra files in place.
 
 ```bash
 git clone -b state https://github.com/<account>/<repository>.git /tmp/state
-launchctl bootout gui/$(id -u)/<prefix>.service   # stop the company first
 rsync -a /tmp/state/state/ ~/tpng/company/state/
 rsync -a /tmp/state/config/ ~/tpng/company/config/
 ```
 
-After a restore the agents start fresh conversations: remove the field `thread` from `state/ceo.json` and from the
-files in `state/units/`.
+Remove the `thread` field from `state/ceo.json` and the agents' files in `state/units/` so they start fresh conversations.
+
+The backup cannot tell you what went out after it was taken. Before restarting, check `state/units/posts.json`
+against the accounts. A `scheduled` post whose time has passed can go out on startup or as soon as you resume.
+A `waiting` post can be approved again. Resolve any duplicates before starting the services with
+`tpng services --install` on a Mac or restarting `tpng serve` on a server. Check sent mail and the relevant
+account before repeating any approval that reappears in HQ.
+
+### If the state folder changed while the company was running
+
+Close old HQ tabs after saving any unsent text elsewhere. If the service detects a folder change during a post,
+it holds automatic posting in the replacement folder until the service restarts. The watch or an update may
+restart it automatically. Stop the services and check the accounts as above. Copying files into an existing
+folder can leave its identity unchanged, so always check the contents after restoring a backup.

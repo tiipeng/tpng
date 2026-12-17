@@ -6,7 +6,7 @@ import { PREFIX, metaAccount, metaCovers, metaReply, metaSend, metaStates, metaT
 import { YOUTUBE_PREFIX, titleOf, youtubeAccount, youtubeSend, youtubeStates, youtubeTalk } from "./youtube.js";
 
 export { youtubeAccount, youtubeApi } from "./youtube.js";
-export { BLUESKY_KEY, blueskyAccount, blueskyApi, blueskyLogin, blueskyStore } from "./bluesky.js";
+export { BLUESKY_KEY, BLUESKY_SEARCH_MAX, blueskyAccount, blueskyApi, blueskyLogin, blueskySearch, blueskyStore, forgetBlueskySession, type FoundPost } from "./bluesky.js";
 export { metaAccount, metaCovers, metaTalks } from "./meta.js";
 
 /**
@@ -103,9 +103,36 @@ const MEDIA_TYPES: Record<string, string> = { ...IMAGE_TYPES, ".mp4": "video/mp4
 export const IMAGE_MAX = 8 * 1024 * 1024; // Instagram's limit
 export const VIDEO_MAX = 300 * 1024 * 1024; // within what Instagram, TikTok and YouTube take through their APIs
 
-/** Something did not work with Postiz. The text is for humans and never contains the key. */
+/**
+ * Something did not work with Postiz. The text is for humans and never contains the key. With a cause there was no clear
+ * answer: none came, it could not be read, or the server itself failed (5xx).
+ */
 export class PostizError extends Error {
   override name = "PostizError";
+}
+
+/**
+ * A post that may be online although nothing says so: it was handed over, and no clear answer came. Nobody sends it
+ * again, by hand either, before someone has looked.
+ */
+export class UnclearError extends PostizError {}
+
+/** An answer that is an error. A server that failed may have done so after it published, so a 5xx is no clear no. */
+export const errorAnswer = (text: string, status: number): PostizError => new PostizError(text, status >= 500 ? { cause: status } : undefined);
+
+const NO_CONNECTION = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"];
+
+/** The one call that publishes a post. A clear no stays one, and so does what failed before the platform was reached: no connection, or a file here. lost: what to say when no clear answer came. */
+export async function publishing<T>(call: () => Promise<T>, lost?: string): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    const cause = e instanceof PostizError ? e.cause : e;
+    const first = ((cause as Error | undefined)?.cause ?? cause) as { code?: string; path?: string } | undefined;
+    if (!first || first.path || NO_CONNECTION.includes(first.code ?? "")) throw e;
+    const { message } = e as Error;
+    throw new UnclearError(lost ? `${lost} (${message})` : message, { cause: e });
+  }
 }
 
 export interface Integration {
@@ -134,7 +161,7 @@ export const postizApi = {
     } catch (e) {
       throw new PostizError(`Postiz is not reachable (${(e as Error).name})`, { cause: e });
     }
-    if (!r.ok) throw new PostizError(`Postiz answers ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    if (!r.ok) throw errorAnswer(`Postiz answers ${r.status}: ${(await r.text()).slice(0, 200)}`, r.status);
     try {
       return await r.json();
     } catch (e) {
@@ -298,7 +325,8 @@ const unexpected = (e: unknown) => {
 
 /**
  * Hands text and, if given, an image or a video to Postiz right away and returns the post id; publishing happens in
- * Postiz. aiMade marks a video made with AI where the platform asks for it (TikTok).
+ * Postiz. aiMade marks a video made with AI where the platform asks for it (TikTok). Throws a PostizError when nothing
+ * went online, an UnclearError when that is not known.
  */
 export async function sendOut(platformName: string, text: string, image?: string | null, video?: string | null, aiMade = false): Promise<string> {
   const platform = platformName.trim().toLowerCase();
@@ -315,10 +343,12 @@ export async function sendOut(platformName: string, text: string, image?: string
     if (media) spendCall("write");
     const images = media ? [await postizApi.upload(media)] : [];
     const settings = settingsFor(platform, channel.identifier, text, video ?? null, aiMade);
-    const reply = (await api("POST", "/posts", { type: "now", date: iso(new Date()), shortLink: false, tags: [],
-      posts: [{ integration: { id: channel.id }, value: [{ content: text, image: images }], settings }] })) as { postId: string }[];
-    if (!reply[0]?.postId) throw new TypeError("postId");
-    return reply[0].postId;
+    return await publishing(async () => {
+      const reply = (await api("POST", "/posts", { type: "now", date: iso(new Date()), shortLink: false, tags: [],
+        posts: [{ integration: { id: channel.id }, value: [{ content: text, image: images }], settings }] })) as { postId: string }[];
+      if (!reply[0]?.postId) throw new TypeError("postId");
+      return reply[0].postId;
+    });
   } catch (e) {
     throw unexpected(e);
   }

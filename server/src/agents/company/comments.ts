@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { addDays, isoLocal, log, outside, paths, readJson, writeJson } from "@avs/core";
+import { addDays, folderKey, isoLocal, log, outside, paths, readJson, writeJson } from "@avs/core";
 import { inbox } from "@avs/mail";
 import { social } from "../../integrations.js";
 import { config } from "../ceo/settings.js";
@@ -142,13 +142,16 @@ export async function sendReply(nr: string, text: string, who: string): Promise<
   const c = comments().find((x) => x.nr === nr);
   if (!c) return [false, `There is no comment ${nr}.`];
   if (c.status === "answered") return [false, `Comment ${nr} has already been answered.`];
+  const at = folderKey();
   try {
     await commentCheck.reply(c.platform, c.target, text);
   } catch (e) {
     if (!(e instanceof social.PostizError)) throw e;
-    update(nr, { status: "open" });
+    if (folderKey() === at) update(nr, { status: "open" });
     return [false, `Answer to comment ${nr} not sent: ${e.message}`];
   }
+  // the next round sees on the platform that it is answered, in whichever folder
+  if (folderKey() !== at) return [true, `Answer to comment ${nr} went online while the company's folder was exchanged.`];
   update(nr, { status: "answered", answer: text, by: who });
   const done = `Answered a comment by ${c.author} on ${name(c.platform)}: ${c.link}`;
   log(`Comment ${nr} answered`);

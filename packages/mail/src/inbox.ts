@@ -4,7 +4,7 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { addDays, credentials, instance, localDate, now, oauth, outage, outageOver, outside, readJson, writeJson } from "@avs/core";
+import { addDays, credentials, instance, localDate, isTest, now, oauth, outage, outageOver, outside, readJson, TEST_NOTE, writeJson } from "@avs/core";
 import type { MailHead, SenderConfig } from "@avs/shared";
 import { getAddresses, unescapeHtml } from "./addresses.js";
 import * as confirmation from "./confirmation.js";
@@ -529,7 +529,7 @@ export function situation(): string[] {
       lines.push(`- From: ${m.from}`, "- Mail content is not available. Do not derive an answer from the metadata.");
       continue;
     }
-    lines.push(...((m.attachments ?? []) as Attachment[]).map(attachmentLine),
+    lines.push(...(isTest(m.subject) ? [`- ${TEST_NOTE}`] : []), ...((m.attachments ?? []) as Attachment[]).map(attachmentLine),
       ...outside(`From: ${m.from} · Subject: ${m.subject}`, String(m.text ?? "").slice(0, 3000)));
   }
   return lines.length ? lines : ["- none"];

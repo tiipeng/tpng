@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { runsOf, upload } from "../api.js";
 import { t, tLines } from "../i18n.js";
-import { Avatar, Icon, ICONS, isOpen, LongText, TextSheet } from "../parts.js";
-import { useUi } from "../state.js";
-import { firstLine, longDate } from "../text.js";
+import { Avatar, Icon, ICONS, isOpen, LongText, TextSheet, TooLong } from "../parts.js";
+import { standstill, useUi } from "../state.js";
+import { firstLine, longDate, MESSAGE_MAX } from "../text.js";
 import type { CeoFile, Run } from "../types.js";
 
 // The CEO on one screen: on the left what it is doing, what waits for it, its plans, its last blocks and its files;
@@ -11,6 +11,12 @@ import type { CeoFile, Run } from "../types.js";
 
 /** While an answer of the CEO is due, the conversation looks this often instead of every 30 seconds. */
 const WAITING_MS = 4000;
+
+/** Why nobody can work, whatever the state files still say, or null; the line at the top is not on this view. */
+function useStandstill(): string | null {
+  const why = standstill(useUi().situation);
+  return why && t(why);
+}
 
 function Card({ title, label, children }: { title: string; label?: ReactNode; children: ReactNode }) {
   return (
@@ -21,12 +27,15 @@ function Card({ title, label, children }: { title: string; label?: ReactNode; ch
   );
 }
 
-function Overview() {
+function Overview({ stale }: { stale: boolean }) {
   const { situation: L, go, files, showText, sheet, setSheet, post, loadFile } = useUi();
   const [runs, setRuns] = useState<Run[] | null>(null);
   useEffect(() => {
-    void runsOf<Run[]>("ceo").catch(() => null).then(setRuns);
-  }, [L.now]);
+    if (stale) return;
+    let live = true;
+    void runsOf<Run[]>("ceo").catch(() => null).then((r) => { if (live) setRuns(r); });
+    return () => { live = false; };
+  }, [L.now, stale]);
   const me = L.tasks.find((p) => p.id === "ceo");
   const person = L.team.find((p) => p.id === "ceo");
   // an AI employee is the CEO under its own name
@@ -35,14 +44,15 @@ function Overview() {
   const plans = L.projects.filter((p) => p.ceo_plan);
   const docs = (files.ceo as CeoFile | undefined)?.documents ?? [];
   const about = docs.find((d) => d.raw !== null);
-  const kind = L.paused ? "off" : me?.now.kind ?? "wait";
+  const halt = useStandstill();
+  const kind = L.paused || halt ? "off" : me?.now.kind ?? "wait";
   return (
     <div className="cside">
       <section className="ccard cwho">
         <Avatar p={{ name: person?.name ?? "CEO", image: person?.image ?? "ceo", working: kind === "go" }} />
         <div className="whotext">
           <h1>{person?.name ?? "CEO"}</h1>
-          <p className={"now " + kind}>{me ? t(me.now.text) : ""}</p>
+          <p className={"now " + kind}>{halt ?? (me ? t(me.now.text) : "")}</p>
         </div>
       </section>
       {L.for_you.length > 0 && (
@@ -123,10 +133,13 @@ function Overview() {
 /** An attached file in the conversation by its name; the CEO gets its path. */
 const fileNames = (text: string): string => text.replace(/^File: .*\/\d{8}-\d{6}-[0-9a-f]{4}-(.+)$/gm, (_, name: string) => t("File: {name}", { name }));
 
-function Conversation() {
-  const { situation: L, post, draft, setDraft, refresh } = useUi();
+function Conversation({ sent = false } = {}) {
+  const { situation: L, post, draft, setDraft, unconfirmed, setUnconfirmed, refresh } = useUi();
   const [files, setFiles] = useState<string[]>([]);
   const [loading, setLoading] = useState<number | null>(null);
+  const [sending, setSending] = useState(false);
+  // a message HQ did not confirm: it may have arrived or not, so it stays in the field with a note until it changes
+  const [unsure, setUnsure] = useState<string | null>(null);
   const attach = async (picked: File[]) => {
     for (const f of picked) {
       setLoading(0);
@@ -135,11 +148,16 @@ function Conversation() {
     }
     setLoading(null);
   };
+  // Enter can finish a word in the input method, without asking to send the message.
+  const composing = useRef(false);
+  const message = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const last = L.chat.at(-1);
   const ceo = L.team.find((p) => p.id === "ceo");
   const to = ceo && ceo.name !== "CEO" ? t("Message to {name}", { name: ceo.name }) : t("Message to the CEO");
-  const due = last?.source === "you" || L.tasks.find((p) => p.id === "ceo")?.now.kind === "go";
+  // the recorded block counts here even while nobody can work (see atRest), so the view notices soon when it goes on
+  const due = last?.source === "you" || (!L.paused && Boolean(ceo?.since));
+  const halt = useStandstill();
   useEffect(() => {
     if (!due) return;
     const r = setInterval(() => void refresh(), WAITING_MS);
@@ -161,6 +179,25 @@ function Conversation() {
     stick.current = true;
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [L.chat.length, due]);
+  const text = [draft.trim(), ...files].filter(Boolean).join("\n");
+  const tooLong = text.length > MESSAGE_MAX;
+  const busy = loading !== null || sending;
+  const retry = unsure === text;
+  const showSent = sent && !sending && !retry && !tooLong && unconfirmed.length === 0;
+  const send = () => {
+    if (text && !tooLong && !busy && !composing.current) {
+      // the text leaves the field only once HQ confirmed it; a late answer leaves alone what was written since
+      const [typed, attached] = [draft, files];
+      setSending(true);
+      setUnsure(null);
+      void post("/message", { text }).then((ok) => {
+        setSending(false);
+        if (!ok) return setUnsure(text);
+        setDraft((now) => (now === typed ? "" : now));
+        setFiles((now) => (now === attached ? [] : now));
+      });
+    }
+  };
   const chat: ReactNode[] = [];
   const name = L.team.find((p) => p.id === "ceo")?.name ?? "CEO";
   let day = "";
@@ -184,50 +221,78 @@ function Conversation() {
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
         <div className="chatin" ref={inner}>
           {chat}
-          {last?.source === "you" && (
+          {last?.source === "you" && (halt ? <p className="day">{halt}</p> : !L.paused && (
             <div className="bub ceo typing"><span className="dots" aria-hidden="true"><i /><i /><i /></span>{t("The CEO is writing …")}</div>
-          )}
+          ))}
+          {L.paused && !L.service_down && <p className="day">{t("Company paused. When you resume, all overdue posts may go out at once.")}</p>}
         </div>
       </div>
       {(files.length > 0 || loading !== null) && (
         <div className="attached" role="status">
-          {files.map((f) => <span key={f}>{fileNames(f)}<button type="button" aria-label={t("Remove")} onClick={() => setFiles(files.filter((x) => x !== f))}>×</button></span>)}
+          {files.map((f) => <span key={f}>{fileNames(f)}<button type="button" aria-label={t("Remove")} disabled={sending} onClick={() => setFiles(files.filter((x) => x !== f))}>×</button></span>)}
           {loading !== null && <span>{t("Uploading, {n} %; keep this page open", { n: loading })}</span>}
         </div>
       )}
       <form className="send" onSubmit={(e) => {
         e.preventDefault();
-        const text = [draft.trim(), ...files].filter(Boolean).join("\n");
-        if (text && loading === null) {
-          setDraft("");
-          setFiles([]);
-          void post("/message", { text });
-        }
+        if (!retry) send();
       }}>
         <label className="vh" htmlFor="message">{to}</label>
-        <input id="message" placeholder={to} autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <input id="message" ref={message} placeholder={to} autoComplete="off" value={draft} readOnly={sending}
+          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onBlur={() => { composing.current = false; }}
+          onChange={(e) => setDraft(e.target.value)} />
         <span className="filebtn clip">
           <Icon d={ICONS.clip} />
-          <input type="file" multiple disabled={loading !== null} aria-label={t("Attach files")} title={t("Attach files")} onChange={(e) => {
+          <input type="file" multiple disabled={loading !== null || sending} aria-label={t("Attach files")} title={t("Attach files")} onChange={(e) => {
             void attach([...(e.target.files ?? [])]);
             e.target.value = "";
           }} />
         </span>
-        <button type="submit" disabled={loading !== null} aria-label={t("Send")}><Icon d={ICONS.send} /></button>
+        <button type="submit" disabled={busy || retry || tooLong} aria-label={t("Send")}><Icon d={ICONS.send} /></button>
       </form>
+      {tooLong && <TooLong text={text} />}
+      {(retry || unconfirmed.length > 0 || showSent) && (
+        <div className="unconfirmed">
+          <div>
+            {retry && (
+              <p className="lbl" role="status" id="not-confirmed">{t("HQ has not confirmed this message. Check in the conversation above whether it arrived before you send it again.")}</p>
+            )}
+            <div className="row">
+              {showSent && <span className="lbl" role="status">{t("Sent")}</span>}
+              <button type="button" className="pillbtn" onClick={() => void refresh()}>{t("Refresh")}</button>
+              {retry && <button type="button" className="pillbtn" aria-describedby="not-confirmed" disabled={busy} onClick={send}>{t("Try again")}</button>}
+            </div>
+          </div>
+          {unconfirmed.map((sent, i) => {
+            const note = `unconfirmed-${i}`;
+            const drop = () => setUnconfirmed((now) => now.filter((_, j) => j !== i));
+            return (
+              <div key={i}>
+                <p className="lbl" role="status" id={note}>{t("HQ has not confirmed “{text}”. Check in the conversation above whether it arrived before you send it again.", { text: sent })}</p>
+                <div className="row">
+                  {/* only into an empty field: what the founder is writing or sending there stays */}
+                  <button type="button" className="pillbtn" aria-describedby={note} disabled={text !== "" || sending || loading !== null}
+                    onClick={() => { setDraft(sent); setUnsure(sent); drop(); message.current?.focus(); }}>{t("Put in the field")}</button>
+                  <button type="button" className="pillbtn" aria-describedby={note} onClick={drop}>{t("Discard")}</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }
 
-export function Ceo() {
+export function Ceo({ sent = false, stale = false } = {}) {
   const { loadFile } = useUi();
   useEffect(() => {
-    void loadFile("ceo");
-  }, [loadFile]);
+    if (!stale) void loadFile("ceo");
+  }, [loadFile, stale]);
   return (
     <div className="ceopage">
-      <Overview />
-      <Conversation />
+      <Overview stale={stale} />
+      <Conversation sent={sent} />
     </div>
   );
 }

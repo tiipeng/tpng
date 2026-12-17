@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { toast } from "../toast.js";
-import { keysOf, postizOf, send } from "../api.js";
+import { addPasskey, keysOf, passkeyOptions, passkeysOf, postizOf, send, type PasskeysView } from "../api.js";
 import { inApp, pushOn, pushProbe } from "../push.js";
 import { locale, t } from "../i18n.js";
-import { Empty, ExpandRow, isOpen, LEVELS, LongText, Row, RuntimeRows, Section, Segmented, Stepper, TextSheet, Toggle } from "../parts.js";
-import { useUi, type Sheet } from "../state.js";
+import { Empty, ExpandRow, Icon, ICONS, isOpen, LEVELS, LongText, Row, RuntimeRows, Section, Segmented, Stepper, TextSheet, Toggle } from "../parts.js";
+import { standstill, useUi, type Sheet } from "../state.js";
 import type { PostizView } from "../types.js";
 
 /** How busy the company is: the longest pause of agents with a wake-up call after their block. */
@@ -15,8 +15,10 @@ const ACTIVITY_HINT: Record<string, string> = {
   full: "Units with a wake-up call work again at the latest 30 minutes after their block.",
 };
 
-// Settings answers: what may the team do, and how does it work. Freedom first, then the AI, the rhythm, keys and
-// accounts, the limits, the company's deadlines and routines, language and phone, and the shell's own state.
+// Settings answers: what may the team do, and how does it work. A short list, as on an iPhone: the founder and the
+// pause, the connections, then freedom, the AI, the rhythm, keys and accounts, the limits, the company's deadlines and
+// routines, language and phone, and the shell's own state, each its own page ("#settings/<id>"). On a wide screen the
+// list stays beside the page.
 
 /** Ready-made settings for freedom and activity (server: PRESETS in agents/company/freedom.ts). */
 const PRESETS: [string, string][] = [["careful", "Careful"], ["balanced", "Balanced"], ["free", "Free"]];
@@ -52,6 +54,43 @@ function PushRow() {
   }
   if (push === "off") return <button className="pillbtn pri" onClick={async () => { if (await pushOn()) setPush("on"); }}>{t("Switch on")}</button>;
   return <span className="lbl">{push === "unsupported" ? t("add to home screen first") : push === "insecure" ? t("only when HQ runs on https") : "…"}</span>;
+}
+
+/** Passkeys for HQ's internet address: add one on this device, see and remove the others. */
+function Passkeys() {
+  const [v, setV] = useState<PasskeysView | null>(null);
+  const [options, setOptions] = useState<{ o: Record<string, unknown>; at: number } | null>(null);
+  const here = Boolean(v?.origin && location.origin === v.origin && window.PublicKeyCredential);
+  const load = async () => setV(await passkeysOf());
+  const prepare = async () => {
+    const o = await passkeyOptions();
+    setOptions(o ? { o, at: Date.now() } : null);
+  };
+  useEffect(() => { void load(); }, []);
+  useEffect(() => { if (here) void prepare(); }, [here]);
+  if (!v?.origin) return null;
+  const day = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" });
+  return (
+    <>
+      <Row label={<span>{t("Passkeys")}<span className="lbl" style={{ display: "block" }}>{t("Sign in with Face ID or Touch ID instead of the link")}</span></span>}>
+        {here ? <button className="pillbtn pri" disabled={!options} onClick={async () => {
+          if (!options) return;
+          if (Date.now() - options.at > 4 * 60_000) { await prepare(); toast(t("Tap once more.")); return; }
+          setOptions(null);
+          if (await addPasskey(options.o)) toast(t("Passkey added. From now on Face ID or Touch ID signs you in."));
+          await load();
+          await prepare();
+        }}>{t("Add on this device")}</button>
+          : <a className="pillbtn" style={{ textDecoration: "none", color: "inherit" }} href={v.origin}>{t("Open HQ on its address")}</a>}
+      </Row>
+      {v.keys.map((k) => (
+        <Row key={k.id} label={<span>{t(k.name)}<span className="lbl" style={{ display: "block" }}>
+          {t("added {date}", { date: day(k.created) }) + (k.used ? " · " + t("last used {date}", { date: day(k.used) }) : "")}</span></span>}>
+          <button className="pillbtn" onClick={async () => { if (await send("/passkey/remove", { id: k.id })) await load(); }}>{t("Remove")}</button>
+        </Row>
+      ))}
+    </>
+  );
 }
 
 interface KeyLine { project: string; key: string; service: string; stored: boolean }
@@ -194,7 +233,17 @@ function timeText(text: string): string {
   return time ? t(text.replace(time, "{time}"), { time }) : t(text);
 }
 
+/** The settings page that is open; every other part stays closed. */
+const Shown = createContext("");
+
+/** The page a "#settings/<id>" link opens, or null for the list. */
+function sectionOf(hash: string): string | null {
+  const id = /^#settings\/(\w+)$/.exec(hash)?.[1];
+  return SECTIONS.find(([k]) => k === id)?.[0] ?? null;
+}
+
 function Part({ id, title, hint, children }: { id: string; title: string; hint?: string; children: React.ReactNode }) {
+  if (useContext(Shown) !== id) return null;
   return (
     <section id={id} className="part">
       <div className="parthead"><h2>{t(title)}</h2>{hint && <span className="lbl">{t(hint)}</span>}</div>
@@ -204,13 +253,24 @@ function Part({ id, title, hint, children }: { id: string; title: string; hint?:
 }
 
 export function Settings() {
-  const { situation: L, post, open, sheet, setSheet, showWelcome, go } = useUi();
+  const { situation: L, post, open, sheet, setSheet, showWelcome, go, askPause } = useUi();
   const k = L.quota;
   const b = L.budget;
   const e = L.settings;
   const put = (data: Record<string, unknown>) => post("/setting", data);
   const saveLimit = (sh: Sheet) => post("/limit", sh.kind === "limit" ? { nr: sh.nr, old: sh.old, what: sh.what, text: sh.text } : {});
-  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const [picked, setPicked] = useState(() => sectionOf(location.hash));
+  useEffect(() => {
+    const onHash = () => setPicked(sectionOf(location.hash));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  // a wide screen shows the first page beside the list; a phone shows the list until a page is picked
+  const shown = picked ?? SECTIONS[0][0];
+  const pick = (id: string | null) => {
+    location.hash = id ? "settings/" + id : "settings";
+    window.scrollTo(0, 0);
+  };
   return (
     <>
       <header className="pagehead">
@@ -218,13 +278,34 @@ export function Settings() {
           <p className="eyebrow">{t("Only you change these · each change counts from the team's next block, and the CEO hears about it")}</p>
           <h1 className="h1">{t("Settings")}</h1>
         </div>
-        <button className="pillbtn" onClick={() => go("connections")}>{t("Connections")}</button>
       </header>
-      <div className="settings">
-        <nav className="subnav" aria-label={t("Settings sections")}>
-          {SECTIONS.map(([id, name]) => <button key={id} onClick={() => jump(id)}>{t(name)}</button>)}
+      <div className={"settings" + (picked ? " picked" : "")}>
+        <nav className="setlist" aria-label={t("Settings sections")}>
+          <div className="card setme">
+            <span className="meav" aria-hidden="true">{(L.founder || "?").charAt(0).toUpperCase()}</span>
+            <span className="lit"><b>{L.founder || t("You")}</b>
+              <span><i className={"dot" + (L.paused || standstill(L) ? " off" : "")} />{" "}
+                {L.paused ? t("Company paused") : L.service_down ? t("Service issue") : L.signed_out ? t("No AI is signed in yet") : t("Company running")}</span></span>
+            {L.paused ? <button className="pillbtn pri" onClick={() => void post("/resume")}>{t("Resume")}</button>
+              : <button className="pillbtn" onClick={askPause}>{t("Pause")}</button>}
+          </div>
+          <div className="list">
+            <button className="setrow" onClick={() => go("connections")}>
+              <Icon d={ICONS.connections} /><span className="lit"><b>{t("Connections")}</b><span>{t("Accounts, apps and the team's tools")}</span></span>
+              <Icon d={ICONS.chevron} className="ic chev" />
+            </button>
+          </div>
+          <div className="list">
+            {SECTIONS.map(([id, name]) => (
+              <button key={id} className={"setrow" + (shown === id ? " on" : "")} aria-current={shown === id ? "page" : undefined} onClick={() => pick(id)}>
+                <span className="lit"><b>{t(name)}</b></span><Icon d={ICONS.chevron} className="ic chev" />
+              </button>
+            ))}
+          </div>
         </nav>
         <div className="parts">
+          <button className="setback" onClick={() => pick(null)}><Icon d={ICONS.back} />{t("Settings")}</button>
+          <Shown.Provider value={shown}>
           <Part id="freedom" title="Freedom" hint="What the team does on its own, and what it asks you first">
             <Choices options={PRESETS} hints={PRESET_HINT} value={e.preset ?? ""} put={(w) => put({ what: "preset", value: w })} label={t("Preset")} />
             {!e.preset && <p className="lbl">{t("Set one by one; a preset sets freedom and activity at once")}</p>}
@@ -378,6 +459,7 @@ export function Settings() {
                   put={(w) => put({ what: "zentrale_language", value: w })} />
               </Row>
               <Row label={t("Notifications to the phone")}><PushRow /></Row>
+              <Passkeys />
               {e.notice_mailbox && !L.telegram && <Row label={t("Otherwise by mail to {to}", { to: e.notice_mailbox })}>
                 <span className="row" style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   {e.mail_notices && <button className="pillbtn" onClick={async () => { if (await send("/push/mail", {})) toast(t("Sent. Look into your mailbox.")); }}>{t("Test")}</button>}
@@ -417,6 +499,7 @@ export function Settings() {
               </Section>
             )}
           </Part>
+          </Shown.Provider>
         </div>
       </div>
     </>

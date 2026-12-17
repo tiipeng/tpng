@@ -92,6 +92,21 @@ describe("avs start", () => {
     expect(startCompany(home, answers)).toBeNull(); // an existing company stays as it is
   });
 
+  it.each(["founder/FOUNDER.md", "founder/sender.json", "company/state/ceo.json"])(
+    "stops before setup when a partial restore left %s but no configuration",
+    (file) => {
+      const home = join(root, "company");
+      const existing = join(root, file);
+      mkdirSync(join(existing, ".."), { recursive: true });
+      const content = file.endsWith(".md") ? "# My own notes\n" : '{"from":"Kim <hello@example.test>"}\n';
+      writeFileSync(existing, content);
+      expect(() => startCompany(home, answers)).toThrow("Existing company files");
+      expect(readFileSync(existing, "utf8")).toBe(content);
+      expect(existsSync(join(home, "config"))).toBe(false);
+      expect(existsSync(join(root, "projects"))).toBe(false);
+    },
+  );
+
   it("asks with choices, takes the marked one on Enter and reads an own goal", async () => {
     const p = scriptedPrompter(["My Lab", "Sam", "own", "Help three local cafés sell gift cards online", "", "", "", "idea", "Deutsch", "English", "",
       "careful", "No ads", "claude"]);
@@ -216,6 +231,17 @@ describe("avs start", () => {
     expect(json(join(home, "state", "welcome.json"))).toMatchObject({ by: "prepared" });
     expect(readFileSync(join(home, "state", "founder_archive.jsonl"), "utf8")).toContain(`ich bin der CEO von ${answers.company}`);
     expect((await writeWelcome()).written).toBe(w.written); // once
+  });
+
+  it.each(["never", "self", "ask"] as const)("keeps the first social deadline consistent with the posting choice %s", (post) => {
+    const home = join(root, "company");
+    startCompany(home, { ...answers, jobs: ["social"], budget: 0, freedom: { post } }, new Date(2031, 0, 6, 10));
+    const what = post === "ask" ? "first 3 post drafts waiting for the founder's yes" : "first 3 post drafts";
+    expect(json(join(home, "config", "ceo.json"))).toMatchObject({ freedom: { post }, deadlines: [{ what, until: "2031-01-07" }] });
+    const goal = readFileSync(join(home, "config", "GOAL.md"), "utf8");
+    expect(goal).toContain(`By ${strftime(new Date(2031, 0, 7), "%d.%m.%Y")}: ${what}.`);
+    if (post !== "ask") expect(goal).not.toMatch(/only has to approve them|posts you approve|waiting for the founder's yes/i);
+    if (post === "never") expect(goal).toContain("Do not publish them.");
   });
 
   it("an AI employee does its job itself, under its own name, and starts on the first evening", () => {

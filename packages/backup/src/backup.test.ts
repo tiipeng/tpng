@@ -1,10 +1,11 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
-  chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync,
+  truncateSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { inbox, mailFiles } from "@avs/mail";
 import { Aborted, backUpData, backUpRepo, backUpState, backupRun, backupWorld, dataCopy, findings, packOldLogs } from "./index.js";
 
@@ -177,6 +178,11 @@ describe.skipIf(!hasGitleaks)("key check before the backup", () => {
     writeFileSync(join(mailbox, pending), JSON.stringify({ ...content, id: "pending" }));
     writeFileSync(join(mailbox, "interim.tmp"), "FAKE-TEMP");
     writeFileSync(join(state, "mail_unread.json"), '["fakecase", "pending"]');
+    mkdirSync(join(state, "units"));
+    for (const path of ["approvals.json", "units/posts.json"]) {
+      writeFileSync(join(state, path), "{}");
+      for (const suffix of [".lock", ".lock.left", ".lock.left.left"]) symlinkSync("123", join(state, path + suffix));
+    }
     mkdirSync(join(state, "hq-tls"), { recursive: true });
     writeFileSync(join(state, "hq-tls", "cert.pem"), "FAKE-CERT"); // HQ's certificate stays out
     const copy = join(t, "copy");
@@ -190,6 +196,8 @@ describe.skipIf(!hasGitleaks)("key check before the backup", () => {
     expect(JSON.parse(readFileSync(join(restored, pending), "utf8"))).toEqual({ ...mail, id: "pending" });
     expect(readdirSync(restored).sort()).toEqual([old, pending].sort());
     expect(JSON.parse(readFileSync(join(restore, "state", "mail_unread.json"), "utf8"))).toEqual(["fakecase", "pending"]);
+    expect(readdirSync(join(restore, "state")).filter((n) => n.startsWith("approvals.json"))).toEqual(["approvals.json"]);
+    expect(readdirSync(join(restore, "state", "units"))).toEqual(["posts.json"]);
     expect(existsSync(join(restore, "state", "hq-tls"))).toBe(false);
     expect(JSON.parse(readFileSync(join(mailbox, old), "utf8"))).toEqual(content);
     const live = { ...mailFiles };
@@ -206,6 +214,29 @@ describe.skipIf(!hasGitleaks)("key check before the backup", () => {
   it("a missing check never counts as clean", () => {
     backupWorld.run = () => ({ status: 2, stdout: "", stderr: "", pid: 0, output: [], signal: null });
     expect(() => findings("dir", t)).toThrow(Aborted);
+  });
+});
+
+describe("git results for the state copy", () => {
+  it.each([
+    ["rev-parse", null], ["rev-parse", 128], ["push", null], ["push", 1], ["rev-parse", 1],
+  ] as const)("handles git %s returning %s", (command, status) => {
+    const dir = mkdtempSync(join(tmpdir(), "avs-state-result-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    backupWorld.remote = () => true;
+    backupWorld.isPrivate = () => true;
+    backupWorld.address = () => join(dir, "remote");
+    let pushed = false;
+    backupWorld.run = (args) => {
+      if (args.includes("push")) pushed = true;
+      const code = args.includes(command) ? status : 0;
+      const stdout = args.includes("rev-parse") && code === 0 ? SHA : "";
+      return { status: code, stdout, stderr: "private diagnostic", pid: 0, output: [], signal: code === null ? "SIGTERM" : null };
+    };
+    const copy = () => backUpState(join(dir, "copy"), {}, "test");
+    if (command === "rev-parse" && status === 1) expect(copy()).toEqual([]); // no commit yet
+    else expect(copy).toThrow(new RegExp(`^git ${command}: (?:exit \\d+|stopped)$`));
+    expect(pushed).toBe(command === "push");
   });
 });
 
@@ -254,6 +285,7 @@ describe("daily copy of the project data", () => {
   let root: string;
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "avs-data-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   });
   const write = (path: string, text: string) => {
     mkdirSync(join(path, ".."), { recursive: true });
@@ -368,5 +400,154 @@ describe("daily copy of the project data", () => {
     expect(sqlite(join(root, "backups", "2031-11-18", "club", "app.sqlite3"), "select name from guest").trim()).toBe("Synthetic guest");
     const days = readdirSync(join(root, "backups")).sort();
     expect([days.length, days[days.length - 1]]).toEqual([14, "2031-11-18"]);
+  });
+
+  describe("SQLite", () => {
+    const DAY = "2031-11-19";
+    const GUEST = "create table guest (name text); insert into guest values ('Synthetic guest');";
+    const ROWS = "with recursive c(n) as (select 1 union all select n + 1 from c where n < 3000) insert into t select hex(randomblob(200)) from c;";
+    const backUp = () => backUpData(join(root, "data"), join(root, "backup"), DAY);
+    const source = (...path: string[]) => {
+      const file = join(root, "data", ...path);
+      mkdirSync(join(file, ".."), { recursive: true });
+      return file;
+    };
+    const copied = (...path: string[]) => join(root, "backup", DAY, ...path);
+    const guests = (db: string) => sqlite(db, "pragma integrity_check; select name from guest;").trim();
+    /** Every file below a folder with its content, to see that nothing was added or changed. Every reader writes its mark into a -shm. */
+    const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).sort()
+      .map((f) => [f, statSync(join(dir, f)).isFile() && !f.endsWith(".db3-shm") && !f.endsWith(".sqlite3-shm") ? readFileSync(join(dir, f), "base64") : ""]);
+    const writer = async (db: string, sql: string) => {
+      const server = spawn("sqlite3", [db], { stdio: ["pipe", "pipe", "inherit"] });
+      onTestFinished(() => { if (!server.killed) server.kill("SIGKILL"); });
+      server.stdin.write(`${sql}\n.print ready\n`);
+      await new Promise<void>((ready, reject) => {
+        server.once("error", reject);
+        server.stdout.on("data", (d: Buffer) => d.includes("ready") && ready());
+      });
+      return () => new Promise<void>((done) => {
+        server.once("exit", () => done());
+        server.kill("SIGKILL");
+      });
+    };
+    /** A database in WAL mode whose last row is only in its -wal, open in another process. */
+    const open = async (db: string) => {
+      const crash = await writer(db, `pragma journal_mode=wal; pragma wal_autocheckpoint=0; ${GUEST}`);
+      expect(statSync(db + "-wal").size).toBeGreaterThan(0);
+      return crash;
+    };
+
+    it.each([["project", "app.db3"], ["project", "store"], ["project", "trips-journal"], ["project", "app.sqlite3"],
+      ["Kim's guest list", "app.sqlite3"], ["Kim's guest list", "Kim's \"new\" \\ data.db3"]])("in WAL mode and open is copied complete: %s/%s", async (project, name) => {
+      const db = source(project, name);
+      await open(db);
+      const before = readdirSync(source(project)).sort();
+      expect(before).toEqual([name, `${name}-shm`, `${name}-wal`]);
+      expect(backUp()).toBe(1);
+      expect(readdirSync(copied(project))).toEqual([name]);
+      expect(guests(copied(project, name))).toBe("ok\nSynthetic guest");
+      expect(readdirSync(source(project)).sort()).toEqual(before);
+    });
+
+    it.each(["app.db3", "app.sqlite3"].flatMap((name) => [
+      [name, "closed properly", true, []], [name, "closed, an empty -wal left", true, ["-wal"]], [name, "closed, only the -shm left", true, ["-shm"]],
+      [name, "after a crash", false, ["-shm", "-wal"]], [name, "after a crash, the -shm lost", false, ["-wal"]],
+    ] as [string, string, boolean, string[]][]))("in WAL mode, %s is copied complete and its folder stays as it was: %s", async (name, _state, closed, left) => {
+      const db = source("project", name);
+      const crash = await open(db);
+      const shm = readFileSync(db + "-shm");
+      await crash();
+      if (closed) {
+        sqlite(db, "pragma wal_checkpoint(truncate);");
+        for (const end of ["-wal", "-shm"]) rmSync(db + end, { force: true });
+        for (const end of left) writeFileSync(db + end, end === "-shm" ? shm : "");
+      } else if (!left.includes("-shm")) rmSync(db + "-shm");
+      const before = files(join(root, "data"));
+      expect(before.map(([f]) => f)).toEqual(["project", ...["", ...left].map((end) => join("project", name + end))]);
+      expect(backUp()).toBe(1);
+      expect(files(join(root, "data"))).toEqual(before);
+      expect(readdirSync(copied("project"))).toEqual([name]);
+      expect(guests(copied("project", name))).toBe("ok\nSynthetic guest");
+    });
+
+    it("ordinary files are copied as they are, also when they are named like SQLite's own", () => {
+      sqlite(source("project", "app.db3"), GUEST);
+      mkdirSync(source("project", "photos"));
+      const names = ["photos-journal", "trip", "trip-journal", "notes-wal", "list-shm", "empty.db3", "text.db3"];
+      for (const name of names) writeFileSync(source("project", name), name === "empty.db3" ? "" : `SQLite is mentioned in ${name}`);
+      const before = files(join(root, "data"));
+      expect(backUp()).toBe(8);
+      expect(files(join(root, "data"))).toEqual(before);
+      for (const name of names) expect(readFileSync(copied("project", name))).toEqual(readFileSync(source("project", name)));
+      expect(guests(copied("project", "app.db3"))).toBe("ok\nSynthetic guest");
+    });
+
+    it.each(["-wal", "-shm", "-journal"])("rejects a linked %s before replacing a good database copy", (suffix) => {
+      const db = source("project", "store.db3");
+      sqlite(db, GUEST);
+      const previous = copied("project", "store.db3");
+      write(previous, "previous backup");
+      write(join(root, "other"), "");
+      symlinkSync(join(root, "other"), db + suffix);
+      expect(backUp).toThrow("symlinks");
+      expect(readFileSync(previous, "utf8")).toBe("previous backup");
+    });
+
+    const broken: [string, (db: string) => unknown][] = [
+      ["cut short", (db) => {
+        sqlite(db, `create table t (v); ${ROWS}`);
+        truncateSync(db, 4096 * 20);
+      }],
+      ["only its header left", (db) => writeFileSync(db, Buffer.concat([Buffer.from("SQLite format 3\0"), Buffer.alloc(5000, 9)]))],
+      ["only its header left, in WAL mode", (db) => writeFileSync(db, Buffer.concat([Buffer.from("SQLite format 3\0"), Buffer.alloc(5000, 2)]))],
+      ["its server killed while it changed rows", async (db) => {
+        sqlite(db, `create table t (v); ${ROWS}`);
+        // With a small cache the writer has to flush pages before the end of the transaction.
+        const crash = await writer(db, `pragma cache_size=2; pragma cache_spill=2; begin; update t set v = hex(randomblob(200)); ${ROWS}`);
+        await crash();
+        expect(readFileSync(db + "-journal").toString("hex", 0, 4)).toBe("d9d505f9"); // needed to undo it
+      }],
+      ["sqlite3 killed", (db) => {
+        sqlite(db, GUEST);
+        const bin = mkdtempSync(join(root, "avs-bin-"));
+        writeFileSync(join(bin, "sqlite3"), "#!/bin/sh\nkill -9 $$\n", { mode: 0o755 });
+        process.env.PATH = `${bin}:${process.env.PATH}`;
+      }],
+      ["sqlite3 not installed", (db) => {
+        sqlite(db, GUEST);
+        process.env.PATH = mkdtempSync(join(root, "avs-bin-"));
+      }],
+      ["locked by a writer", (db) => writer(db, `${GUEST}\nbegin exclusive;`)],
+    ];
+    it.each(["app.db3", "app.sqlite3"].flatMap((name) => broken.map(([state, make]) => [name, state, make] as const)))("that cannot be copied is an error and the earlier copy stays: %s, %s", async (name, _state, make) => {
+      await make(source("project", name));
+      write(copied("project", name), "previous backup");
+      const before = files(join(root, "data"));
+      expect(() => backUp()).toThrow("SQLite backup failed");
+      expect(files(join(root, "data"))).toEqual(before);
+      expect(files(join(root, "backup", DAY))).toEqual([["project", ""], [join("project", name), Buffer.from("previous backup").toString("base64")]]);
+    });
+
+    it("in WAL mode, closed and write-protected is copied complete", () => {
+      const db = source("project", "app.db3");
+      sqlite(db, `pragma journal_mode=wal; ${GUEST} pragma wal_checkpoint(truncate);`);
+      for (const end of ["-wal", "-shm"]) rmSync(db + end, { force: true });
+      chmodSync(db, 0o444);
+      expect(backUp()).toBe(1);
+      expect(guests(copied("project", "app.db3"))).toBe("ok\nSynthetic guest");
+      expect(statSync(copied("project", "app.db3")).mode & 0o777).toBe(0o600);
+    });
+
+    it("opened by its server while a closed one is read is an error", () => {
+      const db = source("project", "app.db3");
+      sqlite(db, `pragma journal_mode=wal; ${GUEST} pragma wal_checkpoint(truncate);`);
+      for (const end of ["-wal", "-shm"]) rmSync(db + end, { force: true });
+      dataCopy.copy = (from, to) => {
+        savedCopy.copy(from, to);
+        writeFileSync(db + "-wal", "new rows");
+      };
+      expect(() => backUp()).toThrow("SQLite backup failed");
+      expect(readdirSync(copied("project"))).toEqual([]);
+    });
   });
 });

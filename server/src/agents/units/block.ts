@@ -16,7 +16,7 @@ import { allRequests, answerRequest, closeRequest, openRequest } from "../compan
 import { updatePipeline, type NewEntry } from "../sales.js";
 import { due as scheduledDue, UNIT } from "../../scheduler/rules.js";
 import { channel, deliver, restoreInbox, takeInbox } from "./messages.js";
-import { buildNext, goalStatus, order, planNext, writeOrder } from "./orders.js";
+import { buildNext, goalStatus, missingOrderFolder, order, planNext, startQueued, writeOrder } from "./orders.js";
 import { ONLY_OUTSIDE, outsideSinceOrder, recordOutside, WHOM } from "./outside.js";
 import { offerPost } from "./posts.js";
 import { answerComments } from "../company/comments.js";
@@ -32,8 +32,10 @@ import { browserProfile, hasGoogleAdmin } from "./accesses.js";
 import { refreshGoogleAdmin } from "../company/google-admin.js";
 import { refreshObserved } from "../company/observed.js";
 import { openUnitChrome } from "./chrome.js";
+import { openAgentTools } from "../company/shell-tools.js";
 import { reviewDone } from "../buildplan.js";
 import { afterBlock, coldConversation, conversationLimit, lastBlockNote, ownInput, dropLostConversation } from "../company/conversation.js";
+import { forgetWeekTokens } from "../company/token-cap.js";
 import { doneCheck } from "../company/done-check.js";
 import { memoryHygiene } from "../company/memory-limits.js";
 
@@ -76,11 +78,13 @@ function headOf(a: { work_folder: string }): string | null {
 export async function runBlock(name: string, kind: string, trigger: string): Promise<void> {
   const [c, bs] = settings();
   const v = bs[name];
-  const a = agentConfig(c, v);
   const st = unitState(name);
+  const job = order(name);
+  // A move can happen between scheduling and starting. Leave the order untouched for the next tick.
+  if ((job.new || st.order_open) && missingOrderFolder(job)) return;
+  const a = agentConfig(c, v);
   newConversation(c, st);
   ensureMemory(v);
-  const job = order(name);
   if (job.new) {
     delete st.stopped;
     delete st.order_due;
@@ -141,6 +145,7 @@ export async function runBlock(name: string, kind: string, trigger: string): Pro
     writeFileSync(schema, JSON.stringify(unitsAnswerSchema()));
   }
   await using chrome = await openUnitChrome(name, a, st, job, env);
+  await using _shellTools = await openAgentTools(a, env);
   const proc = startAgent(rt.command(a, thread, runDir, prompt, schema, a.write_dirs ?? []), { cwd: a.work_folder, env,
     stdout: join(runDir, "events.jsonl"), stderr: join(runDir, "stderr.log") });
   // for recovery after a restart: otherwise the messages are lost
@@ -246,7 +251,7 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
       st.next_due = st.order_due;
       st.continue = false;
     } else delete st.order_due;
-    let finished = !later && (goal === "complete" || (goal !== "active" && answer.status === "waiting"));
+    let finished = !later && (goal === "complete" || (goal !== "active" && answer.status !== "continue"));
     const lacksOutside = !(build || planning) && finished && goal !== "blocked" && v.outside_actions && st.order_open && !outsideSinceOrder(name, v, st);
     if (lacksOutside) st.continue = true;
     let stuck = false;
@@ -305,11 +310,13 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
       const reported = proof ? `Evidence: ${mask(proof).slice(0, 1500)}` : results ? `Reported: ${mask(results).slice(0, 1500)}`
         : "No result was reported in this block.";
       const to = order(name).report_to || "ceo"; // orders from the shell report to the unit that waits
+      const next = startQueued(name);
+      const after = next ? ` ${next}` : "";
       if (finished && goal !== "blocked") {
         st.orders_done = (st.orders_done ?? 0) + 1;
-        deliver("shell", to, `${label(v)} finished the order${to === "ceo" ? " and is waiting for you" : ""}. ${reported}`, true);
+        deliver("shell", to, `${label(v)} finished the order${to === "ceo" && !next ? " and is waiting for you" : ""}. ${reported}${after}`, true);
       } else {
-        deliver("shell", "ceo", `${label(v)} is stuck on the order and waiting for you; the goal is not met. ${reported}`, true);
+        deliver("shell", "ceo", `${label(v)} is stuck on the order and waiting for you; the goal is not met. ${reported}${after}`, true);
       }
     }
   } else if (!reason) {
@@ -338,6 +345,7 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
   }
   if (answer) {
     st.rested = kind === "wake_up" && !st.continue;
+    st.asleep = answer.status === "asleep" && !st.continue;
     // a unit that finds nothing to do tends to ask for the next hour again and again: after the second empty wake-up call
     // the pause doubles, up to a working day's half; anything else that wakes it, or a result, starts over
     const empty = st.rested && !st.order_due && !answer.results?.length && !answer.outside_actions?.length && (head === null || headOf(a) === head);
@@ -357,6 +365,7 @@ async function finish(c: CeoConfig, v: Unit, name: string, a: ReturnType<typeof 
   announceSkills(label(v));
   takeSkillRequests(name, label(v));
   writeJson(join(runDir, "outcome.json"), { block: blockId, reason, stopped: stop, exit: code, reply: Boolean(answer), usage });
+  forgetWeekTokens();
   log(`Unit ${name}, Block ${blockId} finished${reason ? ` (${reason})` : ""}`);
 }
 

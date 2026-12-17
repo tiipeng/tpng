@@ -12,14 +12,14 @@ import { unitNow } from "../units/settings.js";
  */
 
 export const tokenCapSettings = { cacheSeconds: 300 };
-let cached: { at: number; tokens: number } | null = null;
+let cached: { at: number; since: string; tokens: number } | null = null;
 
 /** Tokens of all blocks in the last seven days (today included). */
 export function weekTokens(now: Date = unitNow()): number {
-  if (cached && Date.now() - cached.at < tokenCapSettings.cacheSeconds * 1000) return cached.tokens;
   const since = strftime(addDays(now, -6), "%Y%m%d");
+  if (cached?.since === since && Date.now() - cached.at < tokenCapSettings.cacheSeconds * 1000) return cached.tokens;
   const tokens = usageBlocks(since).reduce((s, b) => s + b.input + b.output, 0);
-  cached = { at: Date.now(), tokens };
+  cached = { at: Date.now(), since, tokens };
   return tokens;
 }
 

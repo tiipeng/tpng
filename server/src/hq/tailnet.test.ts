@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { instance } from "@avs/core";
 import { setUpCompany, type TestCompany } from "../testing/company.js";
 import { hqApp, hqRemote } from "./app.js";
 import { passwordStore, sessionValid, setPassword, signIn, verifyPassword } from "./password.js";
-import { hqLinkText, hqSettings } from "./auth.js";
+import { hqKey, hqLinkText, hqSettings } from "./auth.js";
 import { forgetTailnet, inLocalNetwork, tailnet, tailnetAllowed, tlsFolder, type Self } from "./tailnet.js";
 
 // HQ in the founder's Tailscale network: Tailscale says who asks; this Mac itself never gets in.
@@ -40,13 +40,27 @@ describe("HQ over Tailscale", () => {
   });
 
   it("once chosen, the internet address only points to the Tailscale address, and the bot sends that", async () => {
-    instance.values = { ...instance.values, hq_access: "tailscale" } as never;
+    instance.values = { ...instance.values, hq_access: "tailscale", hq_url: "" } as never;
     const r = await hqApp().request("/situation");
     expect(r.status).toBe(403);
     expect(await r.text()).toContain("only in your Tailscale network: https://mini.example-tailnet.ts.net:8790");
     expect((await hqApp().request("/signin?t=x")).status).toBe(403);
     expect(hqLinkText()).toContain("https://mini.example-tailnet.ts.net:8790");
     expect(hqLinkText()).not.toContain("signin");
+  });
+
+  it("with an internet address of its own as well, that address signs in with the link, and Tailscale stays without one", async () => {
+    // the founder wanted HQ at a real address while the devices in Tailscale keep getting in without a link
+    instance.values = { ...instance.values, hq_access: "tailscale", hq_url: "https://hq.example.org" } as never;
+    const key = hqKey.key;
+    hqKey.key = () => "secret-123";
+    onTestFinished(() => void (hqKey.key = key));
+    const r = await hqApp().request("/situation");
+    expect(r.status, "the tunnel's way in is not open without a sign-in").toBe(401);
+    expect((await hqApp().request("/signin?t=wrong")).status).toBe(403);
+    expect((await hqApp().request("/signin?t=" + hqKey.key())).headers.get("Set-Cookie")).toContain("HttpOnly");
+    expect(hqLinkText()).toContain("https://hq.example.org/signin?t=");
+    expect(hqLinkText()).toContain("https://mini.example-tailnet.ts.net:8790, without a link");
   });
 
   it("where Tailscale gives no certificate, HQ is at a plain HTTP address in the tailnet", () => {

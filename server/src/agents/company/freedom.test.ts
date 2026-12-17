@@ -5,7 +5,10 @@ import { addDays, paths, strftime } from "@avs/core";
 import { mailFiles } from "@avs/mail";
 import { handle, telegram } from "@avs/telegram";
 import type { CeoAnswer, CeoState } from "@avs/shared";
-import { answer, setUpCompany, type TestCompany } from "../../testing/company.js";
+import { answer, setUpCompany, unitAnswer, type TestCompany } from "../../testing/company.js";
+import { runCeoBlock } from "../ceo/block.js";
+import { runBlock } from "../units/block.js";
+import { assign } from "../units/orders.js";
 import { wire } from "../../wiring.js";
 import { applyAnswer, ceoActions } from "../ceo/answer.js";
 import { agentEnv } from "../ceo/means.js";
@@ -168,8 +171,11 @@ describe("freedom per kind of action", () => {
     expect(openPostsText(config())).toEqual([]); // the CEO does not decide it
     expect(first(CEO, {})[2]).not.toBe("ceo_post");
     expect(openApprovals()[0]).toMatchObject({ kind: "post", payload: "1" });
-    await decideApproval("1", false);
+    await decideApproval("1", false, "No more of this topic.");
     expect(posts()["1"].status).toBe("rejected");
+    // the unit and the CEO, who gives the orders, both hear the no and why
+    expect(readInbox("marketing").at(-1)!.text).toContain("No more of this topic.");
+    expect(readInbox("ceo").at(-1)!.text).toMatch(/did not allow f1 of .*\n.*says: No more of this topic\./);
     t.config({ freedom: { post: "never" } });
     expect(offerPost("marketing", { platform: "X", text: "Again", image: null }, note)).toBe(0);
   });
@@ -190,6 +196,21 @@ describe("freedom per kind of action", () => {
     // a plain post still goes to the CEO
     expect(offerPost("marketing", { platform: "X", text: "Fresh from the workshop", image: null }, note)).toBe(1);
     expect(openPostsText(config()).join("\n")).toContain("Fresh from the workshop");
+  });
+
+  it("a post much like one the founder did not allow waits for them, however it is worded", async () => {
+    t.config({ freedom: { post: "self" } });
+    const note: string[] = [];
+    offerPost("marketing", { platform: "X", text: "What does a cake for sixty guests cost? Internal sample, see GOAL.md", image: null }, note);
+    await decideApproval("1", false, "Not this topic.");
+    expect(readInbox("marketing").at(-1)!.text).toContain("Do not try it again in another form");
+    expect(offerPost("marketing", { platform: "X", text: "What does a cake for sixty guests cost? Our sample answer shows it", image: null }, note)).toBe(1);
+    expect(posts()["2"]).toMatchObject({ status: "waiting", held: true });
+    expect(openApprovals()[0].summary).toContain("much like post 1");
+    expect(openPostsText(config())).toEqual([]); // not the CEO's to decide
+    // another topic still goes to the CEO
+    expect(offerPost("marketing", { platform: "X", text: "Fresh bread from the workshop this morning", image: null }, note)).toBe(1);
+    expect(posts()["3"].held).toBeUndefined();
   });
 
   it("an AI employee writes posts itself, and they wait for the founder's yes under its name", async () => {
@@ -228,6 +249,29 @@ describe("the weekly token cap", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "outcome.json"), JSON.stringify({ usage: { input_tokens: tokens, cached_input_tokens: 0, output_tokens: 0 } }));
   };
+
+  it.each(["ceo", "marketing"])("counts a finished %s block before deciding whether to start another", async (who) => {
+    t.config({ token_cap_week: 1_000_000 });
+    expect(capReached()).toBe(false);
+    const usage = { input_tokens: 999_990, output_tokens: 10 };
+    if (who === "ceo") {
+      t.plan({ answer: answer(), usage });
+      await runCeoBlock("wake_up", "Wake-up call");
+    } else {
+      assign("marketing", "Prepare a draft.");
+      t.plan({ answer: unitAnswer(), usage });
+      await runBlock("marketing", "order", "New order");
+    }
+    expect(capReached()).toBe(true);
+    expect(weekTokens()).toBe(1_000_000);
+  });
+
+  it("drops the oldest day at midnight even if the last check was a second ago", () => {
+    const now = new Date(2031, 0, 7, 23, 59, 59);
+    block("ceo", addDays(now, -6), 1_000_000);
+    expect(weekTokens(now)).toBe(1_000_000);
+    expect(weekTokens(new Date(now.getTime() + 1000))).toBe(0);
+  });
 
   it("stops every block once the last seven days reach it, and tells the founder once", async () => {
     block("ceo", new Date(), 3_000_000);

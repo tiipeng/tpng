@@ -1,4 +1,5 @@
 export * from "./paths.js";
+export * from "./company-folder.js";
 export * from "./time.js";
 export * from "./files.js";
 export * from "./log.js";

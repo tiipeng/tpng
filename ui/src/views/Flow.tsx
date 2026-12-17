@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { blockOf, flowOf } from "../api.js";
 import { t } from "../i18n.js";
 import { Avatar, Empty, Icon, ICONS, LongText } from "../parts.js";
@@ -101,6 +101,18 @@ function Lanes({ v, open }: { v: FlowData; open: (who: string, id: string) => vo
       </div>
     </div>
   );
+}
+
+/** The day's lanes; where they are wider than the screen (a phone) they open at the current time, not at the morning. */
+function LaneScroll({ v, open }: { v: FlowData; open: (who: string, id: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const now = el?.querySelector<HTMLElement>(".lnow");
+    if (!el || !now?.parentElement || el.scrollWidth <= el.clientWidth) return;
+    el.scrollLeft = now.parentElement.offsetLeft + now.offsetLeft - el.clientWidth * 0.6;
+  }, [v.today]);
+  return <div className="lanescroll" ref={ref}><Lanes v={v} open={open} /></div>;
 }
 
 function Handoffs({ v }: { v: FlowData }) {
@@ -305,7 +317,7 @@ export function Flow() {
               {v.night && <span><i className="lg lg-night" />{t("night rest")}</span>}
             </span>
           </div>
-          <div className="lanescroll"><Lanes v={v} open={open} /></div>
+          <LaneScroll v={v} open={open} />
           <p className="lbl">{t("Click a block to see what happened in it.")}</p>
         </section>
         <div className="split">

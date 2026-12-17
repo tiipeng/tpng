@@ -6,6 +6,7 @@ import { useUi } from "../state.js";
 import { dayMonth } from "../text.js";
 import type { Connection, ConnectionsView, Done } from "../types.js";
 import { Vault } from "./Browser.js";
+import { TeamTools } from "./Tools.js";
 import { useLogos } from "../logos.js";
 
 // Connections: every outside account the team works with, like the apps of a chat assistant. On top the connected
@@ -562,7 +563,7 @@ function Detail({ c, freedom, groupNote, now, close, reload }:
 const CHIPS: [Connection["group"] | "all", string][] = [["all", "All"], ...GROUPS];
 
 export function Connections() {
-  const { situation } = useUi();
+  const { situation, go } = useUi();
   const [v, setV] = useState<ConnectionsView | null>(null);
   const [failed, setFailed] = useState(false);
   // "#connections/<id>" opens one, as Today's card links to it
@@ -592,6 +593,8 @@ export function Connections() {
   const opened = all.find((c) => c.id === openId);
   return (
     <>
+      {/* on a phone the connections open from the settings list, and go back to it */}
+      <button className="setback" onClick={() => go("settings")}><Icon d={ICONS.back} />{t("Settings")}</button>
       <header className="pagehead">
         <div>
           <p className="eyebrow">{t("Connect an account once. Your team works with it, only the people you choose, and only as far as you allow.")}</p>
@@ -633,6 +636,10 @@ export function Connections() {
               : <Empty>{t("Nothing found. Missing a service? Tell the CEO.")}</Empty>}
           </section>
         )}
+        <section className="sect" id="tools">
+          <div className="sh cn-sh"><h2 className="h2">{t("Tools")}</h2><span className="lbl">{t("what each person on the team can do")}</span></div>
+          <TeamTools />
+        </section>
         <p className="cn-trust"><Icon d={ICONS.shield} />{t("Keys stay with the shell, encrypted in tpng's own vault. The team works through the shell and never sees one; switch anyone off at any time.")}</p>
       </>}
       {opened && v && <Detail c={opened} freedom={v.freedom} groupNote={v.notes[opened.group] ?? null} now={situation.now}

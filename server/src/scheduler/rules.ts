@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { log, parseIso, secondsBetween } from "@avs/core";
 import { freedom } from "../agents/company/freedom.js";
 import { capReached } from "../agents/company/token-cap.js";
@@ -7,12 +8,13 @@ import { active as ceoActive, ceoSettings, config, founderMessages, notify, stat
 import { dueEntries, pipeline } from "../agents/sales.js";
 import { mailboxAccess, mailboxOwner } from "../agents/units/accesses.js";
 import { wakeDue } from "../agents/company/activity.js";
+import { projectOf } from "../agents/company/project-goals.js";
 import { forSale } from "../agents/company/products.js";
 import { noneSignedIn, usableRuntime } from "../agents/company/fallback.js";
 import { dueRoutine } from "../agents/company/routines.js";
 import { freeForOwnWork, weeklyGoal } from "../agents/units/goals.js";
-import { readInbox } from "../agents/units/messages.js";
-import { order } from "../agents/units/orders.js";
+import { deliver, readInbox } from "../agents/units/messages.js";
+import { missingOrderFolder, order } from "../agents/units/orders.js";
 import { posts } from "../agents/units/posts.js";
 import { quota, resetText } from "../agents/units/quota.js";
 import {
@@ -183,6 +185,29 @@ function u_blocked(name: string, _v: Unit, st: UnitState): RuleResult {
   return null;
 }
 
+/**
+ * The folder of the project it works on is gone, such as one that moved before the founder told HQ. A block would bring
+ * the old place back empty, and HQ would then refuse the new one. So the order waits as it is, the CEO hears it once, and
+ * the unit goes on as soon as the folder is back or HQ knows the new one.
+ */
+function u_folder_gone(name: string, v: Unit, st: UnitState): RuleResult {
+  const job = order(name);
+  const gone = job.new || st.order_open ? missingOrderFolder(job) : undefined;
+  if (gone === st.folder_gone) return gone ? HALT : null;
+  st.folder_gone = gone;
+  if (gone) {
+    const project = projectOf(job) ?? basename(gone);
+    log(`Unit ${name} waits: the folder ${gone} is gone`);
+    deliver("shell", "ceo", `${label(v)} cannot go on with ${project}: its folder ${gone} is not there any more. It was probably moved, `
+      + `renamed or deleted. The order waits as it is, and the shell makes no empty folder in its place. Only ${config().founder} can `
+      + "put this right, so ask them to put the folder back, or to bring the project in again from where it is now: in HQ under Work, "
+      + `"Add a project", "Existing project", with the same name "${project}", then "Take in". After that ${v.person ?? name} goes on without `
+      + "a new order.", true);
+  } else (st.notes ??= []).push(`The folder of your project was gone for a while. You work in ${v.work_folder ?? v.memory} now.`);
+  saveUnit(name, st);
+  return gone ? HALT : null;
+}
+
 /** The founder's weekly token cap stops every unit. */
 function u_tokens(): RuleResult {
   return capReached() ? HALT : null;
@@ -301,6 +326,11 @@ function u_order_due(_name: string, _v: Unit, st: UnitState): RuleResult {
   return parseIso(st.order_due) <= unitNow() ? ["wake_up", "The time you named for your order has come."] : HALT;
 }
 
+/** A unit that said nothing it can do moves its work sleeps through its wake-up calls; anything new still wakes it. */
+function u_asleep(_name: string, _v: Unit, st: UnitState): RuleResult {
+  return st.asleep ? HALT : null;
+}
+
 function u_wake_up(_name: string, v: Unit, st: UnitState): RuleResult {
   if (v.wake === "regular" && spare(v, st) && wakeDue(config(), st.next_due, st.last_end, unitNow(), st.rested)) {
     if (freeForOwnWork(v, st)) return ["wake_up", "Wake-up call. No open order: work on your weekly goal on your own."];
@@ -309,5 +339,5 @@ function u_wake_up(_name: string, v: Unit, st: UnitState): RuleResult {
   return null;
 }
 
-export const UNIT: Rule<[string, Unit, UnitState]>[] = [u_off, u_signed_out, u_nothing_to_sell, u_blocked, u_tokens, u_quota, u_daily_limit, u_order, u_message, u_mailbox,
-  u_routine, u_night, u_without_order, u_reserve, u_continue, u_due, u_order_due, u_wake_up];
+export const UNIT: Rule<[string, Unit, UnitState]>[] = [u_off, u_signed_out, u_nothing_to_sell, u_blocked, u_folder_gone, u_tokens, u_quota, u_daily_limit, u_order, u_message, u_mailbox,
+  u_routine, u_night, u_without_order, u_reserve, u_continue, u_due, u_order_due, u_asleep, u_wake_up];

@@ -12,6 +12,7 @@ interface Job { value: string; label: string; text: string; person: string; pict
 interface Page { url: string; title: string; description: string; site: string }
 export interface SetupState {
   setup: true;
+  run?: string;
   texts?: Texts;
   ui: string;
   ui_languages: string[];
@@ -36,7 +37,7 @@ export async function setupState(): Promise<SetupState | null> {
     const r = await fetch("/setup/state", { cache: "no-store" });
     if (!r.ok || !(r.headers.get("Content-Type") ?? "").includes("json")) return null;
     const s = (await r.json()) as SetupState;
-    return s.setup ? s : null;
+    return s.setup ? { ...s, run: r.headers.get("X-Setup-Run") ?? undefined } : null;
   } catch {
     return null;
   }
@@ -49,12 +50,6 @@ export function setupTexts(s: SetupState): void {
   document.documentElement.lang = (s.texts?.locale ?? "en").slice(0, 2);
 }
 
-async function post<T>(path: string, data: unknown = {}): Promise<T> {
-  const r = await fetch(path, { method: "POST", headers: { "X-HQ": "1", "Content-Type": "application/json" }, body: JSON.stringify(data) });
-  if (!r.ok) throw new Error((await r.text()).trim() || t("That did not work ({code}).", { code: r.status }));
-  return (await r.json()) as T;
-}
-
 type Level = "ask" | "self" | "never";
 /** What the founder said about a job: the mailbox or program, and the work in their words. */
 interface Said { tool?: string; describe?: string }
@@ -62,6 +57,54 @@ interface Answers { company: string; what: string; link: string; jobs: string[];
   freedom: Record<string, Level>; founder: string; language: string; public_language: string; runtime: string; ai_week: string }
 
 type Id = "welcome" | "name" | "job" | "detail" | "detail2" | "perms" | "you" | "review" | "signin" | "launch";
+
+const questionsFor = (count: number): Id[] => ["welcome", "name", "job", "detail", ...(count > 1 ? ["detail2" as const] : []), "perms", "you", "review"];
+const KEPT = "tpng-setup";
+type Fields = Omit<Answers, "freedom" | "runtime" | "ai_week">;
+interface Draft { run: string; a: Fields; id: Id; languageChosen: boolean }
+const fields = ({ company, what, link, jobs, channels, per_week, said, founder, language, public_language }: Fields): Fields =>
+  ({ company, what, link, jobs, channels, per_week, said, founder, language, public_language });
+const told = (a: Fields, job?: string) => job === "social" ? a.channels.length > 0 : job === "other" ? Boolean(a.said.other?.describe?.trim()) : true;
+
+// A tab can outlive its setup. Only resume valid questions from this run, and always review control again.
+function resume(s: SetupState): Draft | null {
+  if (!s.run || s.company || s.started) return null;
+  try {
+    const d = JSON.parse(sessionStorage.getItem(KEPT) ?? "null") as Draft | null;
+    if (!d || d.run !== s.run || typeof d.languageChosen !== "boolean") return null;
+    const a = fields(d.a);
+    const known = (job: string) => s.jobs.some((j) => j.value === job);
+    if (![a.company, a.what, a.link, a.founder].every((v) => typeof v === "string") || !s.languages.includes(a.language)
+      || !["same", s.customers_own, ...s.languages].includes(a.public_language) || !s.per_week.includes(a.per_week)
+      || !Array.isArray(a.jobs) || a.jobs.length > 2 || new Set(a.jobs).size !== a.jobs.length || !a.jobs.every(known)
+      || !Array.isArray(a.channels) || new Set(a.channels).size !== a.channels.length || !a.channels.every((v) => s.channels.includes(v))
+      || !a.said || typeof a.said !== "object" || Array.isArray(a.said)) return null;
+    for (const [job, detail] of Object.entries(a.said)) {
+      const tools = job === "mails" ? MAILBOXES : job === "offers" ? PROGRAMS : [];
+      if (!known(job) || !detail || typeof detail !== "object" || Array.isArray(detail)
+        || (detail.tool !== undefined && !tools.includes(detail.tool))
+        || Object.entries(detail).some(([key, value]) => !["describe", "tool"].includes(key) || typeof value !== "string")) return null;
+    }
+    const id = d.id === "you" || d.id === "review" ? "perms" : d.id;
+    if (!questionsFor(a.jobs.length).includes(id) || (!["welcome", "name"].includes(id) && !a.company.trim())
+      || (["detail", "detail2", "perms"].includes(id) && !a.jobs.length) || (id === "detail2" && !told(a, a.jobs[0]))
+      || (id === "perms" && !a.jobs.every((job) => told(a, job)))) return null;
+    return { run: s.run, a, id, languageChosen: d.languageChosen };
+  } catch {
+    return null;
+  }
+}
+
+/** Keep answers until the company is made. After a failed write discard the older copy if storage allows it. */
+export function keepSetup(run: string | undefined, a: Answers, id: Id, languageChosen: boolean): void {
+  if (run && (id !== "welcome" || a.company || a.what || a.link)) {
+    try {
+      sessionStorage.setItem(KEPT, JSON.stringify({ run, a: fields(a), id, languageChosen } satisfies Draft));
+      return;
+    } catch { /* no room, or storage is blocked */ }
+  }
+  try { sessionStorage.removeItem(KEPT); } catch { /* storage is optional */ }
+}
 
 /** The part of the setup a screen belongs to, shown above the question. */
 const PART: Partial<Record<Id, string>> = { name: "Your business", job: "The work", perms: "Control", you: "You", review: "Ready" };
@@ -106,10 +149,25 @@ function freedomRows(jobs: Job[]): { action: string; label: string }[] {
   return [...rows].map(([action, labels]) => ({ action, label: labels.join(", ") }));
 }
 
-/** The employee as it takes shape: who, the work, what it asks first, what counts and the first result. */
-function Preview({ a, jobs, full }: { a: Answers; jobs: Job[]; full?: boolean }) {
+/**
+ * What goes out, under the level the founder chose. The setup keeps a first contact on "ask", so it still asks when mails go out on
+ * their own; "uninvited", because a pitch to an editorial team that invites contributions counts as a mail (mailFreedom in freedom.ts).
+ */
+function whatGoesOut(jobs: Job[], freedom: Answers["freedom"]): [string, string[]][] {
+  const rows = freedomRows(jobs);
+  const at = (level: Level) => rows.filter((r) => (freedom[r.action] ?? "ask") === level).map((r) => r.label);
+  const lists: [string, string[]][] = [
+    [t("Asks you first"), [...at("ask"), ...(freedom.mail === "self" && rows.some((r) => r.action === "mail") ? [t("Uninvited first mails to companies")] : [])]],
+    [t("May do on its own"), at("self")], [t("Never"), at("never")]];
+  return lists.filter(([, labels]) => labels.length);
+}
+
+/** A job's first result; post drafts wait for the founder's yes only when posts ask first. */
+const firstResult = (j: Job, freedom: Answers["freedom"]) => t((freedom.post ?? "ask") === "ask" ? j.first : j.first.replace(" waiting for your yes", ""));
+
+/** The employee as it takes shape: who, the work, what it may do, what counts and the first result. */
+export function Preview({ a, jobs, full }: { a: Answers; jobs: Job[]; full?: boolean }) {
   const channels = listed(a.channels.length ? a.channels : ["Instagram"]);
-  const asks = freedomRows(jobs).filter((r) => (a.freedom[r.action] ?? "ask") === "ask").map((r) => r.label);
   return (
     <div className={"sx-card" + (full ? " full" : "")}>
       <p className="lbl">{a.company.trim() || t("Your business")}</p>
@@ -127,14 +185,16 @@ function Preview({ a, jobs, full }: { a: Answers; jobs: Job[]; full?: boolean })
             <p className="lbl">{t("The work")}</p>
             {jobs.flatMap((j) => j.duties).map((d) => <span key={d}>{t(d, { n: a.per_week, channels })}</span>)}
           </div>
-          <div className="sx-list">
-            <p className="lbl">{t("Asks you first")}</p>
-            {(asks.length ? asks : [t("Nothing: everything set may happen on its own")]).map((x) => <span key={x}>{x}</span>)}
-          </div>
+          {whatGoesOut(jobs, a.freedom).map(([title, labels]) => (
+            <div key={title} className="sx-list">
+              <p className="lbl">{title}</p>
+              {labels.map((x) => <span key={x}>{x}</span>)}
+            </div>
+          ))}
           <div className="sx-list">
             <p className="lbl">{t("What counts")}</p>
             <span>{jobs.map((j) => t(j.counts)).join(" · ")}</span>
-            <span className="sx-first">{t("First: {x}", { x: t(jobs[0].first) })}</span>
+            <span className="sx-first">{t("First: {x}", { x: firstResult(jobs[0], a.freedom) })}</span>
           </div>
         </>
       )}
@@ -144,20 +204,23 @@ function Preview({ a, jobs, full }: { a: Answers; jobs: Job[]; full?: boolean })
 
 export function Setup({ first }: { first: SetupState }) {
   const [s, setS] = useState(first);
+  const [kept] = useState(() => resume(first));
   const [a, setA] = useState<Answers>({
-    company: "", what: "", link: "", jobs: [], channels: ["Instagram"], per_week: first.per_week[1] ?? 3, said: {}, freedom: {},
-    founder: first.guess.founder, language: first.guess.language, public_language: "same", runtime: first.runtimes[0]?.value ?? "codex", ai_week: "30",
+    company: "", what: "", link: "", jobs: [], channels: ["Instagram"], per_week: first.per_week[1] ?? 3, said: {},
+    founder: first.guess.founder, language: first.guess.language, public_language: "same", ...kept?.a,
+    freedom: {}, runtime: first.runtimes[0]?.value ?? "codex", ai_week: "30",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [languageChosen, setLanguageChosen] = useState(false);
+  const [languageChosen, setLanguageChosen] = useState(kept?.languageChosen ?? false);
   const jobs = a.jobs.map((v) => s.jobs.find((j) => j.value === v)).filter((j): j is Job => Boolean(j));
   const lead = jobs[0];
   const names = listed(jobs.map((j) => j.person));
 
-  const ids = useMemo<Id[]>(() => (s.company ? ["signin", "launch"] : ["welcome", "name", "job", "detail", ...(a.jobs.length > 1 ? ["detail2" as const] : []), "perms", "you", "review"]),
+  const ids = useMemo<Id[]>(() => (s.company ? ["signin", "launch"] : questionsFor(a.jobs.length)),
     [s.company, a.jobs.length]);
-  const [id, setId] = useState<Id>(first.company ? "signin" : "welcome");
+  const [id, setId] = useState<Id>(first.company ? "signin" : kept?.id ?? "welcome");
+  useEffect(() => keepSetup(s.company || s.started ? undefined : first.run, a, id, languageChosen), [a, id, languageChosen, s.company, s.started, first.run]);
   const at = Math.max(0, ids.indexOf(id));
   const questions: Id[] = ids.filter((x) => !["welcome", "review", "signin", "launch"].includes(x));
   const progress = s.company ? (s.sign_in?.ready ? 0.95 : 0.85) : id === "review" ? 0.8
@@ -165,6 +228,8 @@ export function Setup({ first }: { first: SetupState }) {
 
   const set = <K extends keyof Answers>(k: K) => (v: Answers[K]) => setA((x) => ({ ...x, [k]: v }));
   const go = useCallback((to: Id) => {
+    // Two different jobs can share an action. Do not carry a grant back into a changed assignment.
+    if (["name", "job", "detail", "detail2"].includes(to)) setA((x) => ({ ...x, freedom: {} }));
     setError("");
     setId(to);
     window.scrollTo(0, 0);
@@ -177,8 +242,9 @@ export function Setup({ first }: { first: SetupState }) {
 
   const reload = useCallback(async () => {
     const n = await setupState();
-    if (n) setS(n);
-  }, []);
+    if (n && n.run !== first.run) location.reload();
+    else if (n) setS(n);
+  }, [first.run]);
   // while the sign-in runs in another window, the page looks every two seconds whether it is done
   useEffect(() => {
     if (!s.company || (s.sign_in?.ready && (s.welcome?.done || !s.welcome?.writing))) return;
@@ -201,6 +267,14 @@ export function Setup({ first }: { first: SetupState }) {
     }
   }, [id, s.sign_in?.ready, go]);
 
+  async function post<T>(path: string, data: unknown = {}): Promise<T> {
+    const headers: Record<string, string> = { "X-HQ": "1", "Content-Type": "application/json" };
+    if (first.run) headers["X-Setup-Run"] = first.run;
+    const r = await fetch(path, { method: "POST", headers, body: JSON.stringify(data) });
+    if (r.status === 409 && first.run) location.reload();
+    if (!r.ok) throw new Error((await r.text()).trim() || t("That did not work ({code}).", { code: r.status }));
+    return (await r.json()) as T;
+  }
   const act = async (run: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -245,10 +319,9 @@ export function Setup({ first }: { first: SetupState }) {
     .sort((p, q) => Number(q === "mails") - Number(p === "mails")) }));
   const toggleChannel = (v: string) => setA((x) => ({ ...x, channels: x.channels.includes(v) ? x.channels.filter((c) => c !== v) : [...x.channels, v] }));
 
-  const told = (j?: Job) => (j?.value === "social" ? a.channels.length > 0 : j?.value === "other" ? Boolean(a.said.other?.describe?.trim()) : true);
   const valid: Partial<Record<Id, boolean>> = {
     name: a.company.trim() !== "", job: jobs.length > 0,
-    detail: told(jobs[0]), detail2: told(jobs[1]),
+    detail: told(a, jobs[0]?.value), detail2: told(a, jobs[1]?.value),
   };
   const ok = valid[id] ?? true;
   const action: Partial<Record<Id, () => void>> = { name: () => void readLink(), review: () => void create(), signin: () => void signIn(),
@@ -378,7 +451,8 @@ export function Setup({ first }: { first: SetupState }) {
         return (
           <>
             {ask(t("What may it do on its own, and what does it ask you about?"),
-              t("Drafting is always allowed. Everything someone else sees you set here, and later at any time in HQ."))}
+              kept?.id === "perms" ? t("Your answers are back. Check the permissions and the AI limit again.")
+                : t("Drafting is always allowed. Everything someone else sees you set here, and later at any time in HQ."))}
             <div className="sx-perms">
               {freedomRows(jobs).map((r) => (
                 <div key={r.action} className="sx-perm">
@@ -433,10 +507,10 @@ export function Setup({ first }: { first: SetupState }) {
             {ask(jobs.length > 1 ? t("These are {x}.", { x: names })
               : t("This is {x}, your employee for {y}.", { x: names, y: inSentence(lead?.label ?? "") }))}
             <p className="sx-hint">{t("{x} starts right away, tonight too. First: {y}. You find everything in HQ and hear as soon as something needs your yes.",
-              { x: lead?.person ?? "", y: t(lead?.first ?? "") })}</p>
+              { x: lead?.person ?? "", y: lead ? firstResult(lead, a.freedom) : "" })}</p>
             <div className="sx-summary">
               {([["name", t("Business"), a.company], ["job", t("The work"), listed(jobs.map((j) => t(j.label)))],
-                ["perms", t("Asks you first"), freedomRows(jobs).filter((r) => (a.freedom[r.action] ?? "ask") === "ask").map((r) => r.label).join(", ")],
+                ...whatGoesOut(jobs, a.freedom).map(([title, labels]) => ["perms", title, labels.join(", ")]),
                 ["perms", t("Limit for the AI"), t(s.ai_week.find((w) => w.value === a.ai_week)?.hint ?? "")],
                 ["you", t("You"), a.founder]] as [Id, string, string][])
                 .filter(([, , v]) => v).map(([to, name, v]) => (
@@ -515,7 +589,7 @@ export function Setup({ first }: { first: SetupState }) {
             {at > 0 && !s.company && <button className="sx-back" onClick={back}>{t("Back")}</button>}
           </div>
         </section>
-        {id !== "welcome" && id !== "launch" && (
+        {id !== "welcome" && id !== "launch" && (!s.company || jobs.length > 0) && (
           <aside className="sx-side"><Preview a={a} jobs={jobs} /></aside>
         )}
       </main>

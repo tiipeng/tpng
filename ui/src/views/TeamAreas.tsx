@@ -264,6 +264,8 @@ export function PublishedArea() {
   const count = (k: string) => posts.filter((p) => k === "all" || p.platform === k).length;
   const shown = posts.filter((p) => platform === "all" || p.platform === platform);
   const name = (k: string) => PLATFORMS.find(([id]) => id === k)?.[1] ?? k;
+  // filters only help once there is something to filter
+  if (!posts.length) return <Empty>{t("Nothing published yet. As soon as the team posts for the company, it appears here.")}</Empty>;
   return (
     <div className="parea">
       <div className="pfilter">

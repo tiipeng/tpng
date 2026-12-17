@@ -72,14 +72,27 @@ export class Supervisor {
 
   private begin(name: string, now: Date): void {
     const run = this.runs[name];
-    const child = supervisorWorld.start(name);
-    Object.assign(run, { child, started: now });
+    run.started = now;
+    const failed = (e: unknown) => this.print(`${name} could not start: ${e instanceof Error ? e.message : e}`);
+    let child: ChildProcess | undefined;
+    try {
+      child = supervisorWorld.start(name);
+    } catch (e) {
+      failed(e);
+    }
+    child?.on("error", failed);
+    // A failed spawn has no pid and may never emit exit. Never signal or wait for it.
+    if (!child?.pid) {
+      Object.assign(run, { exit: 1, ended: supervisorWorld.now() });
+      this.save();
+      return;
+    }
+    run.child = child;
     child.on("exit", (code, signal) => {
       Object.assign(run, { child: undefined, exit: code ?? (signal ? 128 : null), ended: supervisorWorld.now() });
       if (!this.stopping && SERVICES[name].scheduler.KeepAlive) this.print(`${name} ended (${code ?? signal}); it starts again`);
       this.save();
     });
-    child.on("error", (e) => this.print(`${name} could not start: ${e.message}`));
     this.save();
   }
 
